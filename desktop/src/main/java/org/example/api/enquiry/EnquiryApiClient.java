@@ -149,9 +149,17 @@ public final class EnquiryApiClient {
     public record ActivityItem(long id, String actionType, String detail, String actorUsername, String createdAt) {}
     public record EnquiryDetailResponse(EnquiryRow enquiry, List<ActivityItem> activity) {}
     public record StatusUpdateRequest(String status, String priority, String internalNotes, String note, Integer assignedUserId, long rowVersion) {}
-    public record CustomerCandidate(int id, String code, String name, String contactPerson, String phone, String email, boolean active, String matchReason) {}
+    public record CustomerCandidate(int id, String code, String name, String contactPerson, String phone, String email, boolean active, String matchReason, String gstin, boolean enquiryOnly) {
+        public CustomerCandidate(int id, String code, String name, String contactPerson, String phone, String email, boolean active, String matchReason) {
+            this(id, code, name, contactPerson, phone, email, active, matchReason, "", false);
+        }
+    }
     public record CustomerMatchResponse(long enquiryId, String enquiryNo, CustomerCandidate exactMatch, List<CustomerCandidate> candidates, String suggestedName, String suggestedContactPerson, String suggestedPhone, String suggestedEmail, String suggestedAddress) {}
-    public record PrepareQuotationRequest(Integer partyId, Boolean createNew, String customerName, String contactPerson, String phone, String email, String address) {}
+    public record PrepareQuotationRequest(Integer partyId, Boolean createNew, String customerName, String contactPerson, String phone, String email, String address, String gstin) {
+        public PrepareQuotationRequest(Integer partyId, Boolean createNew, String customerName, String contactPerson, String phone, String email, String address) {
+            this(partyId, createNew, customerName, contactPerson, phone, email, address, "");
+        }
+    }
     public record PrepareQuotationResponse(long enquiryId, String enquiryNo, int customerId, String customerCode, String customerName, String suggestedSource, String suggestedRemarks) {}
     public record LinkQuotationRequest(int quotationId) {}
 }

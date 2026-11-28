@@ -18,6 +18,7 @@ public class PartyEntity {
     @Column(name="opening_balance") private Double openingBalance;
     @Column(name="credit_limit") private Double creditLimit;
     @Column(name="is_active") private Integer active;
+    @Column(name="enquiry_only", nullable=false) private Boolean enquiryOnly = Boolean.FALSE;
     public Integer getId(){return id;} public void setId(Integer v){id=v;}
     public String getPartyType(){return partyType;} public void setPartyType(String v){partyType=v;}
     public String getPartyCode(){return partyCode;} public void setPartyCode(String v){partyCode=v;}
@@ -30,6 +31,7 @@ public class PartyEntity {
     public Double getOpeningBalance(){return openingBalance;} public void setOpeningBalance(Double v){openingBalance=v;}
     public Double getCreditLimit(){return creditLimit;} public void setCreditLimit(Double v){creditLimit=v;}
     public Integer getActive(){return active;} public void setActive(Integer v){active=v;}
+    public Boolean getEnquiryOnly(){return enquiryOnly;} public void setEnquiryOnly(Boolean v){enquiryOnly=Boolean.TRUE.equals(v);}
 
  public Long getRowVersion(){return rowVersion;} public void setRowVersion(Long v){rowVersion=v==null?0L:v;}
 }

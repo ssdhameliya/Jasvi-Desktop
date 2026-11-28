@@ -99,10 +99,10 @@ public class QuotationService {
         }
         int keepCustomerId = selectedCustomerId;
         List<QuotationDtos.CustomerChoiceDto> customers = jdbc.query(
-                "SELECT id,COALESCE(party_code,''),COALESCE(name,'') FROM party_master " +
+                "SELECT id,COALESCE(party_code,''),COALESCE(name,''),COALESCE(gstin,''),COALESCE(enquiry_only,FALSE) FROM party_master " +
                 "WHERE UPPER(COALESCE(party_type,''))='CUSTOMER' AND (COALESCE(is_active,1)<>0 OR id=?) " +
                 "ORDER BY LOWER(COALESCE(name,'')),LOWER(COALESCE(party_code,''))",
-                (r,i)->new QuotationDtos.CustomerChoiceDto(r.getInt(1),r.getString(2),r.getString(3)), keepCustomerId);
+                (r,i)->new QuotationDtos.CustomerChoiceDto(r.getInt(1),r.getString(2),r.getString(3),r.getString(4),r.getBoolean(5)), keepCustomerId);
         return new QuotationDtos.EditorBootstrapDto(List.copyOf(customers), activeQuotationSources(), quote, List.copyOf(lines));
     }
 
@@ -248,9 +248,10 @@ public class QuotationService {
     }
 
     private void requireCustomerReference(int customerId,boolean requireActive){
-        List<int[]> rows=jdbc.query("SELECT CASE WHEN UPPER(COALESCE(party_type,''))='CUSTOMER' THEN 1 ELSE 0 END,CASE WHEN COALESCE(is_active,1)<>0 THEN 1 ELSE 0 END FROM party_master WHERE id=?",(r,i)->new int[]{r.getInt(1),r.getInt(2)},customerId);
+        List<int[]> rows=jdbc.query("SELECT CASE WHEN UPPER(COALESCE(party_type,''))='CUSTOMER' THEN 1 ELSE 0 END,CASE WHEN COALESCE(is_active,1)<>0 THEN 1 ELSE 0 END,CASE WHEN COALESCE(enquiry_only,FALSE) THEN 1 ELSE 0 END FROM party_master WHERE id=?",(r,i)->new int[]{r.getInt(1),r.getInt(2),r.getInt(3)},customerId);
         if(rows.isEmpty()||rows.getFirst()[0]==0)throw new IllegalArgumentException("Quotation customer must reference a CUSTOMER Master record.");
         if(requireActive&&rows.getFirst()[1]==0)throw new IllegalArgumentException("Quotation customer is inactive. Reactivate it in Customer Master before using it on a new quotation or Sale.");
+        if(rows.getFirst()[2]!=0)throw new IllegalArgumentException("This customer is an Enquiry/Provisional profile (GSTIN missing). Open Customers Master, enter a valid GSTIN and turn off the Enquiry flag before creating or duplicating a Quotation.");
     }
 
     private Set<String> quotationItemCodes(int quotationId){return new HashSet<>(jdbc.query("SELECT DISTINCT UPPER(TRIM(item_code)) FROM quotation_line WHERE quotation_id=? AND COALESCE(item_code,'')<>''",(r,i)->r.getString(1),quotationId));}

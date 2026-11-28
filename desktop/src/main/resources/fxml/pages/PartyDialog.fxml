@@ -53,7 +53,7 @@
                         </columnConstraints>
                         <!-- Col 0: GSTIN Input, Auto-Fill Button, Spinner -->
                         <VBox spacing="4" GridPane.rowIndex="0" GridPane.columnIndex="0">
-                            <Label text="GSTIN (Goods and Services Tax Identification Number)" styleClass="field-label,field-label-gstin"/>
+                            <Label fx:id="lblGstinCaption" text="GSTIN (Goods and Services Tax Identification Number) *" styleClass="field-label,field-label-gstin"/>
                             <HBox alignment="CENTER_LEFT" spacing="8">
                                 <TextField fx:id="txtGstin" promptText="15-character alphanumeric GSTIN (e.g. 24AAAAA0000A1Z5)"
                                            HBox.hgrow="ALWAYS" styleClass="approved-input"/>
@@ -150,10 +150,17 @@
                                 <Label text="Maximum allowed net receivable exposure for this customer (optional)" styleClass="field-help,muted-label"/>
                                 <Label fx:id="errCreditLimit" managed="false" visible="false" styleClass="validation-message"/>
                             </VBox>
-                            <VBox spacing="4">
+                            <VBox spacing="6">
                                 <Label text="Master Account Status" styleClass="field-label,field-label-status"/>
-                                <CheckBox fx:id="chkActive" text="Active in transactions" selected="true" styleClass="approved-checkbox"/>
+                                <HBox fx:id="boxActiveSwitchPill" alignment="CENTER_LEFT" spacing="8" styleClass="enquiry-active-pill">
+                                    <CheckBox fx:id="chkActive" text="Active in transactions" selected="true" styleClass="ios-toggle-switch,active-ios-switch"/>
+                                </HBox>
                                 <Label text="Inactive parties are hidden from invoice and order dropdowns." wrapText="true"
+                                       styleClass="field-help,muted-label"/>
+                                <HBox fx:id="boxEnquirySwitchPill" alignment="CENTER_LEFT" spacing="8" styleClass="enquiry-switch-pill">
+                                    <CheckBox fx:id="chkEnquiryOnly" text="Enquiry Profile: OFF" styleClass="ios-toggle-switch,enquiry-ios-switch"/>
+                                </HBox>
+                                <Label fx:id="lblEnquiryHelp" text="Auto-created from Enquiry without GSTIN. Add GSTIN and turn off to allow Quotations." wrapText="true"
                                        styleClass="field-help,muted-label"/>
                             </VBox>
                         </VBox>

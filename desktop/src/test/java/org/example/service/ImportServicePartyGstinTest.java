@@ -158,4 +158,23 @@ public class ImportServicePartyGstinTest {
         assertEquals("PASSED", rowResult.status);
         assertEquals("WOULD CREATE", rowResult.action);
     }
+
+    @Test
+    void testImportMergePreservesOrClearsEnquiryFlag() {
+        var existingEnquiry = new org.example.model.Party();
+        existingEnquiry.setId(42);
+        existingEnquiry.setRowVersion(1L);
+        existingEnquiry.setEnquiryOnly(true);
+        existingEnquiry.setGstin("");
+
+        var blankGstinUpdate = new org.example.model.Party();
+        blankGstinUpdate.setPhone("9876543210");
+        org.example.importing.ImportMergePolicy.mergePartyNonBlank(blankGstinUpdate, existingEnquiry);
+        assertTrue(blankGstinUpdate.isEnquiryOnly(), "Updating phone without GSTIN must preserve enquiryOnly flag");
+
+        var completedGstinUpdate = new org.example.model.Party();
+        completedGstinUpdate.setGstin("24ANXPD3352N1ZK");
+        org.example.importing.ImportMergePolicy.mergePartyNonBlank(completedGstinUpdate, existingEnquiry);
+        assertFalse(completedGstinUpdate.isEnquiryOnly(), "Supplying GSTIN in loader update must clear enquiryOnly flag");
+    }
 }

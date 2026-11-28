@@ -59,7 +59,9 @@ public abstract class PartyMasterController implements ScreenLifecycle {
     @FXML protected Button btnPrevPage, btnNextPage;
     @FXML protected Label lblPage;
     @FXML protected Button btnRefresh;
-    @FXML protected Label lblKpiTotal,lblKpiActive,lblKpiGst,lblKpiBalance;
+    @FXML protected Label lblKpiTotal,lblKpiActive,lblKpiGst,lblKpiBalance,lblKpiGstNote;
+    @FXML protected CheckBox chkEnquiryOnlyFilter;
+    @FXML protected javafx.scene.layout.HBox boxEnquiryFilterPill;
     @FXML protected StackPane kpiTotalIcon,kpiActiveIcon,kpiGstIcon,kpiBalanceIcon;
     @FXML protected StackPane partyPageIcon;
     private final PartyService service = new PartyService();
@@ -97,7 +99,7 @@ public abstract class PartyMasterController implements ScreenLifecycle {
         colName.setCellFactory(c -> styledTextCell("erp-table-value-colour-indigo"));
         colPhone.setCellFactory(c -> styledTextCell("erp-table-value-colour-teal"));
         colEmail.setCellFactory(c -> styledTextCell("erp-table-value-colour-blue"));
-        colGstin.setCellFactory(c -> styledTextCell("erp-table-value-colour-purple"));
+        colGstin.setCellFactory(c -> gstinIndicatorCell());
         colOpeningBalance.setCellFactory(c -> SemanticTableCells.amount("balance"));
         colActive.setCellFactory(column -> SemanticTableCells.activeBoolean());
 
@@ -129,8 +131,57 @@ public abstract class PartyMasterController implements ScreenLifecycle {
         configureTableInteractions();
         installDetailDrawer();
         txtSearch.textProperty().addListener((o, oldValue, newValue) -> applyLocalFilter());
+        if (chkEnquiryOnlyFilter != null) {
+            chkEnquiryOnlyFilter.selectedProperty().addListener((o, oldV, newV) -> {
+                if (boxEnquiryFilterPill != null) {
+                    if (Boolean.TRUE.equals(newV)) {
+                        if (!boxEnquiryFilterPill.getStyleClass().contains("enquiry-switch-pill-active")) {
+                            boxEnquiryFilterPill.getStyleClass().add("enquiry-switch-pill-active");
+                        }
+                    } else {
+                        boxEnquiryFilterPill.getStyleClass().remove("enquiry-switch-pill-active");
+                    }
+                }
+                applyLocalFilter();
+            });
+        }
         org.example.util.OperationalUiSupport.focusWorkArea(tableParties);
         load();
+    }
+
+    private TableCell<Party, String> gstinIndicatorCell() {
+        return new TableCell<>() {
+            private final Label badge = new Label();
+            {
+                badge.getStyleClass().addAll("status-badge", "status-warning");
+            }
+
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                Party rowParty = getTableRow() == null ? null : getTableRow().getItem();
+                if (empty || rowParty == null) {
+                    setText(null);
+                    setGraphic(null);
+                    getStyleClass().remove("erp-table-value-colour-purple");
+                    return;
+                }
+                if (item != null && !item.isBlank()) {
+                    setText(item);
+                    setGraphic(null);
+                    if (!getStyleClass().contains("erp-table-value-colour-purple")) {
+                        getStyleClass().add("erp-table-value-colour-purple");
+                    }
+                } else {
+                    setText(null);
+                    getStyleClass().remove("erp-table-value-colour-purple");
+                    badge.setText(rowParty.isEnquiryOnly() ? "ENQUIRY • NO GSTIN" : "Missing GSTIN");
+                    badge.setGraphic(IconFactory.compactIcon("warning", 12));
+                    badge.setGraphicTextGap(5);
+                    setGraphic(badge);
+                }
+            }
+        };
     }
 
     private TableCell<Party, String> styledTextCell(String styleClass) {
@@ -410,7 +461,14 @@ public abstract class PartyMasterController implements ScreenLifecycle {
                 applyLocalFilter();
                 if(lblKpiTotal!=null)lblKpiTotal.setText(String.valueOf(all.size()));
                 if(lblKpiActive!=null)lblKpiActive.setText(String.valueOf(all.stream().filter(Party::isActive).count()));
-                if(lblKpiGst!=null)lblKpiGst.setText(String.valueOf(all.stream().filter(p->p.getGstin()!=null&&!p.getGstin().isBlank()).count()));
+                long withGst = all.stream().filter(p -> p.getGstin() != null && !p.getGstin().isBlank()).count();
+                long enquiryCount = all.stream().filter(Party::isEnquiryOnly).count();
+                long missingGst = all.size() - withGst;
+                if(lblKpiGst!=null)lblKpiGst.setText(String.valueOf(withGst));
+                if(lblKpiGstNote!=null) {
+                    lblKpiGstNote.setText(missingGst == 0 ? "All GSTIN verified"
+                            : missingGst + " missing GSTIN" + (enquiryCount > 0 ? " (" + enquiryCount + " enquiry)" : ""));
+                }
                 if(lblKpiBalance!=null)lblKpiBalance.setText(String.format(Locale.ENGLISH,"₹ %,.2f",all.stream().mapToDouble(Party::getOpeningBalance).sum()));
                 if (selectPartyCode != null && !selectPartyCode.isBlank()) selectSavedParty(selectPartyCode);
             },
@@ -510,13 +568,17 @@ public abstract class PartyMasterController implements ScreenLifecycle {
     /** Filters the cached customer/supplier master without a network request per key press. */
     private void applyLocalFilter() {
         String query = txtSearch.getText() == null ? "" : txtSearch.getText().trim().toLowerCase(Locale.ROOT);
+        boolean onlyMissingOrEnquiry = chkEnquiryOnlyFilter != null && chkEnquiryOnlyFilter.isSelected();
         filteredParties.clear();
-        filteredParties.addAll(cachedParties.stream().filter(p -> query.isEmpty()
+        filteredParties.addAll(cachedParties.stream().filter(p -> (!onlyMissingOrEnquiry
+                || p.isEnquiryOnly()
+                || p.getGstin() == null
+                || p.getGstin().isBlank()) && (query.isEmpty()
             || (p.getPartyCode()!=null && p.getPartyCode().toLowerCase(Locale.ROOT).contains(query))
             || (p.getName()!=null && p.getName().toLowerCase(Locale.ROOT).contains(query))
             || (p.getPhone() != null && p.getPhone().toLowerCase(Locale.ROOT).contains(query))
             || (p.getEmail()!=null && p.getEmail().toLowerCase(Locale.ROOT).contains(query))
-            || (p.getGstin()!=null && p.getGstin().toLowerCase(Locale.ROOT).contains(query))).toList());
+            || (p.getGstin()!=null && p.getGstin().toLowerCase(Locale.ROOT).contains(query)))).toList());
         currentPage = 0;
         renderPagedParties();
     }

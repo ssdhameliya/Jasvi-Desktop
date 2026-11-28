@@ -1071,10 +1071,16 @@ public class MasterDataService {
         e.setOpeningBalance(d.openingBalance());
         e.setCreditLimit(d.creditLimit() != null && d.creditLimit() > 0 ? d.creditLimit() : null);
         e.setActive(d.active() ? 1 : 0);
+        boolean hasGstin = d.gstin() != null && !d.gstin().isBlank();
+        if (hasGstin || includeCode) {
+            e.setEnquiryOnly(false);
+        } else {
+            e.setEnquiryOnly(d.enquiryOnly());
+        }
     }
 
     private MasterDtos.PartyDto partyDto(PartyEntity e) {
-        return new MasterDtos.PartyDto(e.getId(), e.getPartyType(), e.getPartyCode(), e.getName(), e.getContactPerson(), e.getPhone(), e.getEmail(), e.getGstin(), e.getAddress(), n(e.getOpeningBalance()), e.getActive() == null || e.getActive() != 0, nv(e.getRowVersion()), e.getCreditLimit());
+        return new MasterDtos.PartyDto(e.getId(), e.getPartyType(), e.getPartyCode(), e.getName(), e.getContactPerson(), e.getPhone(), e.getEmail(), e.getGstin(), e.getAddress(), n(e.getOpeningBalance()), e.getActive() == null || e.getActive() != 0, nv(e.getRowVersion()), e.getCreditLimit(), Boolean.TRUE.equals(e.getEnquiryOnly()));
     }
 
     private List<AuditService.Change> itemAuditChanges(ItemEntity e, MasterDtos.ItemDto d) {

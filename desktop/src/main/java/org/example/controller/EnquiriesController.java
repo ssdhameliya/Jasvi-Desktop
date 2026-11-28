@@ -566,15 +566,62 @@ public final class EnquiriesController implements ScreenLifecycle {
         }
         UiTaskExecutor.submitAction("enquiry-customer-match", () -> api.customerMatch(current.id()), match -> {
             if (match.exactMatch() != null) {
+                if (match.exactMatch().enquiryOnly()) {
+                    completeEnquiryCustomerBeforeQuotation(current, match.exactMatch().id(), match.exactMatch().name());
+                    return;
+                }
                 prepareAndOpenQuotation(current.id(), new EnquiryApiClient.PrepareQuotationRequest(
                         match.exactMatch().id(), false, null, null, null, null, null));
                 return;
             }
             EnquiryApiClient.PrepareQuotationRequest confirmed = showCustomerResolutionDialog(current, match);
             if (confirmed != null) {
+                if (confirmed.partyId() != null && !Boolean.TRUE.equals(confirmed.createNew())) {
+                    boolean needsCompletion = match.candidates() != null && match.candidates().stream()
+                            .anyMatch(c -> c.id() == confirmed.partyId() && c.enquiryOnly());
+                    if (needsCompletion) {
+                        completeEnquiryCustomerBeforeQuotation(current, confirmed.partyId(), current.convertedPartyName());
+                        return;
+                    }
+                }
                 prepareAndOpenQuotation(current.id(), confirmed);
             }
         }, err -> AppDialogService.error(table, "Conversion Failed", "Could not check Customer Master", safe(err.getMessage())));
+    }
+
+    private void completeEnquiryCustomerBeforeQuotation(EnquiryApiClient.EnquiryRow enquiry, int customerId, String displayName) {
+        UiTaskExecutor.submitAction(
+                "enquiry-load-provisional-customer",
+                () -> {
+                    org.example.service.ReferenceDataCache.invalidate("PARTY:CUSTOMER");
+                    return new org.example.service.PartyService().getByType("CUSTOMER").stream()
+                            .filter(p -> p.getId() == customerId)
+                            .findFirst()
+                            .orElse(null);
+                },
+                existingParty -> {
+                    if (existingParty == null) {
+                        AppDialogService.error(table, "Customer Not Found", "Missing Customer",
+                                "Could not load Customer '" + safe(displayName) + "' from Customer Master.");
+                        return;
+                    }
+                    AppDialogService.warning(table,
+                            "Complete Full Customer Profile Required",
+                            "Enquiry Profile (GSTIN Missing)",
+                            "'" + existingParty.getName() + "' was auto-created from this Enquiry with Enquiry Flag ON.\n\n"
+                                    + "Enter a valid GSTIN and complete full Customer details to create a Quotation.");
+                    Optional<org.example.model.Party> updated = PartyDialog.show(table, "CUSTOMER", existingParty);
+                    if (updated.isPresent() && !updated.get().isEnquiryOnly() && !safe(updated.get().getGstin()).isBlank()) {
+                        prepareAndOpenQuotation(enquiry.id(), new EnquiryApiClient.PrepareQuotationRequest(
+                                updated.get().getId(), false, null, null, null, null, null, updated.get().getGstin()));
+                    } else if (updated.isPresent()) {
+                        AppDialogService.warning(table,
+                                "Quotation Blocked",
+                                "Customer Profile Incomplete",
+                                "Quotation creation remains locked until valid GSTIN is saved and Enquiry Flag is turned off.");
+                    }
+                },
+                err -> AppDialogService.error(table, "Load Failed", "Could not open Customer profile", safe(err.getMessage())));
     }
 
     private void prepareAndOpenQuotation(long enquiryId, EnquiryApiClient.PrepareQuotationRequest req) {
@@ -620,6 +667,7 @@ public final class EnquiriesController implements ScreenLifecycle {
                 if (c.code() != null && !c.code().isBlank()) sb.append(c.code()).append(" — ");
                 sb.append(c.name());
                 if (c.phone() != null && !c.phone().isBlank()) sb.append(" • ").append(c.phone());
+                if (c.enquiryOnly()) sb.append(" [ENQUIRY • NO GSTIN]");
                 if (c.matchReason() != null && !c.matchReason().isBlank()) sb.append(" [").append(c.matchReason()).append("]");
                 if (!c.active()) sb.append(" (INACTIVE)");
                 return sb.toString();
@@ -654,6 +702,10 @@ public final class EnquiriesController implements ScreenLifecycle {
         txtEmail.setPromptText("Email Address");
         txtEmail.getStyleClass().add("approved-input");
 
+        TextField txtGstin = new TextField();
+        txtGstin.setPromptText("15-character GSTIN * (required for Quotation)");
+        txtGstin.getStyleClass().add("approved-input");
+
         TextField txtAddress = new TextField(safe(match.suggestedAddress()));
         txtAddress.setPromptText("City / State / Address");
         txtAddress.getStyleClass().add("approved-input");
@@ -662,10 +714,11 @@ public final class EnquiriesController implements ScreenLifecycle {
         newCustGrid.setHgap(10);
         newCustGrid.setVgap(8);
         newCustGrid.addRow(0, new Label("Customer Name *:"), txtName);
-        newCustGrid.addRow(1, new Label("Contact Person:"), txtContact);
-        newCustGrid.addRow(2, new Label("Mobile / Phone:"), txtPhone);
-        newCustGrid.addRow(3, new Label("Email:"), txtEmail);
-        newCustGrid.addRow(4, new Label("City / Address:"), txtAddress);
+        newCustGrid.addRow(1, new Label("GSTIN *:"), txtGstin);
+        newCustGrid.addRow(2, new Label("Contact Person:"), txtContact);
+        newCustGrid.addRow(3, new Label("Mobile / Phone:"), txtPhone);
+        newCustGrid.addRow(4, new Label("Email:"), txtEmail);
+        newCustGrid.addRow(5, new Label("City / Address:"), txtAddress);
         ColumnConstraints c1 = new ColumnConstraints();
         c1.setMinWidth(Region.USE_PREF_SIZE);
         ColumnConstraints c2 = new ColumnConstraints();
@@ -712,9 +765,19 @@ public final class EnquiriesController implements ScreenLifecycle {
             AppDialogService.warning(table, "Customer Name Required", "Validation", "Please enter a Customer / Company Name.");
             return null;
         }
+        String gstinVal = safe(txtGstin.getText()).trim().toUpperCase(Locale.ROOT);
+        if (gstinVal.isBlank()) {
+            AppDialogService.warning(table, "GSTIN Required", "Full Customer Required", "Please enter a valid 15-character GSTIN to create a full Customer before Quotation.");
+            return null;
+        }
+        var gstCheck = org.example.shared.statutory.GstinValidator.validate(gstinVal);
+        if (!gstCheck.valid()) {
+            AppDialogService.warning(table, "Invalid GSTIN", "Validation", gstCheck.message());
+            return null;
+        }
         return new EnquiryApiClient.PrepareQuotationRequest(
                 null, true, nameVal, safe(txtContact.getText()).trim(),
-                safe(txtPhone.getText()).trim(), safe(txtEmail.getText()).trim(), safe(txtAddress.getText()).trim());
+                safe(txtPhone.getText()).trim(), safe(txtEmail.getText()).trim(), safe(txtAddress.getText()).trim(), gstinVal);
     }
 
     private void openLinkedQuotation(EnquiryApiClient.EnquiryRow e) {

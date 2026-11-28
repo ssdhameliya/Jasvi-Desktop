@@ -23,7 +23,7 @@ public class PartyDialogController implements ScreenLifecycle {
     private static final Pattern PHONE = Pattern.compile("^[0-9+()\\-\\s]{7,18}$");
     private static final Pattern GSTIN = Pattern.compile("^[0-9A-Za-z]{15}$");
 
-    @FXML private Label lblTitle, lblSubtitle, lblEmailCaption, lblStatusBadge, lblGstValidationChip, lblShortcuts, lblGstinDetails;
+    @FXML private Label lblTitle, lblSubtitle, lblEmailCaption, lblGstinCaption, lblEnquiryHelp, lblStatusBadge, lblGstValidationChip, lblShortcuts, lblGstinDetails;
     @FXML private Label errName, errPhone, errEmail, errGstin, errAddress, errOpeningBalance, errCreditLimit;
     @FXML private TextField txtCode, txtName, txtContact, txtPhone, txtEmail, txtGstin, txtOpeningBalance, txtCreditLimit;
     @FXML private javafx.scene.layout.VBox boxCreditLimit;
@@ -32,7 +32,8 @@ public class PartyDialogController implements ScreenLifecycle {
     @FXML private HBox gstinPatchBanner;
     @FXML private StackPane iconHolderBanner;
     @FXML private TextArea txtAddress;
-    @FXML private CheckBox chkActive;
+    @FXML private CheckBox chkActive, chkEnquiryOnly;
+    @FXML private HBox boxActiveSwitchPill, boxEnquirySwitchPill;
     @FXML private Button btnSave, btnCancel;
     @FXML private Button btnAuditTrail;
     @FXML private StackPane headerIconHolder;
@@ -105,9 +106,22 @@ public class PartyDialogController implements ScreenLifecycle {
         boolean editingMode = party != null;
 
         if (lblEmailCaption != null) lblEmailCaption.setText(customer ? "Official Email Address" : "Official Email Address *");
+        if (lblGstinCaption != null) lblGstinCaption.setText(customer ? "GSTIN (Goods and Services Tax Identification Number) *" : "GSTIN (Goods and Services Tax Identification Number)");
         if (boxCreditLimit != null) {
             boxCreditLimit.setVisible(customer);
             boxCreditLimit.setManaged(customer);
+        }
+        if (chkEnquiryOnly != null) {
+            chkEnquiryOnly.setVisible(customer);
+            chkEnquiryOnly.setManaged(customer);
+        }
+        if (boxEnquirySwitchPill != null) {
+            boxEnquirySwitchPill.setVisible(customer);
+            boxEnquirySwitchPill.setManaged(customer);
+        }
+        if (lblEnquiryHelp != null) {
+            lblEnquiryHelp.setVisible(customer);
+            lblEnquiryHelp.setManaged(customer);
         }
         headerIconHolder.getChildren().setAll(IconFactory.icon(customer ? "customer" : "supplier", 24));
         headerIconHolder.getStyleClass().removeAll("customer-title-icon", "supplier-title-icon");
@@ -192,6 +206,11 @@ public class PartyDialogController implements ScreenLifecycle {
             txtOpeningBalance.setText("0.00");
             if (txtCreditLimit != null) txtCreditLimit.clear();
             chkActive.setSelected(true);
+            if (chkEnquiryOnly != null) {
+                chkEnquiryOnly.setSelected(false);
+                chkEnquiryOnly.setDisable(true);
+                updateEnquirySwitchPresentation();
+            }
             UiTaskExecutor.submitLatest(
                     "party-dialog-next-code-" + type,
                     () -> service.nextCode(type),
@@ -214,7 +233,53 @@ public class PartyDialogController implements ScreenLifecycle {
                     ? String.valueOf(party.getCreditLimit()) : "");
         }
         chkActive.setSelected(party.isActive());
+        syncEnquiryFlagState(party.isEnquiryOnly());
         updateGstinChip();
+    }
+
+    private void syncEnquiryFlagState(boolean enquirySelected) {
+        if (chkEnquiryOnly == null) return;
+        boolean customer = "CUSTOMER".equals(type);
+        if (!customer || editing == null) {
+            chkEnquiryOnly.setSelected(false);
+            chkEnquiryOnly.setDisable(true);
+            updateEnquirySwitchPresentation();
+            return;
+        }
+        String currentGstin = txtGstin.getText() == null ? "" : txtGstin.getText().trim();
+        if (!currentGstin.isBlank()) {
+            chkEnquiryOnly.setSelected(false);
+            chkEnquiryOnly.setDisable(true);
+            updateEnquirySwitchPresentation();
+            return;
+        }
+        chkEnquiryOnly.setSelected(enquirySelected);
+        chkEnquiryOnly.setDisable(viewOnly || !editing.isEnquiryOnly());
+        updateEnquirySwitchPresentation();
+    }
+
+    private void updateEnquirySwitchPresentation() {
+        if (chkEnquiryOnly == null) return;
+        boolean on = chkEnquiryOnly.isSelected();
+        String gstinVal = txtGstin.getText() == null ? "" : txtGstin.getText().trim();
+        if (on) {
+            chkEnquiryOnly.setText("Enquiry: ON (Blocked)");
+        } else if (editing == null) {
+            chkEnquiryOnly.setText("Enquiry: OFF (Full)");
+        } else if (!gstinVal.isBlank()) {
+            chkEnquiryOnly.setText("Enquiry: OFF (GSTIN Set)");
+        } else {
+            chkEnquiryOnly.setText("Enquiry: OFF (Add GSTIN)");
+        }
+        if (boxEnquirySwitchPill != null) {
+            if (on) {
+                if (!boxEnquirySwitchPill.getStyleClass().contains("enquiry-switch-pill-active")) {
+                    boxEnquirySwitchPill.getStyleClass().add("enquiry-switch-pill-active");
+                }
+            } else {
+                boxEnquirySwitchPill.getStyleClass().remove("enquiry-switch-pill-active");
+            }
+        }
     }
 
     private void unlockEditMode() {
@@ -383,6 +448,10 @@ public class PartyDialogController implements ScreenLifecycle {
             party.setCreditLimit(rawLimit.isBlank() ? null : Double.parseDouble(rawLimit));
         }
         party.setActive(chkActive.isSelected());
+        party.setEnquiryOnly("CUSTOMER".equals(type)
+                && chkEnquiryOnly != null
+                && chkEnquiryOnly.isSelected()
+                && safe(party.getGstin()).isBlank());
 
         String entityName = "CUSTOMER".equals(type) ? "Customer" : "Supplier";
         btnSave.setDisable(true);
@@ -445,7 +514,13 @@ public class PartyDialogController implements ScreenLifecycle {
             valid = false;
         }
         String gstin = txtGstin.getText() == null ? "" : txtGstin.getText().trim();
-        if (!gstin.isBlank()) {
+        boolean enquiryProfileSelected = "CUSTOMER".equals(type) && chkEnquiryOnly != null && chkEnquiryOnly.isSelected();
+        if ("CUSTOMER".equals(type) && !enquiryProfileSelected && gstin.isBlank()) {
+            showError(txtGstin, errGstin, editing == null
+                    ? "GSTIN is required for new Customer accounts."
+                    : "GSTIN is required to complete a full Customer profile.");
+            valid = false;
+        } else if (!gstin.isBlank()) {
             var gstinCheck = org.example.shared.statutory.GstinValidator.validate(gstin);
             if (!gstinCheck.valid()) {
                 showError(txtGstin, errGstin, gstinCheck.message());
@@ -489,6 +564,15 @@ public class PartyDialogController implements ScreenLifecycle {
             clearError(txtGstin, errGstin);
             updateGstinChip();
             String clean = b == null ? "" : b.trim();
+            if (chkEnquiryOnly != null && "CUSTOMER".equals(type) && !viewOnly) {
+                if (!clean.isBlank()) {
+                    chkEnquiryOnly.setSelected(false);
+                    chkEnquiryOnly.setDisable(true);
+                } else if (editing != null && editing.isEnquiryOnly()) {
+                    chkEnquiryOnly.setDisable(false);
+                }
+                updateEnquirySwitchPresentation();
+            }
             if (clean.length() == 15 && org.example.shared.statutory.GstinValidator.verifyChecksum(clean) && (txtName.getText() == null || txtName.getText().isBlank())) {
                 autoFillFromGstin();
             }
@@ -497,6 +581,9 @@ public class PartyDialogController implements ScreenLifecycle {
         txtOpeningBalance.textProperty().addListener((o, a, b) -> clearError(txtOpeningBalance, errOpeningBalance));
         if (txtCreditLimit != null && errCreditLimit != null) {
             txtCreditLimit.textProperty().addListener((o, a, b) -> clearError(txtCreditLimit, errCreditLimit));
+        }
+        if (chkEnquiryOnly != null) {
+            chkEnquiryOnly.selectedProperty().addListener((o, a, b) -> updateEnquirySwitchPresentation());
         }
     }
 

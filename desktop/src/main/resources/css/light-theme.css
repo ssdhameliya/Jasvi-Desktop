@@ -20796,6 +20796,50 @@
     -fx-padding: 2px 0 0 2px;
 }
 
+.enquiry-switch-pill {
+    -fx-background-color: #fffbeb;
+    -fx-border-color: #f59e0b;
+    -fx-border-width: 1.3px;
+    -fx-background-radius: 999px;
+    -fx-border-radius: 999px;
+    -fx-padding: 5px 14px 5px 10px;
+}
+.enquiry-switch-pill-active {
+    -fx-background-color: #fef3c7;
+    -fx-border-color: #d97706;
+    -fx-effect: dropshadow(gaussian, rgba(245, 158, 11, 0.28), 8, 0, 0, 2);
+}
+.enquiry-active-pill {
+    -fx-background-color: #ecfdf5;
+    -fx-border-color: #10b981;
+    -fx-border-width: 1.2px;
+    -fx-background-radius: 999px;
+    -fx-border-radius: 999px;
+    -fx-padding: 5px 14px 5px 10px;
+}
+.check-box.ios-toggle-switch.enquiry-ios-switch,
+.erp-ui-standard .check-box.ios-toggle-switch.enquiry-ios-switch {
+    -fx-text-fill: #b45309;
+    -fx-font-weight: 700;
+    -fx-font-size: 12.5px;
+}
+.check-box.ios-toggle-switch.enquiry-ios-switch:disabled,
+.erp-ui-standard .check-box.ios-toggle-switch.enquiry-ios-switch:disabled {
+    -fx-opacity: 0.88;
+}
+.check-box.ios-toggle-switch.enquiry-ios-switch:selected > .box,
+.erp-ui-standard .check-box.ios-toggle-switch.enquiry-ios-switch:selected > .box {
+    -fx-background-color: #d97706;
+    -fx-border-color: #b45309;
+    -fx-padding: 2px 2px 2px 20px;
+}
+.check-box.ios-toggle-switch.active-ios-switch,
+.erp-ui-standard .check-box.ios-toggle-switch.active-ios-switch {
+    -fx-text-fill: #047857;
+    -fx-font-weight: 700;
+    -fx-font-size: 12.5px;
+}
+
 .ai-copilot-bubble-user {
     -fx-background-color: rgba(79, 70, 229, 0.10);
     -fx-border-color: rgba(79, 70, 229, 0.36);

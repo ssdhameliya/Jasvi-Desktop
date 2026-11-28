@@ -179,6 +179,36 @@ public class EnquiryService {
                 enquiryType + " received from " + fullName + (companyName.isBlank() ? "" : " (" + companyName + ")"),
                 "PUBLIC_WEB");
 
+        if (!"FEEDBACK".equalsIgnoreCase(enquiryType)) {
+            Integer existingPartyId = findMatchingCustomerId(phone, email, firstNonBlank(companyName, fullName));
+            Integer resolvedPartyId = existingPartyId;
+            boolean autoCreated = false;
+            if (resolvedPartyId == null || resolvedPartyId <= 0) {
+                String custName = firstNonBlank(companyName, fullName);
+                String contactPerson = companyName.isBlank() ? "" : fullName;
+                int newId = createCustomerParty(custName, contactPerson, phone, email, cityState, "", true);
+                if (newId > 0) {
+                    resolvedPartyId = newId;
+                    autoCreated = true;
+                }
+            }
+            if (resolvedPartyId != null && resolvedPartyId > 0) {
+                jdbc.update("UPDATE public_enquiries SET converted_party_id = ? WHERE id = ?", resolvedPartyId, enquiryId);
+                if (autoCreated) {
+                    recordActivity(enquiryId, "ENQUIRY_CUSTOMER_CREATED",
+                            "Auto-created provisional Customer (Enquiry Flag ON • GSTIN Missing) for " + enquiryNo,
+                            "PUBLIC_WEB");
+                    try {
+                        jdbc.update(
+                                "INSERT INTO party_note(party_id, note_text, created_by, created_at, updated_by, updated_at) VALUES (?,?,?,?,?,?)",
+                                resolvedPartyId,
+                                "Auto-created from UserView Enquiry " + enquiryNo + " (Enquiry Flag ON — GSTIN missing; complete full Customer profile before Quotation).",
+                                "PUBLIC_WEB", now, "PUBLIC_WEB", now);
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+
         insertAdminNotifications(enquiryId, enquiryNo, enquiryType, fullName, companyName, productSeries, message, rating);
 
         String token = tokenService.generateToken(enquiryId, enquiryNo);
@@ -344,7 +374,8 @@ public class EnquiryService {
 
         List<EnquiryDtos.CustomerCandidate> allCustomers = jdbc.query("""
                 SELECT id, COALESCE(party_code,''), COALESCE(name,''), COALESCE(contact_person,''),
-                       COALESCE(phone,''), COALESCE(email,''), COALESCE(is_active,1) <> 0
+                       COALESCE(phone,''), COALESCE(email,''), COALESCE(is_active,1) <> 0,
+                       COALESCE(gstin,''), COALESCE(enquiry_only, FALSE)
                 FROM party_master
                 WHERE UPPER(COALESCE(party_type,'')) = 'CUSTOMER'
                 ORDER BY COALESCE(is_active,1) DESC, name ASC, id ASC
@@ -352,7 +383,8 @@ public class EnquiryService {
                 """,
                 (r, i) -> new EnquiryDtos.CustomerCandidate(
                         r.getInt(1), r.getString(2), r.getString(3), r.getString(4),
-                        r.getString(5), r.getString(6), r.getBoolean(7), ""));
+                        r.getString(5), r.getString(6), r.getBoolean(7), "",
+                        r.getString(8), r.getBoolean(9)));
 
         String emailNorm = safe(e.email()).toLowerCase(Locale.ROOT);
         String digits = safe(e.phone()).replaceAll("[^0-9]", "");
@@ -367,7 +399,7 @@ public class EnquiryService {
         for (EnquiryDtos.CustomerCandidate c : allCustomers) {
             if (e.convertedPartyId() != null && e.convertedPartyId() > 0 && c.id() == e.convertedPartyId()) {
                 var linked = new EnquiryDtos.CustomerCandidate(
-                        c.id(), c.code(), c.name(), c.contactPerson(), c.phone(), c.email(), c.active(), "ALREADY_LINKED");
+                        c.id(), c.code(), c.name(), c.contactPerson(), c.phone(), c.email(), c.active(), "ALREADY_LINKED", c.gstin(), c.enquiryOnly());
                 exactMatch = linked;
                 matchedFirst.add(0, linked);
                 continue;
@@ -393,7 +425,7 @@ public class EnquiryService {
             if (!reason.isBlank()) {
                 String tag = c.active() ? reason : "INACTIVE_" + reason;
                 var candidate = new EnquiryDtos.CustomerCandidate(
-                        c.id(), c.code(), c.name(), c.contactPerson(), c.phone(), c.email(), c.active(), tag);
+                        c.id(), c.code(), c.name(), c.contactPerson(), c.phone(), c.email(), c.active(), tag, c.gstin(), c.enquiryOnly());
                 matchedFirst.add(candidate);
                 if (exactMatch == null && c.active()
                         && ("EMAIL".equals(reason) || "PHONE".equals(reason) || "NAME".equals(reason))) {
@@ -446,10 +478,28 @@ public class EnquiryService {
         }
 
         Map<String, Object> partyRow = jdbc.queryForMap(
-                "SELECT id, COALESCE(party_code,'') AS code, name FROM party_master WHERE id = ?", partyId);
+                "SELECT id, COALESCE(party_code,'') AS code, name, COALESCE(gstin,'') AS gstin, COALESCE(enquiry_only, FALSE) AS enquiry_only FROM party_master WHERE id = ?",
+                partyId);
         int resolvedPartyId = ((Number) partyRow.get("id")).intValue();
         String partyCode = Objects.toString(partyRow.get("code"), "");
         String partyName = Objects.toString(partyRow.get("name"), "");
+        boolean isEnquiryOnly = Boolean.TRUE.equals(partyRow.get("enquiry_only"));
+        if (isEnquiryOnly) {
+            String providedGstin = req == null ? "" : trim(req.gstin()).toUpperCase(Locale.ROOT);
+            if (!providedGstin.isBlank()) {
+                var gstinCheck = org.example.shared.statutory.GstinValidator.validate(providedGstin);
+                if (!gstinCheck.valid()) {
+                    throw new IllegalArgumentException(gstinCheck.message());
+                }
+                jdbc.update(
+                        "UPDATE party_master SET gstin = ?, enquiry_only = FALSE, row_version = row_version + 1 WHERE id = ?",
+                        providedGstin, resolvedPartyId);
+            } else {
+                throw new IllegalArgumentException(
+                        "Customer '" + partyName + "' is an Enquiry/Provisional profile (GSTIN missing). "
+                                + "Complete the full Customer profile with a valid GSTIN and turn off the Enquiry flag before creating a Quotation.");
+            }
+        }
 
         String nextStatus = "NEW".equalsIgnoreCase(e.status()) ? "IN_REVIEW" : e.status();
         jdbc.update("""
@@ -582,30 +632,40 @@ public class EnquiryService {
         return createCustomerParty(
                 firstNonBlank(safe(e.companyName()), safe(e.fullName())),
                 safe(e.companyName()).isBlank() ? "" : safe(e.fullName()),
-                safe(e.phone()), safe(e.email()), safe(e.cityState()));
+                safe(e.phone()), safe(e.email()), safe(e.cityState()), "", true);
     }
 
     private int createCustomerPartyFromConfirmed(EnquiryDtos.EnquiryRow e, EnquiryDtos.PrepareQuotationRequest req) {
         String name = firstNonBlank(trim(req.customerName()), firstNonBlank(safe(e.companyName()), safe(e.fullName())));
         if (name.isBlank()) throw new IllegalArgumentException("Customer name is required.");
+        String gstin = trim(req.gstin()).toUpperCase(Locale.ROOT);
+        if (gstin.isBlank()) {
+            throw new IllegalArgumentException("Customer GSTIN is required to complete full Customer creation before Quotation.");
+        }
+        var gstinCheck = org.example.shared.statutory.GstinValidator.validate(gstin);
+        if (!gstinCheck.valid()) {
+            throw new IllegalArgumentException(gstinCheck.message());
+        }
         String contact = firstNonBlank(trim(req.contactPerson()), safe(e.companyName()).isBlank() ? "" : safe(e.fullName()));
         String phone = firstNonBlank(trim(req.phone()), safe(e.phone()));
         String email = firstNonBlank(trim(req.email()), safe(e.email()));
         String address = firstNonBlank(trim(req.address()), safe(e.cityState()));
-        return createCustomerParty(name, contact, phone, email, address);
+        return createCustomerParty(name, contact, phone, email, address, gstin, false);
     }
 
-    private int createCustomerParty(String partyName, String contact, String phone, String email, String address) {
+    private int createCustomerParty(String partyName, String contact, String phone, String email, String address, String gstin, boolean enquiryOnly) {
         String code = operations.nextConfiguredReference(
                 "REF_CUSTOMER",
                 "CUS/DD-MM-YYYY/XXXX",
                 () -> jdbc.query("SELECT party_code FROM party_master WHERE party_code IS NOT NULL", (r, i) -> r.getString(1)));
+        String cleanGstin = trim(gstin).toUpperCase(Locale.ROOT);
+        boolean effectiveEnquiryOnly = enquiryOnly && cleanGstin.isBlank();
         Integer id = jdbc.queryForObject("""
-                INSERT INTO party_master(party_type, party_code, name, contact_person, phone, email, gstin, address, opening_balance, is_active, row_version)
-                VALUES ('CUSTOMER', ?, ?, ?, ?, ?, '', ?, 0, 1, 0)
+                INSERT INTO party_master(party_type, party_code, name, contact_person, phone, email, gstin, address, opening_balance, is_active, enquiry_only, row_version)
+                VALUES ('CUSTOMER', ?, ?, ?, ?, ?, ?, ?, 0, 1, ?, 0)
                 RETURNING id
                 """, Integer.class,
-                code, partyName, contact, phone, email, address);
+                code, partyName, contact, phone, email, cleanGstin, address, effectiveEnquiryOnly);
         return id == null ? 0 : id;
     }
 

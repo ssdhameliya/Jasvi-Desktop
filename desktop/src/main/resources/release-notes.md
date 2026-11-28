@@ -1,3 +1,13 @@
+# What's New in DSE ERP v11.0.88
+
+### Website Enquiry Visitor WhatsApp, Auto-Customer Enquiry Flag & Full-Customer Quotation Gate
+- **Visitor WhatsApp Acknowledgement on UserView Enquiries (`NotificationTemplateCatalog.java`, `EnquiryNotificationDispatcher.java`)**:
+  - Enabled WhatsApp template support (`enquiry_client_ack`, customizable in Settings → Notification Templates Studio) and automatic post-commit WhatsApp acknowledgements when website visitors submit RFQs or contact enquiries with a valid mobile number, logged in `communication_log` and `enquiry_activity`.
+- **Auto-Created Enquiry Customers (`Enquiry = ON`) & Missing GSTIN Indicators (`V11_0_99`, `EnquiryService.java`, `PartyMasterController.java`, `Customer.fxml`)**:
+  - Automatically creates unmatched UserView RFQ leads in `party_master` with `enquiry_only = true` (`Enquiry = ON`) so Customers Master stays synchronized across workstations, displaying clear `ENQUIRY • NO GSTIN` and `Missing GSTIN` badges plus a quick filter in Customers Master.
+- **Full Customer Profile Gate Before Quotation (`PartyDialogController.java`, `QuotationService.java`, `EnquiriesController.java`, `QuotationEditorController.java`)**:
+  - Added the `Enquiry Profile (Provisional)` ON/OFF toggle in Party Dialog (disabled and OFF for new system Customers requiring GSTIN and for any Customer with GSTIN), and blocked Quotation creation until provisional enquiry customers are completed with a valid GSTIN.
+
 # What's New in DSE ERP v11.0.87
 
 ### Oracle VM WAHA Loopback Fix & Custom Disconnected Error Persistence

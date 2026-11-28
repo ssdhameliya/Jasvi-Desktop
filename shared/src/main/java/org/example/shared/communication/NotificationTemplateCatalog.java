@@ -625,7 +625,7 @@ public final class NotificationTemplateCatalog {
                             Open Website Enquiries in {CompanyName} ERP Desktop to review & issue Quotation."""
             ),
             new TemplateSpec(
-                    "enquiry_client_ack", "Website Enquiry Visitor Acknowledgement", Category.SYSTEM_AUTOMATION, true, false, true, false,
+                    "enquiry_client_ack", "Website Enquiry Visitor Acknowledgement", Category.SYSTEM_AUTOMATION, true, true, true, false,
                     List.of("{CompanyName}", "{CompanyAddress}", "{CompanyPhone}", "{CompanyEmail}", "{CompanyWebsite}", "{CompanyContactLine}", "{ClientName}", "{EnquiryNo}", "{ProductSeries}", "{Signature}"),
                     "Thank you for contacting {CompanyName} • Ref {EnquiryNo}",
                     """
@@ -639,7 +639,14 @@ public final class NotificationTemplateCatalog {
                             {CompanyContactLine}
 
                             {Signature}""",
-                    null
+                    """
+                            Dear {ClientName},
+                            Thank you for contacting *{CompanyName}*!
+
+                            Your enquiry has been received under Reference *{EnquiryNo}* for *{ProductSeries}*.
+                            Our engineering & sales team is reviewing your requirement and will get back to you shortly.
+
+                            {CompanyContactLine}"""
             ),
 
             // 5. Platform Licensing (Super Admin only)

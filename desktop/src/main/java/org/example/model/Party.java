@@ -14,6 +14,7 @@ public class Party {
     private double openingBalance;
     private Double creditLimit;
     private boolean active;
+    private boolean enquiryOnly;
 
     public int getId() {
         return id;
@@ -109,6 +110,13 @@ public class Party {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+    public boolean isEnquiryOnly() {
+        return enquiryOnly;
+    }
+
+    public void setEnquiryOnly(boolean enquiryOnly) {
+        this.enquiryOnly = enquiryOnly;
     }
     public long getRowVersion() { return rowVersion; }
     public void setRowVersion(long rowVersion) { this.rowVersion = Math.max(0, rowVersion); }
