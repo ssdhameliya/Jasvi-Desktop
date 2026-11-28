@@ -105,5 +105,20 @@ class EnquiryPipelineContractTest {
         assertTrue(security.contains("https://web-uat.jasviindustries.in"));
         assertTrue(security.contains("https://jasviindustries.in"));
         assertTrue(security.contains("/api/enquiries/**"));
+
+        String flagMigration = Files.readString(Path.of("src/main/resources/db/migration/V11_0_99__party_enquiry_flag.sql"));
+        assertTrue(flagMigration.contains("enquiry_only"));
+        assertTrue(qService.contains("enquiry_only"));
+        assertTrue(service.contains("ENQUIRY_CUSTOMER_CREATED"));
+        assertTrue(dispatcher.contains("CLIENT_WHATSAPP_SENT"));
+        assertTrue(dispatcher.contains("enquiry_client_ack"));
+    }
+
+    @Test
+    void visitorWhatsappAckTemplateRendersAndSupportsWhatsapp() {
+        var spec = org.example.shared.communication.NotificationTemplateCatalog.byKey("enquiry_client_ack").orElseThrow();
+        assertTrue(spec.supportsWhatsapp(), "enquiry_client_ack must support WhatsApp acknowledgements");
+        assertNotNull(spec.defaultWhatsappBody());
+        assertTrue(spec.defaultWhatsappBody().contains("{EnquiryNo}"));
     }
 }

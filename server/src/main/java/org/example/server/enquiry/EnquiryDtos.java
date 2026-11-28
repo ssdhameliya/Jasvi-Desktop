@@ -130,8 +130,16 @@ public final class EnquiryDtos {
             String phone,
             String email,
             boolean active,
-            String matchReason
-    ) {}
+            String matchReason,
+            String gstin,
+            boolean enquiryOnly
+    ) {
+        public CustomerCandidate(
+                int id, String code, String name, String contactPerson,
+                String phone, String email, boolean active, String matchReason) {
+            this(id, code, name, contactPerson, phone, email, active, matchReason, "", false);
+        }
+    }
 
     public record CustomerMatchResponse(
             long enquiryId,
@@ -152,8 +160,15 @@ public final class EnquiryDtos {
             String contactPerson,
             String phone,
             String email,
-            String address
-    ) {}
+            String address,
+            String gstin
+    ) {
+        public PrepareQuotationRequest(
+                Integer partyId, Boolean createNew, String customerName,
+                String contactPerson, String phone, String email, String address) {
+            this(partyId, createNew, customerName, contactPerson, phone, email, address, "");
+        }
+    }
 
     public record PrepareQuotationResponse(
             long enquiryId,

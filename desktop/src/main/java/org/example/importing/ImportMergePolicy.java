@@ -20,8 +20,14 @@ public final class ImportMergePolicy {
         if (blank(incoming.getContactPerson())) incoming.setContactPerson(existing.getContactPerson());
         if (blank(incoming.getPhone())) incoming.setPhone(existing.getPhone());
         if (blank(incoming.getEmail())) incoming.setEmail(existing.getEmail());
-        if (blank(incoming.getGstin())) incoming.setGstin(existing.getGstin());
+        boolean incomingBlankGstin = blank(incoming.getGstin());
+        if (incomingBlankGstin) incoming.setGstin(existing.getGstin());
         if (blank(incoming.getAddress())) incoming.setAddress(existing.getAddress());
+        if (incomingBlankGstin && blank(existing.getGstin())) {
+            incoming.setEnquiryOnly(existing.isEnquiryOnly());
+        } else {
+            incoming.setEnquiryOnly(false);
+        }
     }
 
     public static void applyItemIdentity(Item incoming, Item existing) {

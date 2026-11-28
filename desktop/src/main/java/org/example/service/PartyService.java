@@ -24,5 +24,5 @@ public class PartyService {
     public String nextCode(String t){return useApi()?api.nextPartyCode(t):dao.nextCode(t);}
     public void saveOrUpdate(Party p){if(existsByCode(p.getPartyCode()))update(p);else save(p);}
     private void invalidate(String type){if(type==null||type.isBlank())ReferenceDataCache.invalidate("PARTY");else ReferenceDataCache.invalidate("PARTY:"+type);}
-    private static Party copy(Party p){Party x=new Party();x.setId(p.getId());x.setRowVersion(p.getRowVersion());x.setPartyType(p.getPartyType());x.setPartyCode(p.getPartyCode());x.setName(p.getName());x.setContactPerson(p.getContactPerson());x.setPhone(p.getPhone());x.setEmail(p.getEmail());x.setGstin(p.getGstin());x.setAddress(p.getAddress());x.setOpeningBalance(p.getOpeningBalance());x.setActive(p.isActive());return x;}
+    private static Party copy(Party p){Party x=new Party();x.setId(p.getId());x.setRowVersion(p.getRowVersion());x.setPartyType(p.getPartyType());x.setPartyCode(p.getPartyCode());x.setName(p.getName());x.setContactPerson(p.getContactPerson());x.setPhone(p.getPhone());x.setEmail(p.getEmail());x.setGstin(p.getGstin());x.setAddress(p.getAddress());x.setOpeningBalance(p.getOpeningBalance());x.setCreditLimit(p.getCreditLimit());x.setActive(p.isActive());x.setEnquiryOnly(p.isEnquiryOnly());return x;}
 }

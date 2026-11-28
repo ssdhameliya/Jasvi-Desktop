@@ -6,9 +6,12 @@ public final class MasterDtos {
  public record ItemBulkDeleteRequest(List<String> itemCodes){}
  public record ItemDeleteIssue(String itemCode,String itemName,List<String> usages){}
  public record ItemBulkDeleteValidation(boolean valid,int requestedCount,List<ItemDeleteIssue> issues){}
- public record PartyDto(Integer id,String partyType,String partyCode,String name,String contactPerson,String phone,String email,String gstin,String address,double openingBalance,boolean active,long rowVersion,Double creditLimit){
+ public record PartyDto(Integer id,String partyType,String partyCode,String name,String contactPerson,String phone,String email,String gstin,String address,double openingBalance,boolean active,long rowVersion,Double creditLimit,boolean enquiryOnly){
   public PartyDto(Integer id,String partyType,String partyCode,String name,String contactPerson,String phone,String email,String gstin,String address,double openingBalance,boolean active,long rowVersion){
-   this(id,partyType,partyCode,name,contactPerson,phone,email,gstin,address,openingBalance,active,rowVersion,null);
+   this(id,partyType,partyCode,name,contactPerson,phone,email,gstin,address,openingBalance,active,rowVersion,null,false);
+  }
+  public PartyDto(Integer id,String partyType,String partyCode,String name,String contactPerson,String phone,String email,String gstin,String address,double openingBalance,boolean active,long rowVersion,Double creditLimit){
+   this(id,partyType,partyCode,name,contactPerson,phone,email,gstin,address,openingBalance,active,rowVersion,creditLimit,false);
   }
  }
  public record ItemDto(Integer id,String itemCode,String description,String category,String brand,String material,String size,String unit,String hsn,double gst,double discountPercent,double purchasePrice,double sellingPrice,double openingStock,double minimumStock,double reservedStock,String location,String remarks,boolean active,long rowVersion){}

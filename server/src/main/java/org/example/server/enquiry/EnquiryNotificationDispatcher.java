@@ -92,42 +92,75 @@ public class EnquiryNotificationDispatcher {
         if (targetPhones.isEmpty()) {
             targetPhones.addAll(resolveFallbackAdminPhones());
         }
-        if (targetPhones.isEmpty()) {
-            log.warn("WhatsApp alert for {} skipped: no admin phone or company phone configured.", e.enquiryNo());
-            return;
+        Set<String> sentPhones = new LinkedHashSet<>();
+        if (!targetPhones.isEmpty()) {
+            String body = templateService.renderWhatsapp("enquiry_admin_alert", tokens);
+            for (String phone : targetPhones) {
+                if (!sentPhones.add(normalizeDigits(phone))) continue;
+                try {
+                    WahaDtos.SendResponse resp = wa.sendText(new WahaDtos.TextSendRequest(phone, body, null));
+                    boolean ok = resp == null || resp.success();
+                    String err = ok ? null : safe(resp.message());
+                    recordWhatsappAudit(e.enquiryId(), e.enquiryNo(), phone, ok, err, false);
+                } catch (Exception ex) {
+                    log.warn("WhatsApp alert failed for {} ({}): {}", phone, e.enquiryNo(), ex.getMessage());
+                    recordWhatsappAudit(e.enquiryId(), e.enquiryNo(), phone, false, ex.getMessage(), false);
+                }
+            }
+        } else {
+            log.warn("Admin WhatsApp alert for {} skipped: no admin phone or company phone configured.", e.enquiryNo());
         }
 
-        String body = templateService.renderWhatsapp("enquiry_admin_alert", tokens);
-        Set<String> sentPhones = new LinkedHashSet<>();
-        for (String phone : targetPhones) {
-            if (!sentPhones.add(normalizeDigits(phone))) continue;
-            try {
-                WahaDtos.SendResponse resp = wa.sendText(new WahaDtos.TextSendRequest(phone, body, null));
-                boolean ok = resp == null || resp.success();
-                String err = ok ? null : safe(resp.message());
-                recordWhatsappAudit(e.enquiryId(), e.enquiryNo(), phone, ok, err);
-            } catch (Exception ex) {
-                log.warn("WhatsApp alert failed for {} ({}): {}", phone, e.enquiryNo(), ex.getMessage());
-                recordWhatsappAudit(e.enquiryId(), e.enquiryNo(), phone, false, ex.getMessage());
-            }
+        dispatchClientWhatsappAck(wa, e, tokens, sentPhones);
+    }
+
+    private void dispatchClientWhatsappAck(
+            BusinessWhatsappService wa,
+            EnquiryDtos.EnquirySubmittedEvent e,
+            Map<String, String> tokens,
+            Set<String> alreadyNotifiedPhones) {
+        if (!isClientAckWhatsappEnabled()) return;
+        String visitorPhone = safe(e.phone());
+        String digits = normalizeDigits(visitorPhone);
+        if (digits.length() < 10 || !alreadyNotifiedPhones.add(digits)) {
+            return;
+        }
+        try {
+            String ackBody = templateService.renderWhatsapp("enquiry_client_ack", tokens);
+            if (ackBody == null || ackBody.isBlank()) return;
+            WahaDtos.SendResponse resp = wa.sendText(new WahaDtos.TextSendRequest(visitorPhone, ackBody, null));
+            boolean ok = resp == null || resp.success();
+            String err = ok ? null : safe(resp.message());
+            recordWhatsappAudit(e.enquiryId(), e.enquiryNo(), visitorPhone, ok, err, true);
+        } catch (Exception ex) {
+            log.warn("Visitor WhatsApp ack failed for {} ({}): {}", visitorPhone, e.enquiryNo(), ex.getMessage());
+            recordWhatsappAudit(e.enquiryId(), e.enquiryNo(), visitorPhone, false, ex.getMessage(), true);
         }
     }
 
-    private void recordWhatsappAudit(long enquiryId, String enquiryNo, String phone, boolean success, String errorMessage) {
+    private void recordWhatsappAudit(long enquiryId, String enquiryNo, String phone, boolean success, String errorMessage, boolean visitorAck) {
         if (jdbc == null) return;
         String now = org.example.server.util.BusinessClock.nowUtcText();
         String status = success ? "SENT" : "FAILED";
+        String subjectPrefix = visitorAck ? "Enquiry Acknowledgement: " : "Enquiry Alert: ";
         try {
             jdbc.update("INSERT INTO communication_log (entity_type, entity_id, channel, recipient, subject, status, error_message, created_by, created_at) " +
                     "VALUES ('ENQUIRY', ?, 'WHATSAPP', ?, ?, ?, ?, 'SYSTEM', ?)",
-                    enquiryId, phone, "Enquiry Alert: " + enquiryNo, status, errorMessage, now);
+                    enquiryId, phone, subjectPrefix + enquiryNo, status, errorMessage, now);
         } catch (Exception ignored) {}
         try {
-            String detail = success
-                    ? "WhatsApp alert dispatched to " + phone
-                    : "WhatsApp alert failed for " + phone + (safe(errorMessage).isBlank() ? "" : ": " + safe(errorMessage));
+            String detail = visitorAck
+                    ? (success
+                        ? "Visitor WhatsApp acknowledgement sent to " + phone
+                        : "Visitor WhatsApp acknowledgement failed for " + phone + (safe(errorMessage).isBlank() ? "" : ": " + safe(errorMessage)))
+                    : (success
+                        ? "WhatsApp alert dispatched to " + phone
+                        : "WhatsApp alert failed for " + phone + (safe(errorMessage).isBlank() ? "" : ": " + safe(errorMessage)));
+            String action = visitorAck
+                    ? (success ? "CLIENT_WHATSAPP_SENT" : "CLIENT_WHATSAPP_FAILED")
+                    : (success ? "WHATSAPP_SENT" : "WHATSAPP_FAILED");
             jdbc.update("INSERT INTO enquiry_activity(enquiry_id, action_type, detail, actor_username, created_at) VALUES (?,?,?,?,?)",
-                    enquiryId, success ? "WHATSAPP_SENT" : "WHATSAPP_FAILED", detail, "WAHA", now);
+                    enquiryId, action, detail, "WAHA", now);
         } catch (Exception ignored) {}
     }
 
@@ -323,10 +356,18 @@ public class EnquiryNotificationDispatcher {
     }
 
     private boolean isClientAckEnabled() {
+        return isBooleanSettingEnabled("enquiry.client_ack_email.enabled");
+    }
+
+    private boolean isClientAckWhatsappEnabled() {
+        return isBooleanSettingEnabled("enquiry.client_ack_whatsapp.enabled");
+    }
+
+    private boolean isBooleanSettingEnabled(String key) {
         if (jdbc == null) return true;
         try {
             List<Map<String, Object>> rows = jdbc.queryForList(
-                    "SELECT setting_value FROM application_setting WHERE setting_key='enquiry.client_ack_email.enabled'");
+                    "SELECT setting_value FROM application_setting WHERE setting_key=?", key);
             if (!rows.isEmpty() && rows.getFirst().get("setting_value") != null) {
                 return !"false".equalsIgnoreCase(rows.getFirst().get("setting_value").toString().trim());
             }
