@@ -1,3 +1,12 @@
+# What's New in DSE ERP v11.0.87
+
+### Oracle VM WAHA Loopback Fix & Custom Disconnected Error Persistence
+- **Restored Oracle Cloud VM Loopback Normalization (`WahaApiClient.java`, `WahaApiClientLoopbackTest.java`)**:
+  - Restored and hardened server-side WAHA endpoint loopback normalization so UAT and PROD Oracle Cloud endpoints (`144.24.109.1`, `130.210.35.1`, `api-uat.jasviindustries.in`, `api.jasviindustries.in`) route cleanly to `http://127.0.0.1:...` inside the backend host instead of failing on blocked external NAT ports, protected by automated JUnit regression tests.
+- **Preserved Custom Disconnected Error Message & Eliminated HTTP 500 Send Errors (`BusinessWhatsappService.java`, `SettingsController.java`)**:
+  - Fixed `Settings → WhatsApp & WAHA → Check Status` (`testWhatsappConnection`) accidentally overwriting saved `whatsapp.waha.disconnected_message` and `whatsapp.waha.api_key` with empty strings, normalized offline health & QR error messages (`testConnection`, `getQrCode`) through `normalizeErrorMessage(...)` so custom disconnected messages display consistently across status checks, QR scans, and sends, and removed duplicate Docker notice concatenation from Settings alerts.
+  - Loaded live server WAHA settings on tab open, synchronized `whatsapp.enabled` / `whatsapp.waha.enabled`, expanded `isDisconnectedOrAuthError` across offline/timeout/unpaired/starting/HTTP failures, and returned structured `SendResponse` errors (honoring configured custom disconnected messages) instead of raw HTTP 500 Server Errors.
+
 # What's New in DSE ERP v11.0.86
 
 ### Sales-Style Enquiry Inspection, Settings-Driven Emails & Quotation Source Reliability

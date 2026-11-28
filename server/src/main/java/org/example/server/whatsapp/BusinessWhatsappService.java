@@ -134,9 +134,14 @@ public class BusinessWhatsappService {
     @Transactional
     public void saveSettings(WahaDtos.WahaSettingsDto dto) {
         if (dto == null) return;
-        updateSetting("whatsapp.waha.endpoint", dto.endpoint());
-        updateSetting("whatsapp.waha.api_key", dto.apiKey());
+        if (dto.endpoint() != null && !dto.endpoint().isBlank()) {
+            updateSetting("whatsapp.waha.endpoint", dto.endpoint().trim());
+        }
+        if (dto.apiKey() != null && !dto.apiKey().isBlank()) {
+            updateSetting("whatsapp.waha.api_key", dto.apiKey().trim());
+        }
         updateSetting("whatsapp.enabled", String.valueOf(dto.enabled()));
+        updateSetting("whatsapp.waha.enabled", String.valueOf(dto.enabled()));
 
         if (dto.disconnectedMessage() != null) {
             updateSetting("whatsapp.waha.disconnected_message", dto.disconnectedMessage().trim());
@@ -294,7 +299,15 @@ public class BusinessWhatsappService {
 
     public WahaDtos.HealthResponse testConnection() {
         WahaDtos.WahaSettingsDto settings = getSettings();
-        return wahaClient.ping(settings.endpoint(), settings.apiKey());
+        WahaDtos.HealthResponse health = wahaClient.ping(settings.endpoint(), settings.apiKey());
+        if (health != null && !health.connected()) {
+            return new WahaDtos.HealthResponse(
+                    false,
+                    normalizeErrorMessage(health.message()),
+                    health.serverVersion(),
+                    health.sessions());
+        }
+        return health;
     }
 
     public WahaDtos.HealthResponse startDockerEngine() {
@@ -389,17 +402,31 @@ public class BusinessWhatsappService {
     public WahaDtos.QrResponse getQrCode(String sessionName) {
         WahaDtos.WahaSettingsDto settings = getSettings();
         String session = (sessionName == null || sessionName.isBlank()) ? "default" : sessionName.trim();
-        return wahaClient.getQrCode(settings.endpoint(), settings.apiKey(), session);
+        WahaDtos.QrResponse qr = wahaClient.getQrCode(settings.endpoint(), settings.apiKey(), session);
+        if (qr != null && (qr.qrImageBase64() == null || qr.qrImageBase64().isBlank())
+                && ("OFFLINE".equalsIgnoreCase(qr.status()) || "FAILED".equalsIgnoreCase(qr.status()))) {
+            return new WahaDtos.QrResponse(
+                    qr.session(),
+                    qr.qrImageBase64(),
+                    qr.status(),
+                    normalizeErrorMessage(qr.message()));
+        }
+        return qr;
     }
 
     public WahaDtos.SendResponse sendDocument(WahaDtos.DocumentSendRequest req) {
-        if (req == null) throw new IllegalArgumentException("Request cannot be null");
+        if (req == null) return new WahaDtos.SendResponse(false, "WhatsApp send request is missing.", "", "", "");
         WahaDtos.WahaSettingsDto settings = getSettings();
         if (!settings.enabled()) {
-            throw new IllegalStateException("WhatsApp integration is currently disabled in Settings.");
+            return new WahaDtos.SendResponse(false, "WhatsApp integration is currently disabled in Settings.", "", "", "");
         }
 
-        List<PhoneTarget> targets = parsePhoneTargets(req.recipientPhone());
+        List<PhoneTarget> targets;
+        try {
+            targets = parsePhoneTargets(req.recipientPhone());
+        } catch (IllegalArgumentException ex) {
+            return new WahaDtos.SendResponse(false, ex.getMessage(), "", "", "");
+        }
         String normalizedRecipients = targets.stream().map(PhoneTarget::displayPhone).reduce((a, b) -> a + ", " + b).orElse("");
         WhatsappSenderChannelEntity channel = resolveChannelForDocument(req.documentType(), req.channelId());
 
@@ -476,7 +503,7 @@ public class BusinessWhatsappService {
         return response;
     }
 
-    private String normalizeErrorMessage(String msg) {
+    String normalizeErrorMessage(String msg) {
         if (msg == null || msg.isBlank()) return msg;
         String customMsg = getSetting("whatsapp.waha.disconnected_message", "");
         if (!customMsg.isBlank() && isDisconnectedOrAuthError(msg)) {
@@ -553,18 +580,36 @@ public class BusinessWhatsappService {
         );
     }
 
-    private boolean isDisconnectedOrAuthError(String msg) {
+    static boolean isDisconnectedOrAuthError(String msg) {
         if (msg == null) return false;
         String lower = msg.toLowerCase(Locale.ROOT);
         return lower.contains("not connected")
                 || lower.contains("authentication")
+                || lower.contains("unauthorized")
                 || lower.contains("not paired")
+                || lower.contains("does not exist")
                 || lower.contains("session stopped")
                 || lower.contains("session not found")
+                || lower.contains("session is")
+                || lower.contains("still initializing")
+                || lower.contains("starting")
+                || lower.contains("offline")
+                || lower.contains("not running")
+                || lower.contains("not responding")
+                || lower.contains("container")
+                || lower.contains("timed out")
+                || lower.contains("refused")
                 || lower.contains("307")
+                || lower.contains("401")
+                || lower.contains("403")
+                || lower.contains("422")
+                || lower.contains("502")
+                || lower.contains("503")
+                || lower.contains("504")
                 || lower.contains("login")
                 || lower.contains("unreachable")
-                || lower.contains("connection error");
+                || lower.contains("connection error")
+                || lower.contains("failed to send");
     }
 
     public WahaDtos.SendResponse sendRawFile(String recipientPhone, String filename, String mimetype, byte[] fileBytes, String caption) {
@@ -663,13 +708,18 @@ public class BusinessWhatsappService {
     }
 
     public WahaDtos.SendResponse sendText(WahaDtos.TextSendRequest req) {
-        if (req == null) throw new IllegalArgumentException("Request cannot be null");
+        if (req == null) return new WahaDtos.SendResponse(false, "WhatsApp send request is missing.", "", "", "");
         WahaDtos.WahaSettingsDto settings = getSettings();
         if (!settings.enabled()) {
-            throw new IllegalStateException("WhatsApp integration is currently disabled in Settings.");
+            return new WahaDtos.SendResponse(false, "WhatsApp integration is currently disabled in Settings.", "", "", "");
         }
 
-        List<PhoneTarget> targets = parsePhoneTargets(req.recipientPhone());
+        List<PhoneTarget> targets;
+        try {
+            targets = parsePhoneTargets(req.recipientPhone());
+        } catch (IllegalArgumentException ex) {
+            return new WahaDtos.SendResponse(false, ex.getMessage(), "", "", "");
+        }
         String normalizedRecipients = targets.stream().map(PhoneTarget::displayPhone).reduce((a, b) -> a + ", " + b).orElse("");
         WhatsappSenderChannelEntity channel = resolveChannelForDocument(null, req.channelId());
 

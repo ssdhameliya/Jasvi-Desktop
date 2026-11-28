@@ -30,7 +30,14 @@ public class WahaApiClient {
         this.json = new ObjectMapper();
     }
 
-    private String normalizeBaseUrl(String endpoint) {
+    private static final java.util.List<String> CLOUD_SELF_HOSTS = java.util.List.of(
+            "144.24.109.1",
+            "130.210.35.1",
+            "api-uat.jasviindustries.in",
+            "api.jasviindustries.in"
+    );
+
+    String normalizeBaseUrl(String endpoint) {
         if (endpoint == null || endpoint.isBlank()) {
             return "http://localhost:3000";
         }
@@ -40,6 +47,14 @@ public class WahaApiClient {
         }
         if (!clean.startsWith("http://") && !clean.startsWith("https://")) {
             clean = "http://" + clean;
+        }
+        for (String cloudHost : CLOUD_SELF_HOSTS) {
+            if (clean.toLowerCase(Locale.ROOT).contains(cloudHost)) {
+                clean = clean.replaceAll("(?i)" + java.util.regex.Pattern.quote(cloudHost), "127.0.0.1");
+                if (clean.startsWith("https://")) {
+                    clean = "http://" + clean.substring("https://".length());
+                }
+            }
         }
         return clean;
     }
@@ -122,7 +137,7 @@ public class WahaApiClient {
             if (norm.contains("localhost") || norm.contains("127.0.0.1")) {
                 tryAutoStartDocker();
             }
-            log.info("WAHA ping notice for {}: {}", endpoint, e.getMessage());
+            log.info("WAHA ping notice for {}: {}", endpoint, errorDetail(e));
             return new WahaDtos.HealthResponse(false, "WhatsApp engine is offline at " + endpoint + ".\n\nWAHA Docker container is not running on port 3000.\nTo start it, run: docker run -d --name waha -p 3000:3000 devlikeapro/waha\nor click 'Start WAHA Engine' in Settings.", "", List.of());
         }
     }
