@@ -42,9 +42,11 @@ class EmailServiceAndParserContractTest {
 
     @Test
     void catalogIncludesPhase1AndPhase2EmailAndWhatsappTemplates() {
-        assertEquals(25, NotificationTemplateCatalog.all().size());
+        assertEquals(27, NotificationTemplateCatalog.all().size());
         assertTrue(NotificationTemplateCatalog.byKey("bank_unreconciled_digest").isPresent());
         assertTrue(NotificationTemplateCatalog.byKey("subscription_expiry_warning").isPresent());
         assertTrue(NotificationTemplateCatalog.byKey("subscription_renewal_receipt").isPresent());
+        assertTrue(NotificationTemplateCatalog.byKey("enquiry_admin_alert").isPresent());
+        assertTrue(NotificationTemplateCatalog.byKey("enquiry_client_ack").isPresent());
     }
 }

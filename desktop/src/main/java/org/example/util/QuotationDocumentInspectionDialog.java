@@ -110,6 +110,10 @@ public final class QuotationDocumentInspectionDialog {
         List<Node> pills = new ArrayList<>();
         pills.add(statusPill);
 
+        if (!safe(quote.sourceEnquiryNo()).isBlank()) {
+            pills.add(DocumentInspectionScaffold.createPill("Enquiry: " + quote.sourceEnquiryNo(), "pill-warning", "communication"));
+        }
+
         if (!safe(quote.converted()).isBlank()) {
             pills.add(DocumentInspectionScaffold.createPill("Converted: " + quote.converted(), "pill-success", "sale"));
         }
@@ -137,11 +141,14 @@ public final class QuotationDocumentInspectionDialog {
 
         String rep = safe(quote.salesperson()).isBlank() ? "Not Assigned" : quote.salesperson();
         String src = safe(quote.source()).isBlank() ? "Direct" : quote.source();
+        String originRef = !safe(quote.sourceEnquiryNo()).isBlank()
+                ? src + " (" + quote.sourceEnquiryNo() + ")"
+                : src;
         String created = safe(quote.createdBy()).isBlank() ? "Admin" : quote.createdBy();
         VBox card3 = DocumentInspectionScaffold.createSummaryCard("Sales & Origin", "user",
                 List.of(
                         new DocumentInspectionScaffold.FieldPair("Sales Representative", rep, "user", false),
-                        new DocumentInspectionScaffold.FieldPair("Lead Source", src, "source", false),
+                        new DocumentInspectionScaffold.FieldPair("Lead Source", originRef, "source", false),
                         new DocumentInspectionScaffold.FieldPair("Created By", created, "user", false)
                 ));
 
@@ -382,6 +389,7 @@ public final class QuotationDocumentInspectionDialog {
         addDetailRow(grid, r++, "Current Status", safe(quote.status()), "status");
         addDetailRow(grid, r++, "Follow-Up Date", !safe(quote.followUp()).isBlank() ? BusinessClock.formatDate(quote.followUp()) : "Not scheduled", "calendar");
         addDetailRow(grid, r++, "Converted Sale Invoice", !safe(quote.converted()).isBlank() ? quote.converted() : "Not converted yet", "sale");
+        addDetailRow(grid, r++, "Linked Source Enquiry", !safe(quote.sourceEnquiryNo()).isBlank() ? quote.sourceEnquiryNo() : "Direct / Manual Quotation", "communication");
         addDetailRow(grid, r++, "Lead Source", !safe(quote.source()).isBlank() ? quote.source() : "Direct", "source");
         addDetailRow(grid, r++, "Assigned Salesperson", !safe(quote.salesperson()).isBlank() ? quote.salesperson() : "Unassigned", "user");
         addDetailRow(grid, r++, "Created By", !safe(quote.createdBy()).isBlank() ? quote.createdBy() : "Admin", "user");
@@ -632,6 +640,18 @@ public final class QuotationDocumentInspectionDialog {
         HBox actionsContainer = new HBox(8);
         actionsContainer.setAlignment(Pos.CENTER_LEFT);
         actionsContainer.getChildren().addAll(btnEdit, btnDuplicate, btnPdf, btnExcel, btnEmail, btnFollowUp, btnConvert, btnAudit);
+        if (quote.sourceEnquiryId() != null && quote.sourceEnquiryId() > 0 || !safe(quote.sourceEnquiryNo()).isBlank()) {
+            Button btnEnquiry = new Button("Open Enquiry");
+            btnEnquiry.setGraphic(IconFactory.compactIcon("communication", 14));
+            btnEnquiry.getStyleClass().addAll("approved-button", "approved-indigo-button");
+            btnEnquiry.setOnAction(e -> {
+                dialog.close();
+                Integer enqId = quote.sourceEnquiryId() == null ? null : quote.sourceEnquiryId().intValue();
+                LinkedRecordContext.open("ENQUIRY", enqId, safe(quote.sourceEnquiryNo()), "VIEW", "Quotation " + quote.no());
+                NavigationManager.getInstance().loadPage("/fxml/pages/EnquiriesList.fxml");
+            });
+            actionsContainer.getChildren().add(btnEnquiry);
+        }
         for (Node node : actionsContainer.getChildren()) {
             if (node instanceof Region r) r.setMinWidth(Region.USE_PREF_SIZE);
         }

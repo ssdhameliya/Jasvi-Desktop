@@ -28,11 +28,18 @@ public final class EnquiryDtos {
             String name,
             String company,
             String email,
+            String phone,
             Integer rating,
             String message,
             String sourcePage,
             String websiteUrl
-    ) {}
+    ) {
+        public PublicFeedbackRequest(
+                String name, String company, String email,
+                Integer rating, String message, String sourcePage, String websiteUrl) {
+            this(name, company, email, "", rating, message, sourcePage, websiteUrl);
+        }
+    }
 
     public record PublicSubmitResponse(
             boolean success,
@@ -113,6 +120,39 @@ public final class EnquiryDtos {
             String note,
             Integer assignedUserId,
             long rowVersion
+    ) {}
+
+    public record CustomerCandidate(
+            int id,
+            String code,
+            String name,
+            String contactPerson,
+            String phone,
+            String email,
+            boolean active,
+            String matchReason
+    ) {}
+
+    public record CustomerMatchResponse(
+            long enquiryId,
+            String enquiryNo,
+            CustomerCandidate exactMatch,
+            List<CustomerCandidate> candidates,
+            String suggestedName,
+            String suggestedContactPerson,
+            String suggestedPhone,
+            String suggestedEmail,
+            String suggestedAddress
+    ) {}
+
+    public record PrepareQuotationRequest(
+            Integer partyId,
+            Boolean createNew,
+            String customerName,
+            String contactPerson,
+            String phone,
+            String email,
+            String address
     ) {}
 
     public record PrepareQuotationResponse(

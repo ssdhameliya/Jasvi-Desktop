@@ -18239,12 +18239,22 @@
     -fx-padding: 6px 14px 6px 14px;
 }
 
+.tab-pane > .tab-header-area > .tab-header-background {
+    -fx-background-color: #0f172a;
+    -fx-border-color: transparent transparent #1e293b transparent;
+    -fx-border-width: 0 0 1px 0;
+}
+
 .tab-pane > .tab-header-area > .headers-region > .tab {
     -fx-background-color: transparent;
     -fx-background-radius: 6px 6px 0 0;
     -fx-border-radius: 6px 6px 0 0;
     -fx-padding: 8px 16px 8px 16px;
     -fx-cursor: hand;
+}
+
+.tab-pane > .tab-header-area > .headers-region > .tab:hover {
+    -fx-background-color: #172033;
 }
 
 .tab-pane > .tab-header-area > .headers-region > .tab:selected {

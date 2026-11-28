@@ -46,7 +46,7 @@ public final class BusinessWhatsappApiClient {
     }
 
     public HealthResponse startDockerEngine() {
-        return post("/api/authority/whatsapp/server/start-docker", null, HealthResponse.class);
+        return req("POST", "/api/authority/whatsapp/server/start-docker", null, HealthResponse.class, null, Duration.ofSeconds(75));
     }
 
     public List<ChannelDto> listChannels() {
@@ -113,9 +113,13 @@ public final class BusinessWhatsappApiClient {
     }
 
     private <T> T req(String m, String p, Object body, Class<T> c, TypeReference<T> t) {
+        return req(m, p, body, c, t, Duration.ofSeconds(35));
+    }
+
+    private <T> T req(String m, String p, Object body, Class<T> c, TypeReference<T> t, Duration timeout) {
         try {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base() + p))
-                    .timeout(Duration.ofSeconds(35))
+                    .timeout(timeout)
                     .header("Accept", "application/json");
             ApiSession.authorize(b);
             if (body != null) {

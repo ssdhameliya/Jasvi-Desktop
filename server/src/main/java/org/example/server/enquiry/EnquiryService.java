@@ -110,7 +110,7 @@ public class EnquiryService {
                 name,
                 trim(req.company()),
                 trim(req.email()),
-                "",
+                trim(req.phone()),
                 "",
                 "",
                 "",
@@ -336,17 +336,113 @@ public class EnquiryService {
         return requireRowById(id);
     }
 
-    @Transactional
-    public EnquiryDtos.PrepareQuotationResponse prepareQuotation(long id) {
+    @Transactional(readOnly = true)
+    public EnquiryDtos.CustomerMatchResponse customerMatch(long id) {
         requireEnquiryEdit();
         CurrentUser.requirePermission("QUOTATION.CREATE", "Create quotation from enquiry");
         EnquiryDtos.EnquiryRow e = requireRowById(id);
-        Integer partyId = e.convertedPartyId();
-        if (partyId == null || partyId <= 0) {
-            partyId = findMatchingCustomerId(e.phone(), e.email(), firstNonBlank(e.companyName(), e.fullName()));
+
+        List<EnquiryDtos.CustomerCandidate> allCustomers = jdbc.query("""
+                SELECT id, COALESCE(party_code,''), COALESCE(name,''), COALESCE(contact_person,''),
+                       COALESCE(phone,''), COALESCE(email,''), COALESCE(is_active,1) <> 0
+                FROM party_master
+                WHERE UPPER(COALESCE(party_type,'')) = 'CUSTOMER'
+                ORDER BY COALESCE(is_active,1) DESC, name ASC, id ASC
+                LIMIT 250
+                """,
+                (r, i) -> new EnquiryDtos.CustomerCandidate(
+                        r.getInt(1), r.getString(2), r.getString(3), r.getString(4),
+                        r.getString(5), r.getString(6), r.getBoolean(7), ""));
+
+        String emailNorm = safe(e.email()).toLowerCase(Locale.ROOT);
+        String digits = safe(e.phone()).replaceAll("[^0-9]", "");
+        String last10 = digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
+        String companyOrName = firstNonBlank(e.companyName(), e.fullName()).toLowerCase(Locale.ROOT);
+        String fullNameNorm = safe(e.fullName()).toLowerCase(Locale.ROOT);
+
+        EnquiryDtos.CustomerCandidate exactMatch = null;
+        List<EnquiryDtos.CustomerCandidate> matchedFirst = new ArrayList<>();
+        List<EnquiryDtos.CustomerCandidate> others = new ArrayList<>();
+
+        for (EnquiryDtos.CustomerCandidate c : allCustomers) {
+            if (e.convertedPartyId() != null && e.convertedPartyId() > 0 && c.id() == e.convertedPartyId()) {
+                var linked = new EnquiryDtos.CustomerCandidate(
+                        c.id(), c.code(), c.name(), c.contactPerson(), c.phone(), c.email(), c.active(), "ALREADY_LINKED");
+                exactMatch = linked;
+                matchedFirst.add(0, linked);
+                continue;
+            }
+            String reason = "";
+            String cEmail = safe(c.email()).toLowerCase(Locale.ROOT);
+            String cDigits = safe(c.phone()).replaceAll("[^0-9]", "");
+            String cLast10 = cDigits.length() > 10 ? cDigits.substring(cDigits.length() - 10) : cDigits;
+            String cName = safe(c.name()).toLowerCase(Locale.ROOT);
+            String cContact = safe(c.contactPerson()).toLowerCase(Locale.ROOT);
+
+            if (!emailNorm.isBlank() && emailNorm.equals(cEmail)) {
+                reason = "EMAIL";
+            } else if (last10.length() >= 7 && !cLast10.isBlank() && last10.equals(cLast10)) {
+                reason = "PHONE";
+            } else if (!companyOrName.isBlank() && companyOrName.equals(cName)) {
+                reason = "NAME";
+            } else if ((!companyOrName.isBlank() && (cName.contains(companyOrName) || companyOrName.contains(cName)))
+                    || (!fullNameNorm.isBlank() && (cContact.contains(fullNameNorm) || cName.equals(fullNameNorm)))) {
+                reason = "SIMILAR_NAME";
+            }
+
+            if (!reason.isBlank()) {
+                String tag = c.active() ? reason : "INACTIVE_" + reason;
+                var candidate = new EnquiryDtos.CustomerCandidate(
+                        c.id(), c.code(), c.name(), c.contactPerson(), c.phone(), c.email(), c.active(), tag);
+                matchedFirst.add(candidate);
+                if (exactMatch == null && c.active()
+                        && ("EMAIL".equals(reason) || "PHONE".equals(reason) || "NAME".equals(reason))) {
+                    exactMatch = candidate;
+                }
+            } else if (c.active()) {
+                others.add(c);
+            }
         }
-        if (partyId == null || partyId <= 0) {
-            partyId = createCustomerPartyFromEnquiry(e);
+
+        List<EnquiryDtos.CustomerCandidate> candidates = new ArrayList<>(matchedFirst);
+        candidates.addAll(others);
+
+        String suggestedName = firstNonBlank(safe(e.companyName()), safe(e.fullName()));
+        String suggestedContact = safe(e.companyName()).isBlank() ? "" : safe(e.fullName());
+        return new EnquiryDtos.CustomerMatchResponse(
+                e.id(), e.enquiryNo(), exactMatch, candidates,
+                suggestedName, suggestedContact, safe(e.phone()), safe(e.email()), safe(e.cityState()));
+    }
+
+    @Transactional
+    public EnquiryDtos.PrepareQuotationResponse prepareQuotation(long id) {
+        return prepareQuotation(id, null);
+    }
+
+    @Transactional
+    public EnquiryDtos.PrepareQuotationResponse prepareQuotation(long id, EnquiryDtos.PrepareQuotationRequest req) {
+        requireEnquiryEdit();
+        CurrentUser.requirePermission("QUOTATION.CREATE", "Create quotation from enquiry");
+        EnquiryDtos.EnquiryRow e = requireRowById(id);
+        Integer partyId = null;
+        if (req != null && req.partyId() != null && req.partyId() > 0) {
+            List<Integer> verified = jdbc.query(
+                    "SELECT id FROM party_master WHERE id = ? AND UPPER(COALESCE(party_type,'')) = 'CUSTOMER'",
+                    (r, i) -> r.getInt(1), req.partyId());
+            if (verified.isEmpty()) {
+                throw new IllegalArgumentException("Selected customer was not found in Customer Master.");
+            }
+            partyId = verified.getFirst();
+        } else if (req != null && Boolean.TRUE.equals(req.createNew())) {
+            partyId = createCustomerPartyFromConfirmed(e, req);
+        } else {
+            partyId = e.convertedPartyId();
+            if (partyId == null || partyId <= 0) {
+                partyId = findMatchingCustomerId(e.phone(), e.email(), firstNonBlank(e.companyName(), e.fullName()));
+            }
+            if (partyId == null || partyId <= 0) {
+                partyId = createCustomerPartyFromEnquiry(e);
+            }
         }
 
         Map<String, Object> partyRow = jdbc.queryForMap(
@@ -483,18 +579,33 @@ public class EnquiryService {
     }
 
     private int createCustomerPartyFromEnquiry(EnquiryDtos.EnquiryRow e) {
+        return createCustomerParty(
+                firstNonBlank(safe(e.companyName()), safe(e.fullName())),
+                safe(e.companyName()).isBlank() ? "" : safe(e.fullName()),
+                safe(e.phone()), safe(e.email()), safe(e.cityState()));
+    }
+
+    private int createCustomerPartyFromConfirmed(EnquiryDtos.EnquiryRow e, EnquiryDtos.PrepareQuotationRequest req) {
+        String name = firstNonBlank(trim(req.customerName()), firstNonBlank(safe(e.companyName()), safe(e.fullName())));
+        if (name.isBlank()) throw new IllegalArgumentException("Customer name is required.");
+        String contact = firstNonBlank(trim(req.contactPerson()), safe(e.companyName()).isBlank() ? "" : safe(e.fullName()));
+        String phone = firstNonBlank(trim(req.phone()), safe(e.phone()));
+        String email = firstNonBlank(trim(req.email()), safe(e.email()));
+        String address = firstNonBlank(trim(req.address()), safe(e.cityState()));
+        return createCustomerParty(name, contact, phone, email, address);
+    }
+
+    private int createCustomerParty(String partyName, String contact, String phone, String email, String address) {
         String code = operations.nextConfiguredReference(
                 "REF_CUSTOMER",
                 "CUS/DD-MM-YYYY/XXXX",
                 () -> jdbc.query("SELECT party_code FROM party_master WHERE party_code IS NOT NULL", (r, i) -> r.getString(1)));
-        String partyName = firstNonBlank(safe(e.companyName()), safe(e.fullName()));
-        String contact = safe(e.companyName()).isBlank() ? "" : safe(e.fullName());
         Integer id = jdbc.queryForObject("""
                 INSERT INTO party_master(party_type, party_code, name, contact_person, phone, email, gstin, address, opening_balance, is_active, row_version)
                 VALUES ('CUSTOMER', ?, ?, ?, ?, ?, '', ?, 0, 1, 0)
                 RETURNING id
                 """, Integer.class,
-                code, partyName, contact, safe(e.phone()), safe(e.email()), safe(e.cityState()));
+                code, partyName, contact, phone, email, address);
         return id == null ? 0 : id;
     }
 

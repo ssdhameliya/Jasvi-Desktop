@@ -18,7 +18,7 @@ class NotificationTemplateCatalogTest {
     @Test
     void allCatalogKeysAreUniqueAndShareableWithoutForbiddenTerms() {
         List<NotificationTemplateCatalog.TemplateSpec> specs = NotificationTemplateCatalog.all();
-        assertEquals(25, specs.size());
+        assertEquals(27, specs.size());
 
         Set<String> seen = new HashSet<>();
         for (var spec : specs) {

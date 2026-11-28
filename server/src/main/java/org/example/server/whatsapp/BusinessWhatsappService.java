@@ -298,34 +298,92 @@ public class BusinessWhatsappService {
     }
 
     public WahaDtos.HealthResponse startDockerEngine() {
-        Thread.ofVirtual().name("waha-docker-starter").start(() -> {
-            try {
-                log.info("Attempting to start WAHA Docker container on server in background...");
-                ProcessBuilder pb = new ProcessBuilder("docker", "start", "waha");
-                Process p = pb.start();
-                boolean finished = p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
-                if (!finished || p.exitValue() != 0) {
-                    String osArch = System.getProperty("os.arch", "").toLowerCase();
-                    String img = (osArch.contains("arm") || osArch.contains("aarch64")) ? "devlikeapro/waha:arm" : "devlikeapro/waha";
-                    ProcessBuilder runPb = new ProcessBuilder(
-                            "docker", "run", "-d", "--name", "waha", "-p", "3000:3000", "--restart", "always",
-                            "-e", "WAHA_NO_API_KEY=true",
-                            "-e", "WAHA_DASHBOARD_NO_PASSWORD=true",
-                            "-e", "WHATSAPP_SWAGGER_NO_PASSWORD=true",
-                            img);
-                    Process runP = runPb.start();
-                    runP.waitFor(8, java.util.concurrent.TimeUnit.SECONDS);
-                }
-            } catch (Exception e) {
-                log.warn("Docker auto-start attempt finished with: {}", e.getMessage());
-            }
-        });
-        try {
-            Thread.sleep(600);
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
+        WahaDtos.HealthResponse current = testConnection();
+        if (current != null && current.connected()) {
+            return current;
         }
-        return testConnection();
+        String endpoint = getSettings().endpoint();
+
+        CommandOutcome verCheck = runDockerCommand(5, "docker", "--version");
+        if (!verCheck.ok()) {
+            return new WahaDtos.HealthResponse(
+                    false,
+                    "Docker CLI is not installed or accessible on the server host (" + endpoint + "). "
+                            + "Detail: " + verCheck.detail()
+                            + "\n\nOn Oracle UAT/Linux, run scripts/linux/setup-waha.sh with sudo to install Docker and start the WAHA container.",
+                    "",
+                    List.of());
+        }
+
+        CommandOutcome daemonCheck = runDockerCommand(6, "docker", "info", "--format", "{{.ServerVersion}}");
+        if (!daemonCheck.ok()) {
+            String lower = daemonCheck.detail().toLowerCase(Locale.ROOT);
+            String guidance = lower.contains("permission denied")
+                    ? "Server process user does not have permission to access /var/run/docker.sock. "
+                            + "Run scripts/linux/setup-waha.sh as root/sudo on the server host to start WAHA (container auto-restarts on boot)."
+                    : lower.contains("cannot connect") || lower.contains("is the docker daemon running")
+                    ? "Docker daemon is not running on the server host (" + endpoint + "). Start Docker and retry."
+                    : "Docker engine check failed: " + daemonCheck.detail();
+            return new WahaDtos.HealthResponse(false, guidance, "", List.of());
+        }
+
+        CommandOutcome inspect = runDockerCommand(5, "docker", "inspect", "waha");
+        CommandOutcome action = inspect.ok()
+                ? runDockerCommand(20, "docker", "start", "waha")
+                : runDockerCommand(45,
+                        "docker", "run", "-d", "--name", "waha", "-p", "3000:3000", "--restart", "always",
+                        "-v", "waha_sessions:/app/.sessions",
+                        "-e", "WAHA_NO_API_KEY=true",
+                        "-e", "WAHA_DASHBOARD_NO_PASSWORD=true",
+                        "-e", "WHATSAPP_SWAGGER_NO_PASSWORD=true",
+                        resolveWahaImage());
+        if (!action.ok()) {
+            return new WahaDtos.HealthResponse(
+                    false,
+                    "Failed to launch WAHA Docker container on server (" + endpoint + "): " + action.detail(),
+                    "",
+                    List.of());
+        }
+
+        WahaDtos.HealthResponse health = testConnection();
+        for (int attempt = 0; attempt < 12 && (health == null || !health.connected()); attempt++) {
+            try {
+                Thread.sleep(1000);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            health = testConnection();
+        }
+        return health != null ? health : new WahaDtos.HealthResponse(
+                false,
+                "WAHA container started but did not respond on " + endpoint + " within 12 seconds.",
+                "",
+                List.of());
+    }
+
+    private static String resolveWahaImage() {
+        String osArch = System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);
+        return (osArch.contains("arm") || osArch.contains("aarch64")) ? "devlikeapro/waha:arm" : "devlikeapro/waha";
+    }
+
+    private record CommandOutcome(boolean ok, String detail) {}
+
+    private CommandOutcome runDockerCommand(int timeoutSeconds, String... command) {
+        try {
+            Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
+            String output = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+            boolean finished = p.waitFor(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS);
+            if (!finished) {
+                p.destroyForcibly();
+                return new CommandOutcome(false, "Timed out after " + timeoutSeconds + "s" + (output.isBlank() ? "" : ": " + output));
+            }
+            return p.exitValue() == 0
+                    ? new CommandOutcome(true, output)
+                    : new CommandOutcome(false, output.isBlank() ? ("exit code " + p.exitValue()) : output);
+        } catch (Exception ex) {
+            return new CommandOutcome(false, ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage());
+        }
     }
 
     public WahaDtos.QrResponse getQrCode(String sessionName) {

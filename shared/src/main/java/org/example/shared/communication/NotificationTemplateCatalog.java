@@ -590,6 +590,57 @@ public final class NotificationTemplateCatalog {
 
                             {SummaryLines}"""
             ),
+            new TemplateSpec(
+                    "enquiry_admin_alert", "Website Enquiry / Feedback Admin Alert", Category.SYSTEM_AUTOMATION, true, true, true, false,
+                    List.of("{CompanyName}", "{EnquiryNo}", "{EnquiryType}", "{ClientName}", "{ClientCompany}", "{Phone}", "{Email}", "{Location}", "{ProductSeries}", "{TechSpecs}", "{Rating}", "{Message}", "{SourcePage}"),
+                    "{EnquiryType} {EnquiryNo} • {ClientName} | {CompanyName}",
+                    """
+                            New {EnquiryType} received via {SourcePage} and logged in {CompanyName} ERP:
+
+                            • Reference No: {EnquiryNo}
+                            • Client Name: {ClientName}
+                            • Organization: {ClientCompany}
+                            • Phone: {Phone}
+                            • Email: {Email}
+                            • Location: {Location}
+                            • Product / Series: {ProductSeries}
+                            • Technical Specs: {TechSpecs}
+                            • Rating: {Rating}
+
+                            Client Message / Requirement:
+                            {Message}
+
+                            Open Website Enquiries in {CompanyName} ERP Desktop to inspect, follow up, and convert to Quotation.""",
+                    """
+                            *{EnquiryType}: {EnquiryNo}*
+                            • Client: {ClientName} ({ClientCompany})
+                            • Phone: {Phone}
+                            • Email: {Email}
+                            • Location: {Location}
+                            • Product: {ProductSeries}
+                            • Technical Specs: {TechSpecs}
+                            • Rating: {Rating}
+                            • Details: {Message}
+
+                            Open Website Enquiries in {CompanyName} ERP Desktop to review & issue Quotation."""
+            ),
+            new TemplateSpec(
+                    "enquiry_client_ack", "Website Enquiry Visitor Acknowledgement", Category.SYSTEM_AUTOMATION, true, false, true, false,
+                    List.of("{CompanyName}", "{CompanyAddress}", "{CompanyPhone}", "{CompanyEmail}", "{CompanyWebsite}", "{CompanyContactLine}", "{ClientName}", "{EnquiryNo}", "{ProductSeries}", "{Signature}"),
+                    "Thank you for contacting {CompanyName} • Ref {EnquiryNo}",
+                    """
+                            Dear {ClientName},
+
+                            Thank you for reaching out to {CompanyName}.
+
+                            Your submission has been logged under reference number {EnquiryNo} for {ProductSeries}.
+                            Our engineering & sales team has been notified and will review your requirement shortly.
+
+                            {CompanyContactLine}
+
+                            {Signature}""",
+                    null
+            ),
 
             // 5. Platform Licensing (Super Admin only)
             new TemplateSpec(
@@ -897,6 +948,25 @@ public final class NotificationTemplateCatalog {
         tokens.put("OldestDate", safeDate);
         tokens.put("BankAccountCount", "2");
         tokens.put("SummaryLines", "• HDFC Bank (XXXX1234): 8 open lines\n• Kotak Mahindra Bank (XXXX5678): 4 open lines");
+
+        // Website Enquiries & Client Feedback
+        tokens.put("EnquiryNo", "ENQ/28-11-2026/0001");
+        tokens.put("EnquiryType", "Website Quote / Contact Enquiry");
+        tokens.put("ClientName", "Ramesh Patel");
+        tokens.put("ClientCompany", "Apex Flow Systems");
+        tokens.put("Phone", "+91 9876543210");
+        tokens.put("Email", "procurement@example.com");
+        tokens.put("Location", "Ahmedabad, Gujarat");
+        tokens.put("ProductSeries", "Globe Valves");
+        tokens.put("TechSpecs", "DN 100 | Class 300 | CF8M | Qty: 12");
+        tokens.put("Rating", "5 / 5");
+        tokens.put("Message", "Please quote API 600 / ASME Class 300 CF8M Globe Valves with IBR certification.");
+        tokens.put("SourcePage", "product-detail");
+        tokens.put("CompanyAddress", "Plot No. 10, Industrial Estate");
+        tokens.put("CompanyPhone", "+91 9800000000");
+        tokens.put("CompanyEmail", "sales@example.com");
+        tokens.put("CompanyWebsite", "https://example.com");
+        tokens.put("CompanyContactLine", "Plot No. 10, Industrial Estate • +91 9800000000 • sales@example.com");
         return tokens;
     }
 }

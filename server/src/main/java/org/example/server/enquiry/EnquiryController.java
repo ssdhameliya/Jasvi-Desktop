@@ -38,9 +38,16 @@ public class EnquiryController {
         return service.updateStatus(id, req);
     }
 
+    @GetMapping("/{id}/customer-match")
+    public EnquiryDtos.CustomerMatchResponse customerMatch(@PathVariable long id) {
+        return service.customerMatch(id);
+    }
+
     @PostMapping("/{id}/prepare-quotation")
-    public EnquiryDtos.PrepareQuotationResponse prepareQuotation(@PathVariable long id) {
-        return service.prepareQuotation(id);
+    public EnquiryDtos.PrepareQuotationResponse prepareQuotation(
+            @PathVariable long id,
+            @RequestBody(required = false) EnquiryDtos.PrepareQuotationRequest req) {
+        return service.prepareQuotation(id, req);
     }
 
     @PostMapping("/{id}/link-quotation")

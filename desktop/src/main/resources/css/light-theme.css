@@ -18239,12 +18239,22 @@
     -fx-padding: 6px 14px 6px 14px;
 }
 
+.tab-pane > .tab-header-area > .tab-header-background {
+    -fx-background-color: #eef3f9;
+    -fx-border-color: transparent transparent #cbd5e1 transparent;
+    -fx-border-width: 0 0 1px 0;
+}
+
 .tab-pane > .tab-header-area > .headers-region > .tab {
     -fx-background-color: transparent;
     -fx-background-radius: 6px 6px 0 0;
     -fx-border-radius: 6px 6px 0 0;
     -fx-padding: 8px 16px 8px 16px;
     -fx-cursor: hand;
+}
+
+.tab-pane > .tab-header-area > .headers-region > .tab:hover {
+    -fx-background-color: #e2e8f0;
 }
 
 .tab-pane > .tab-header-area > .headers-region > .tab:selected {
@@ -18254,7 +18264,7 @@
 }
 
 .tab-pane > .tab-header-area > .headers-region > .tab .tab-label {
-    -fx-text-fill: #606f85;
+    -fx-text-fill: #334155;
     -fx-font-weight: 600;
 }
 

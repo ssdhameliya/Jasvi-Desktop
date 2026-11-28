@@ -29,7 +29,9 @@ public final class ReferenceDataCache {
                     List<T> loaded = Optional.ofNullable(loader.get()).orElseGet(List::of);
                     List<Object> snapshot = loaded.stream().filter(Objects::nonNull).map(x -> (Object) copier.apply(x)).toList();
                     entry = new Entry(now, snapshot);
-                    CACHE.put(normalized, entry);
+                    if (!snapshot.isEmpty()) {
+                        CACHE.put(normalized, entry);
+                    }
                 }
             }
         }

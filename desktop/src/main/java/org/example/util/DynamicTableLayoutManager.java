@@ -509,8 +509,12 @@ public final class DynamicTableLayoutManager {
         else if (isLongTextSemantic(semantic, heading)) semanticFloor = 86.0;
         else if (key.contains("gst") || key.contains("tax")) semanticFloor = 140.0;
         else if (key.contains("recipient")) semanticFloor = 225.0;
+        else if (key.contains("error")) semanticFloor = 200.0;
+        else if (key.contains("subject")) semanticFloor = 190.0;
+        else if (key.contains("created date") || key.contains("date & time") || key.contains("date and time") || key.contains("timestamp")) semanticFloor = 180.0;
         else if (key.contains("invoice") || key.contains("reference") || key.contains("document")
-                || key.contains("account") || key.contains("email")) semanticFloor = 145.0;
+                || key.contains("account") || key.contains("email")) semanticFloor = 175.0;
+        else if (key.contains("attempt")) semanticFloor = 98.0;
         else if (key.contains("return")) semanticFloor = 118.0;
         else if (key.contains("payment") || key.contains("status")) semanticFloor = 110.0;
         else if (key.contains("amount") || key.contains("balance") || key.contains("paid")
@@ -618,8 +622,10 @@ public final class DynamicTableLayoutManager {
         String key = semantic + " " + heading.toLowerCase(Locale.ROOT);
         if (isLongTextSemantic(semantic, heading)) return 3.0;
         if (key.contains("recipient")) return 2.4;
+        if (key.contains("subject") || key.contains("error")) return 2.1;
         if (key.contains("email") || key.contains("invoice") || key.contains("reference")
                 || key.contains("document") || key.contains("code") || key.contains("account")) return 1.8;
+        if (key.contains("created date") || key.contains("date & time") || key.contains("date and time") || key.contains("timestamp")) return 1.4;
         if (key.contains("actions") || key.contains("select")) return 0.65;
         if (key.contains("date") || key.contains("status") || key.contains("quantity")
                 || key.contains("tax") || key.contains("percent") || key.contains("number")) return 1.0;

@@ -565,6 +565,7 @@ public final class AppDialogRenderer {
             case "inspect" -> "Ledger Inspection & Drill-Down";
             case "bank" -> "Bank Statement & Reconciliation";
             case "report" -> "Financial Report Inspection";
+            case "email" -> "Email & SMTP Outbox Delivery";
             default -> "Information";
         };
     }
@@ -596,6 +597,7 @@ public final class AppDialogRenderer {
             case "inspect" -> "view";
             case "bank" -> "bank";
             case "report" -> "report";
+            case "email" -> "email";
             default -> "info";
         };
     }
