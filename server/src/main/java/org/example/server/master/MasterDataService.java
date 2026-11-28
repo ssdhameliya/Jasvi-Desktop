@@ -75,6 +75,7 @@ public class MasterDataService {
         ensureReferenceFormat("REF_PURCHASE","PUR/DD-MM-YYYY/XXXX","Purchase invoice reference",20);
         ensureReferenceFormat("REF_QUOTATION","QT/DD-MM-YYYY/XXXX","Quotation reference",30);
         ensureReferenceFormat("REF_ENQUIRY","ENQ/DD-MM-YYYY/XXXX","Website & Customer Enquiry reference",25);
+        ensureCategory("QUOTATION_SOURCE","QUOTATION SOURCE","Source values used by Quotation create/edit and register filters",165);
         ensureLookupValueByCategoryCode("QUOTATION_SOURCE","QTS_WEB","Website RFQ","Inbound inquiry or RFQ captured from public website",90);
         ensureReferenceFormat("REF_SALES_RETURN","SRT/DD-MM-YYYY/XXXX","Sales Return reference",40);
         ensureReferenceFormat("REF_PURCHASE_RETURN","PRT/DD-MM-YYYY/XXXX","Purchase Return reference",50);

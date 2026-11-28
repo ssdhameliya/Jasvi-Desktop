@@ -1,3 +1,23 @@
+# What's New in DSE ERP v11.0.86
+
+### Sales-Style Enquiry Inspection, Settings-Driven Emails & Quotation Source Reliability
+- **90%-Screen Enquiry & Feedback Inspection Dialog (`EnquiryDocumentInspectionDialog.java`, `EnquiriesController.java`, `DocumentInspectionScaffold.java`)**:
+  - Replaced the narrow scrolling Enquiry Inspection popup with a full-viewport (~90% screen) Sales-style `DocumentInspectionScaffold` workspace featuring a hero reference header with copy & status/priority badges, 4 colorized overview summary cards, 3 organized tabs (**Requirements & Specifications**, **Follow-Up & Workflow**, and lazy-loaded **Activity Log**), and a scrollable multi-action bottom dock.
+- **100% Settings-Driven Enquiry Emails & Desktop-Only Admin Alerts (`EnquiryNotificationDispatcher.java`, `NotificationTemplateCatalog.java`, `PublicEnquiryViewController.java`)**:
+  - Registered `enquiry_admin_alert` and `enquiry_client_ack` in `NotificationTemplateCatalog` (27 total templates, customizable via **Settings → Notification Templates** in HTML Card or Plain Text mode) and removed hardcoded organization branding and the Admin email `Open Enquiry on Mobile / Browser` button so admin follow-up stays inside `Jasvi-Desktop`.
+- **Quotation Source Master Dropdown Fix (`QuotationEditorController.java`, `SearchableComboBoxHelper.java`, `MasterDataService.java`, `ReferenceDataCache.java`)**:
+  - Fixed a navigation race where `QuotationController.onScreenHidden()` cancelled shared `"quotation-*"` tasks launched during `QuotationEditorController.initialize()`, replaced `setOnShowing` overwrites with `showingProperty()` listeners so `cmbSource` reloads live on open, ensured `QUOTATION_SOURCE` category initialization, and prevented empty list caching in `ReferenceDataCache`.
+- **Website Inquiry Intake Consolidation (`Jasvi-UserView`)**:
+  - Removed static `wa.me` browser redirects on `index.html`, `products.html`, `product-detail.html`, and `contact.html` so all product and contact inquiries flow directly into the ERP `POST /api/public/showcase/rfq` pipeline.
+  - Updated all Website Quick Feedback modals and Contact Feedback forms (`index.html`, `products.html`, `product-detail.html`, `about.html`, `contact.html`, `engineering-lab.html`, `js/catalog-data.js`) to capture distinct **End User Name**, **Company / Organization**, **Mobile / Phone**, and **Email Address** fields (`PublicFeedbackRequest` + `EnquiryService.submitPublicFeedback`).
+- **Unified ERP Email & WhatsApp Transmission for Enquiries & Feedback (`EnquiriesController.java`, `EnquiryDocumentInspectionDialog.java`, `SupportService.java`, `MessageTemplateService.java`)**:
+  - Replaced external browser `wa.me` and `mailto:` launches across both Enquiries & Feedback tables and inspection docks with Sales/Quotation-standard **`WhatsappTransmissionDialog`** (`Send WhatsApp`) and **`EmailTransmissionDialog`** (`Send Email`) modals backed by `BusinessWhatsappApiClient.sendText`, `EmailService.send`, `LiveOperationDialog`, and `communication_log` / `enquiry_activity` audit recording.
+- **Bidirectional Atomic Enquiry ↔ Quotation Linkage & Feedback Website Placeholder (`V11_0_98`, `QuotationService.java`, `QuotationController.java`, `QuotationDocumentInspectionDialog.java`, `EnquiriesList.fxml`)**:
+  - Added `source_enquiry_id` and `source_enquiry_no` on `quotation_header` (`V11_0_98`) with transactional back-linking inside `QuotationService.save(...)`, clickable `Quotation No.` links in Enquiries, clickable `Enquiry Ref` links and `Open Enquiry` inspection action in Quotations, explicit **End User / Company / Mobile / Email** columns in Client Feedback, and a UI-only **Push to Website** placeholder action.
+- **Explicit Customer Match Confirmation & Server WAHA Diagnostics (`EnquiryService.java`, `EnquiriesController.java`, `BusinessWhatsappService.java`, `SettingsController.java`, `scripts/linux/setup-waha.sh`)**:
+  - Replaced silent auto-creation of Customers on **Convert to Quotation** with a read-only `GET /api/enquiries/{id}/customer-match` check (matching Email, Phone, Name, and close/inactive candidates) and an interactive confirmation dialog to **Link Existing Customer** or **Create New Customer** before writing to `party_master`.
+  - Replaced the 600 ms blind background sleep in `BusinessWhatsappService.startDockerEngine()` with synchronous Docker CLI/daemon diagnostics, port 3000 startup polling, real error surfacing in Settings, and a Linux UAT WAHA setup script (`scripts/linux/setup-waha.sh`).
+
 # What's New in DSE ERP v11.0.85
 
 ### 2-Tab Enquiries & Feedback Register, User Profile Avatars & Expanded Team Chat

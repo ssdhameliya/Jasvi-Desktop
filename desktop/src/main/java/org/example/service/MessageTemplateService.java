@@ -269,6 +269,7 @@ public final class MessageTemplateService {
         if (norm.contains("remittance")) return "purchase_remittance";
         if (norm.contains("refund")) return "refund_confirmation";
         if (norm.contains("payment") || norm.contains("receipt")) return "payment";
+        if (norm.contains("enquir") || norm.contains("feedback")) return "enquiry_client_ack";
         if (norm.contains("quot")) return "quote";
         if (norm.contains("purchase") && norm.contains("return")) return "purchase_return";
         if (norm.contains("sales") && norm.contains("return")) return "sales_return";

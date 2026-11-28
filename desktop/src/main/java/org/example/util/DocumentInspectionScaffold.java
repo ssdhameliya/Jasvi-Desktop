@@ -278,6 +278,7 @@ public final class DocumentInspectionScaffold {
         if (lowerClass.contains("license") || lowerClass.contains("subscription") || lowerTitle.contains("subscription") || lowerTitle.contains("license")) return "Enterprise Licensing • Security Authentication";
         if (lowerClass.contains("sales") || lowerTitle.contains("sale") || lowerTitle.contains("invoice")) return "Tax Invoice • Commercial Record";
         if (lowerClass.contains("purchase") || lowerTitle.contains("purchase") || lowerTitle.contains("bill")) return "Purchase Bill • Commercial Record";
+        if (lowerClass.contains("enquiry") || lowerTitle.contains("enquiry") || lowerTitle.contains("feedback")) return "Website Enquiry & Lead Inspection • Commercial CRM";
         if (lowerClass.contains("quotation") || lowerTitle.contains("quotation") || lowerTitle.contains("quote")) return "Quotation Specification • Commercial Record";
         if (lowerClass.contains("return") || lowerTitle.contains("return")) return "Return Voucher • Commercial Record";
         if (lowerClass.contains("credit") || lowerClass.contains("debit") || lowerTitle.contains("note")) return "Credit / Debit Note • Commercial Record";
@@ -296,6 +297,7 @@ public final class DocumentInspectionScaffold {
         if (lowerClass.contains("license") || lowerClass.contains("subscription") || lowerTitle.contains("subscription") || lowerTitle.contains("license")) return "security";
         if (lowerClass.contains("sales") || lowerTitle.contains("sale")) return "sale";
         if (lowerClass.contains("purchase") || lowerTitle.contains("purchase")) return "purchase";
+        if (lowerClass.contains("enquiry") || lowerTitle.contains("enquiry") || lowerTitle.contains("feedback")) return "communication";
         if (lowerClass.contains("quotation") || lowerTitle.contains("quote")) return "quotation";
         if (lowerClass.contains("return") || lowerTitle.contains("return")) return "return";
         if (lowerClass.contains("credit") || lowerClass.contains("debit")) return "wallet";

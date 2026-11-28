@@ -41,20 +41,18 @@ public class QuotationService {
                 "COALESCE(CAST(q.valid_until AS text),''),COALESCE(q.status,''),COALESCE(CAST(q.follow_up_date AS text),'')," +
                 "COALESCE(q.converted_invoice_no,''),COALESCE(q.salesperson,''),COALESCE(q.created_by,'')," +
                 "COALESCE(q.total_amount,0),COALESCE(p.phone,''),COALESCE(p.email,''),COALESCE(p.gstin,'')," +
-                "COALESCE(q.source,''),COALESCE(q.remarks,''),COALESCE(q.discount_amount,0),COALESCE(q.attachment_path,''),COALESCE(q.row_version,0) " +
+                "COALESCE(q.source,''),COALESCE(q.remarks,''),COALESCE(q.discount_amount,0),COALESCE(q.attachment_path,''),COALESCE(q.row_version,0)," +
+                "q.source_enquiry_id,COALESCE(q.source_enquiry_no,'') " +
                 "FROM quotation_header q JOIN party_master p ON p.id=q.customer_id " +
                 "WHERE UPPER(COALESCE(q.status,''))<>'DELETED' ORDER BY q.quotation_date DESC,q.id DESC",
-                (r, i) -> new QuotationDtos.QuoteDto(r.getInt(1), r.getInt(2), r.getString(3), r.getString(4),
-                        r.getString(5), r.getString(6), r.getString(7), r.getString(8), r.getString(9),
-                        r.getString(10), r.getString(11), r.getDouble(12), r.getString(13), r.getString(14),
-                        r.getString(15), r.getString(16), r.getString(17), r.getDouble(18), r.getString(19), r.getLong(20)));
+                this::mapQuote);
     }
 
     @Transactional
     public QuotationDtos.Page page(int page,int size,String q,String number,String customer,String status,String from,String to,String valid,String salesperson,String minAmount,String maxAmount,String followUp,String source){
         CurrentUser.requirePermission("QUOTATION.VIEW","View quotations");expireQuotations();int safeSize=Math.max(10,Math.min(size,200)),safePage=Math.max(0,page);List<Object> args=new ArrayList<>();StringBuilder where=new StringBuilder(" WHERE UPPER(COALESCE(q.status,''))<>'DELETED'");
         String query=trim(q),num=trim(number),cust=trim(customer),state=up(status),seller=trim(salesperson),follow=up(followUp),src=trim(source);LocalDate start=dateOrNull(from),end=dateOrNull(to),validDate=dateOrNull(valid);Double min=numberOrNull(minAmount),max=numberOrNull(maxAmount);
-        if(query!=null){where.append(" AND LOWER(CONCAT_WS(' ',q.quotation_no,p.name,p.phone,p.email,p.gstin)) LIKE ?");args.add("%"+query.toLowerCase(Locale.ROOT)+"%");}if(num!=null){where.append(" AND LOWER(q.quotation_no) LIKE ?");args.add("%"+num.toLowerCase(Locale.ROOT)+"%");}if(cust!=null&&!cust.toUpperCase(Locale.ROOT).startsWith("ALL")){where.append(" AND p.name=?");args.add(cust);}if(state!=null&&!state.startsWith("ALL")){where.append(" AND UPPER(COALESCE(q.status,''))=?");args.add(state);}if(start!=null){where.append(" AND dse_safe_date(q.quotation_date)>=?");args.add(start);}if(end!=null){where.append(" AND dse_safe_date(q.quotation_date)<=?");args.add(end);}if(validDate!=null){where.append(" AND dse_safe_date(q.valid_until)=?");args.add(validDate);}if(seller!=null&&!seller.toUpperCase(Locale.ROOT).startsWith("ALL")){where.append(" AND COALESCE(q.salesperson,'')=?");args.add(seller);}if(min!=null){where.append(" AND COALESCE(q.total_amount,0)>=?");args.add(min);}if(max!=null){where.append(" AND COALESCE(q.total_amount,0)<=?");args.add(max);}if(src!=null&&!src.toUpperCase(Locale.ROOT).startsWith("ALL")){where.append(" AND UPPER(COALESCE(q.source,''))=UPPER(?)");args.add(src);}if(follow!=null&&!follow.startsWith("ALL")){switch(follow){case "OVERDUE"->{where.append(" AND dse_safe_date(q.follow_up_date)<CURRENT_DATE");}case "TODAY"->{where.append(" AND dse_safe_date(q.follow_up_date)=CURRENT_DATE");}case "NEXT 7 DAYS"->{where.append(" AND dse_safe_date(q.follow_up_date) BETWEEN CURRENT_DATE AND CURRENT_DATE+7");}case "NOT SET"->{where.append(" AND q.follow_up_date IS NULL");}default->{}}}
+        if(query!=null){where.append(" AND LOWER(CONCAT_WS(' ',q.quotation_no,p.name,p.phone,p.email,p.gstin,COALESCE(q.source_enquiry_no,''))) LIKE ?");args.add("%"+query.toLowerCase(Locale.ROOT)+"%");}if(num!=null){where.append(" AND LOWER(q.quotation_no) LIKE ?");args.add("%"+num.toLowerCase(Locale.ROOT)+"%");}if(cust!=null&&!cust.toUpperCase(Locale.ROOT).startsWith("ALL")){where.append(" AND p.name=?");args.add(cust);}if(state!=null&&!state.startsWith("ALL")){where.append(" AND UPPER(COALESCE(q.status,''))=?");args.add(state);}if(start!=null){where.append(" AND dse_safe_date(q.quotation_date)>=?");args.add(start);}if(end!=null){where.append(" AND dse_safe_date(q.quotation_date)<=?");args.add(end);}if(validDate!=null){where.append(" AND dse_safe_date(q.valid_until)=?");args.add(validDate);}if(seller!=null&&!seller.toUpperCase(Locale.ROOT).startsWith("ALL")){where.append(" AND COALESCE(q.salesperson,'')=?");args.add(seller);}if(min!=null){where.append(" AND COALESCE(q.total_amount,0)>=?");args.add(min);}if(max!=null){where.append(" AND COALESCE(q.total_amount,0)<=?");args.add(max);}if(src!=null&&!src.toUpperCase(Locale.ROOT).startsWith("ALL")){where.append(" AND UPPER(COALESCE(q.source,''))=UPPER(?)");args.add(src);}if(follow!=null&&!follow.startsWith("ALL")){switch(follow){case "OVERDUE"->{where.append(" AND dse_safe_date(q.follow_up_date)<CURRENT_DATE");}case "TODAY"->{where.append(" AND dse_safe_date(q.follow_up_date)=CURRENT_DATE");}case "NEXT 7 DAYS"->{where.append(" AND dse_safe_date(q.follow_up_date) BETWEEN CURRENT_DATE AND CURRENT_DATE+7");}case "NOT SET"->{where.append(" AND q.follow_up_date IS NULL");}default->{}}}
         String joins=" FROM quotation_header q JOIN party_master p ON p.id=q.customer_id";Object[] base=args.toArray();long total=jdbc.queryForObject("SELECT COUNT(*)"+joins+where,Long.class,base);Double filtered=jdbc.queryForObject("SELECT COALESCE(SUM(q.total_amount),0)"+joins+where,Double.class,base);int pages=total==0?0:(int)Math.ceil(total/(double)safeSize);if(pages>0&&safePage>=pages)safePage=pages-1;List<Object> pageArgs=new ArrayList<>(args);pageArgs.add(safeSize);pageArgs.add((long)safePage*safeSize);
         List<QuotationDtos.QuoteDto> rows=jdbc.query(quoteSelect()+joins+where+" ORDER BY q.quotation_date DESC,q.id DESC LIMIT ? OFFSET ?",this::mapQuote,pageArgs.toArray());
         List<String> customers=jdbc.query("SELECT DISTINCT p.name"+joins+" WHERE UPPER(COALESCE(q.status,''))<>'DELETED' AND COALESCE(p.name,'')<>'' ORDER BY p.name LIMIT 40",(r,i)->r.getString(1));List<String> salespersons=jdbc.query("SELECT DISTINCT q.salesperson FROM quotation_header q WHERE UPPER(COALESCE(q.status,''))<>'DELETED' AND COALESCE(q.salesperson,'')<>'' ORDER BY q.salesperson",(r,i)->r.getString(1));
@@ -72,8 +70,11 @@ public class QuotationService {
         if(rows.isEmpty())throw new IllegalArgumentException("Quotation not found: "+no);return rows.getFirst();
     }
     private void expireQuotations(){jdbc.update("UPDATE quotation_header SET status='EXPIRED',row_version=row_version+1 WHERE status NOT IN ('ACCEPTED','REJECTED','DELETED') AND NULLIF(TRIM(valid_until),'') IS NOT NULL AND dse_safe_date(valid_until) < ?",BusinessClock.today());}
-    private String quoteSelect(){return "SELECT q.id,q.customer_id,q.quotation_no,CAST(q.quotation_date AS text),p.name,COALESCE(CAST(q.valid_until AS text),''),COALESCE(q.status,''),COALESCE(CAST(q.follow_up_date AS text),''),COALESCE(q.converted_invoice_no,''),COALESCE(q.salesperson,''),COALESCE(q.created_by,''),COALESCE(q.total_amount,0),COALESCE(p.phone,''),COALESCE(p.email,''),COALESCE(p.gstin,''),COALESCE(q.source,''),COALESCE(q.remarks,''),COALESCE(q.discount_amount,0),COALESCE(q.attachment_path,''),COALESCE(q.row_version,0)";}
-    private QuotationDtos.QuoteDto mapQuote(org.example.server.persistence.JpaNativeRepository.NativeRow r,Integer i){return new QuotationDtos.QuoteDto(r.getInt(1),r.getInt(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8),r.getString(9),r.getString(10),r.getString(11),r.getDouble(12),r.getString(13),r.getString(14),r.getString(15),r.getString(16),r.getString(17),r.getDouble(18),r.getString(19),r.getLong(20));}
+    private String quoteSelect(){return "SELECT q.id,q.customer_id,q.quotation_no,CAST(q.quotation_date AS text),p.name,COALESCE(CAST(q.valid_until AS text),''),COALESCE(q.status,''),COALESCE(CAST(q.follow_up_date AS text),''),COALESCE(q.converted_invoice_no,''),COALESCE(q.salesperson,''),COALESCE(q.created_by,''),COALESCE(q.total_amount,0),COALESCE(p.phone,''),COALESCE(p.email,''),COALESCE(p.gstin,''),COALESCE(q.source,''),COALESCE(q.remarks,''),COALESCE(q.discount_amount,0),COALESCE(q.attachment_path,''),COALESCE(q.row_version,0),q.source_enquiry_id,COALESCE(q.source_enquiry_no,'')";}
+    private QuotationDtos.QuoteDto mapQuote(org.example.server.persistence.JpaNativeRepository.NativeRow r,Integer i){
+        Number enqId=(Number)r.getObject(21);
+        return new QuotationDtos.QuoteDto(r.getInt(1),r.getInt(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8),r.getString(9),r.getString(10),r.getString(11),r.getDouble(12),r.getString(13),r.getString(14),r.getString(15),r.getString(16),r.getString(17),r.getDouble(18),r.getString(19),r.getLong(20),enqId==null?null:enqId.longValue(),r.getString(22));
+    }
     private QuotationDtos.Metrics metrics(String joins,String where,Object[] args){
         String state="COALESCE(NULLIF(UPPER(TRIM(q.status)),''),'DRAFT')";
         List<Number[]> m=jdbc.query("SELECT COALESCE(SUM(q.total_amount),0),COUNT(*),COALESCE(SUM(CASE WHEN "+state+" IN ('DRAFT','SENT') THEN q.total_amount ELSE 0 END),0),COALESCE(SUM(CASE WHEN "+state+" IN ('DRAFT','SENT') THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN "+state+"='ACCEPTED' THEN q.total_amount ELSE 0 END),0),COALESCE(SUM(CASE WHEN "+state+"='ACCEPTED' THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN "+state+"='EXPIRED' THEN q.total_amount ELSE 0 END),0),COALESCE(SUM(CASE WHEN "+state+"='EXPIRED' THEN 1 ELSE 0 END),0)"+joins+where,(r,i)->new Number[]{(Number)r.getObject(1),(Number)r.getObject(2),(Number)r.getObject(3),(Number)r.getObject(4),(Number)r.getObject(5),(Number)r.getObject(6),(Number)r.getObject(7),(Number)r.getObject(8)},args);
@@ -160,17 +161,31 @@ public class QuotationService {
         if(validUntil.isBefore(quotationDate))throw new IllegalArgumentException("Quotation valid-until date cannot be before quotation date.");
         String source=requireQuotationSource(d.source());
         int id;
+        String createdNo = null;
+        Long linkedEnquiryId = null;
+        String linkedEnquiryNo = "";
         Map<String,Object> auditBefore = new LinkedHashMap<>();
         if(create){requireCustomerReference(d.customerId(),true);requireActiveQuotationItems(d.lines(),Set.of());}
         if (create) {
             String no = nextNo();
+            createdNo = no;
+            if (d.sourceEnquiryId() != null && d.sourceEnquiryId() > 0) {
+                List<String> enqRows = jdbc.query(
+                        "SELECT enquiry_no FROM public_enquiries WHERE id = ?",
+                        (r, i) -> r.getString(1), d.sourceEnquiryId());
+                if (!enqRows.isEmpty()) {
+                    linkedEnquiryId = d.sourceEnquiryId();
+                    linkedEnquiryNo = Objects.toString(enqRows.getFirst(), "");
+                }
+            }
             Integer x = jdbc.queryForObject(
                     "INSERT INTO quotation_header(quotation_no,quotation_date,valid_until,customer_id,subtotal," +
-                    "discount_amount,gst_amount,total_amount,status,remarks,follow_up_date,salesperson,source,created_by,created_at) " +
-                    "VALUES(?,?,?,?,?,?,?,?,'DRAFT',?,?,?,?,?,?) RETURNING id",
+                    "discount_amount,gst_amount,total_amount,status,remarks,follow_up_date,salesperson,source,created_by,created_at,source_enquiry_id,source_enquiry_no) " +
+                    "VALUES(?,?,?,?,?,?,?,?,'DRAFT',?,?,?,?,?,?,?,?) RETURNING id",
                     Integer.class, no, quotationDate, validUntil, d.customerId(), calc.subtotal(),
                     calc.discount(), calc.tax(), calc.total(), d.remarks(), date(d.followUp()),
-                    d.salesperson(), source, CurrentUser.require().username(), BusinessClock.nowUtcText());
+                    d.salesperson(), source, CurrentUser.require().username(), BusinessClock.nowUtcText(),
+                    linkedEnquiryId, linkedEnquiryNo.isBlank() ? null : linkedEnquiryNo);
             id = x == null ? 0 : x;
         } else {
             id = d.id();
@@ -197,6 +212,25 @@ public class QuotationService {
             jdbc.update("INSERT INTO quotation_line(quotation_id,item_code,quantity,rate,gst_percent,discount_percent,line_total,item_description_snapshot,category_snapshot,hsn_snapshot,unit_snapshot) " +
                             "SELECT ?,?,?,?,?,?,?,COALESCE(description,''),COALESCE(category,''),COALESCE(hsn,''),COALESCE(unit,'') FROM item_master WHERE item_code=?",
                     id,l.code(),l.quantity(),l.rate(),l.gst(),l.discount(),l.total(),l.code());
+        }
+        if (create && linkedEnquiryId != null && id > 0) {
+            String now = BusinessClock.nowUtcText();
+            jdbc.update("""
+                    UPDATE public_enquiries
+                    SET converted_party_id = COALESCE(converted_party_id, ?),
+                        converted_quotation_id = ?,
+                        status = 'QUOTED',
+                        updated_at = ?,
+                        row_version = row_version + 1
+                    WHERE id = ?
+                    """,
+                    d.customerId(), id, now, linkedEnquiryId);
+            String actor = CurrentUser.require().username();
+            jdbc.update(
+                    "INSERT INTO enquiry_activity(enquiry_id, action_type, detail, actor_username, created_at) VALUES (?,?,?,?,?)",
+                    linkedEnquiryId, "QUOTATION_LINKED", "Converted to Quotation " + createdNo, actor, now);
+            audit.log("ENQUIRY", (int) Math.min(Integer.MAX_VALUE, linkedEnquiryId), "QUOTATION_LINKED",
+                    linkedEnquiryNo + " -> " + createdNo);
         }
         Map<String,Object> auditAfter = quotationAuditSnapshot(id);
         if(create) audit.log("QUOTATION",id,"CREATED",Objects.toString(auditAfter.get("Quotation No"),""));

@@ -281,7 +281,9 @@ public final class SecurityFinancialMigrationRunner implements ApplicationRunner
             new Migration("V11_0_96__public_enquiries_register",
                     "db/migration/V11_0_96__public_enquiries_register.sql"),
             new Migration("V11_0_97__user_avatar_support",
-                    "db/migration/V11_0_97__user_avatar_support.sql")
+                    "db/migration/V11_0_97__user_avatar_support.sql"),
+            new Migration("V11_0_98__quotation_enquiry_bidirectional_link",
+                    "db/migration/V11_0_98__quotation_enquiry_bidirectional_link.sql")
     );
     private static final long MIGRATION_LOCK = 51018001L;
     private final JpaNativeRepository database;

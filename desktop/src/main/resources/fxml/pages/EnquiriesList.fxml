@@ -137,7 +137,9 @@
                                 <columns>
                                     <TableColumn fx:id="colFbNo" text="# Reference No" styleClass="approved-table-column"/>
                                     <TableColumn fx:id="colFbDate" text="Date" styleClass="approved-table-column"/>
-                                    <TableColumn fx:id="colFbClient" text="Client / Company" styleClass="approved-table-column"/>
+                                    <TableColumn fx:id="colFbEndUser" text="End User" styleClass="approved-table-column"/>
+                                    <TableColumn fx:id="colFbCompany" text="Company" styleClass="approved-table-column"/>
+                                    <TableColumn fx:id="colFbPhone" text="Mobile / Phone" styleClass="approved-table-column"/>
                                     <TableColumn fx:id="colFbEmail" text="Email" styleClass="approved-table-column"/>
                                     <TableColumn fx:id="colFbRating" text="Rating" styleClass="approved-table-column"/>
                                     <TableColumn fx:id="colFbRemarks" text="Remarks" styleClass="approved-table-column"/>

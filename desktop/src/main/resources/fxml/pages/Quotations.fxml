@@ -124,6 +124,7 @@
                                 <TableColumn fx:id="colValid" text="Valid Upto" styleClass="approved-table-column"/>
                                 <TableColumn fx:id="colStatus" text="Status" styleClass="approved-table-column"/>
                                 <TableColumn fx:id="colFollowUp" text="Follow Up" styleClass="approved-table-column"/>
+                                <TableColumn fx:id="colSourceEnquiry" text="Enquiry Ref" styleClass="approved-table-column"/>
                                 <TableColumn fx:id="colConverted" text="Converted To" styleClass="approved-table-column"/>
                                 <TableColumn fx:id="colSalesperson" text="Sales Person" styleClass="approved-table-column"/>
                                 <TableColumn fx:id="colCreatedBy" text="Created By" styleClass="approved-table-column"/>

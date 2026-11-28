@@ -1,5 +1,7 @@
 package org.example.server.enquiry;
 
+import org.example.server.communication.ServerNotificationTemplateService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -11,15 +13,22 @@ import java.util.Optional;
 
 /**
  * Responsive Mobile Browser Quick-View Portal served directly by Spring Boot.
- * Requires valid HMAC-SHA256 signature sent in ADMIN/SUPER_ADMIN WhatsApp & Email alerts.
+ * Requires valid HMAC-SHA256 signature.
  */
 @RestController
 @RequestMapping({"/public/enquiry-view", "/api/public/enquiry-view"})
 public class PublicEnquiryViewController {
     private final EnquiryService service;
+    private final ServerNotificationTemplateService templateService;
 
     public PublicEnquiryViewController(EnquiryService service) {
+        this(service, null);
+    }
+
+    @Autowired
+    public PublicEnquiryViewController(EnquiryService service, ServerNotificationTemplateService templateService) {
         this.service = service;
+        this.templateService = templateService;
     }
 
     @GetMapping(produces = MediaType.TEXT_HTML_VALUE)
@@ -49,8 +58,9 @@ public class PublicEnquiryViewController {
         return ResponseEntity.ok(renderEnquiryHtml(updated.get(), token, true));
     }
 
-    private static String renderEnquiryHtml(EnquiryDtos.EnquiryDetailResponse detail, String token, boolean savedBanner) {
+    private String renderEnquiryHtml(EnquiryDtos.EnquiryDetailResponse detail, String token, boolean savedBanner) {
         EnquiryDtos.EnquiryRow e = detail.enquiry();
+        String companyName = templateService != null ? templateService.companyName() : "Jasvi ERP";
         String banner = savedBanner
                 ? "<div class=\"banner\">Status &amp; note saved directly to Jasvi ERP. Your desktop team sees this update live.</div>"
                 : "";
@@ -58,9 +68,9 @@ public class PublicEnquiryViewController {
         String telHref = phoneDigits.isBlank() ? "#" : "tel:" + esc(e.phone());
         String waHref = phoneDigits.isBlank() ? "#"
                 : "https://wa.me/" + (phoneDigits.length() == 10 ? "91" + phoneDigits : phoneDigits)
-                  + "?text=" + URLEncoder.encode("Hello " + e.fullName() + ", regarding your DS Industries enquiry " + e.enquiryNo() + ":", StandardCharsets.UTF_8);
+                  + "?text=" + URLEncoder.encode("Hello " + e.fullName() + ", regarding your " + companyName + " enquiry " + e.enquiryNo() + ":", StandardCharsets.UTF_8);
         String mailHref = e.email().isBlank() ? "#"
-                : "mailto:" + esc(e.email()) + "?subject=" + URLEncoder.encode("DS Industries • Re: " + e.enquiryNo(), StandardCharsets.UTF_8);
+                : "mailto:" + esc(e.email()) + "?subject=" + URLEncoder.encode(companyName + " • Re: " + e.enquiryNo(), StandardCharsets.UTF_8);
 
         StringBuilder activityHtml = new StringBuilder();
         for (var a : detail.activity()) {

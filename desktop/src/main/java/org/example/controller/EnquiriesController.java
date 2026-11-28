@@ -4,25 +4,31 @@ import javafx.beans.property.SimpleStringProperty;
 import javafx.fxml.FXML;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.*;
 import org.example.api.enquiry.EnquiryApiClient;
+import org.example.api.support.SupportApiClient;
+import org.example.api.whatsapp.BusinessWhatsappApiClient;
+import org.example.config.ConfigManager;
 import org.example.navigation.NavigationManager;
 import org.example.navigation.ScreenLifecycle;
+import org.example.service.EmailService;
+import org.example.service.MessageTemplateService;
 import org.example.service.PermissionService;
+import org.example.service.SessionService;
 import org.example.util.*;
 
-import java.awt.Desktop;
-import java.net.URI;
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /** Website Enquiries & Client Feedback 2-tab register with modal inspect popup and standardized actions menu. */
 public final class EnquiriesController implements ScreenLifecycle {
@@ -44,10 +50,11 @@ public final class EnquiriesController implements ScreenLifecycle {
     @FXML private Button btnFeedbackReset, btnFeedbackPrevPage, btnFeedbackNextPage;
     @FXML private Label lblFeedbackSummary;
     @FXML private TableView<EnquiryTableRow> feedbackTable;
-    @FXML private TableColumn<EnquiryTableRow, String> colFbNo, colFbDate, colFbClient, colFbEmail, colFbRating, colFbRemarks, colFbSource, colFbStatus;
+    @FXML private TableColumn<EnquiryTableRow, String> colFbNo, colFbDate, colFbEndUser, colFbCompany, colFbPhone, colFbEmail, colFbRating, colFbRemarks, colFbSource, colFbStatus;
     @FXML private TableColumn<EnquiryTableRow, Void> colFbActions;
 
     private final EnquiryApiClient api = new EnquiryApiClient();
+    private final SupportApiClient supportApi = new SupportApiClient();
     private final FxDebouncer searchDebouncer = new FxDebouncer(java.time.Duration.ofMillis(280));
     private final RegisterPageState enquiryPageState = new RegisterPageState();
     private final RegisterPageState feedbackPageState = new RegisterPageState();
@@ -135,8 +142,10 @@ public final class EnquiriesController implements ScreenLifecycle {
 
         colNo.setCellFactory(c -> styledCell("erp-table-value-colour-blue"));
         colClient.setCellFactory(c -> styledCell("erp-table-value-colour-indigo"));
+        colSource.setCellFactory(c -> sourceCell());
         colStatus.setCellFactory(c -> statusCell());
         colType.setCellFactory(c -> typeCell());
+        colQuotationNo.setCellFactory(c -> linkedQuotationCell());
 
         colActions.setCellFactory(col -> buildActionCell(true));
 
@@ -170,7 +179,9 @@ public final class EnquiriesController implements ScreenLifecycle {
     private void configureFeedbackTable() {
         colFbNo.setCellValueFactory(v -> v.getValue().enquiryNo);
         colFbDate.setCellValueFactory(v -> v.getValue().dateDisplay);
-        colFbClient.setCellValueFactory(v -> v.getValue().client);
+        colFbEndUser.setCellValueFactory(v -> v.getValue().endUser);
+        colFbCompany.setCellValueFactory(v -> v.getValue().company);
+        colFbPhone.setCellValueFactory(v -> v.getValue().phone);
         colFbEmail.setCellValueFactory(v -> v.getValue().email);
         colFbRating.setCellValueFactory(v -> v.getValue().ratingDisplay);
         colFbRemarks.setCellValueFactory(v -> v.getValue().feedbackNotes);
@@ -178,7 +189,8 @@ public final class EnquiriesController implements ScreenLifecycle {
         colFbStatus.setCellValueFactory(v -> v.getValue().status);
 
         colFbNo.setCellFactory(c -> styledCell("erp-table-value-colour-blue"));
-        colFbClient.setCellFactory(c -> styledCell("erp-table-value-colour-indigo"));
+        colFbEndUser.setCellFactory(c -> styledCell("erp-table-value-colour-indigo"));
+        colFbCompany.setCellFactory(c -> styledCell("erp-table-value-colour-purple"));
         colFbRating.setCellFactory(c -> ratingCell());
         colFbStatus.setCellFactory(c -> statusCell());
 
@@ -198,7 +210,9 @@ public final class EnquiriesController implements ScreenLifecycle {
 
         IconFactory.applyTableHeaderIcon(colFbNo, "reference");
         IconFactory.applyTableHeaderIcon(colFbDate, "calendar");
-        IconFactory.applyTableHeaderIcon(colFbClient, "customer");
+        IconFactory.applyTableHeaderIcon(colFbEndUser, "user");
+        IconFactory.applyTableHeaderIcon(colFbCompany, "customer");
+        IconFactory.applyTableHeaderIcon(colFbPhone, "phone");
         IconFactory.applyTableHeaderIcon(colFbEmail, "email");
         IconFactory.applyTableHeaderIcon(colFbRating, "favorite");
         IconFactory.applyTableHeaderIcon(colFbRemarks, "notes");
@@ -214,6 +228,7 @@ public final class EnquiriesController implements ScreenLifecycle {
         return new TableCell<>() {
             private final MenuButton menu = createActionMenu();
             {
+                Node ownerRef = includeQuotation ? table : feedbackTable;
                 menu.getItems().add(menuItem("View Details", "view", () -> {
                     EnquiryTableRow row = getTableRow() == null ? null : getTableRow().getItem();
                     if (row != null) showEnquiryDetailsDialog(row.dto);
@@ -230,24 +245,61 @@ public final class EnquiriesController implements ScreenLifecycle {
                             if (row != null) openQuickStatusDialog(row.dto);
                         }),
                         new SeparatorMenuItem(),
-                        menuItem("Chat on WhatsApp", "whatsapp", () -> {
+                        menuItem("Send WhatsApp", "whatsapp", () -> {
                             EnquiryTableRow row = getTableRow() == null ? null : getTableRow().getItem();
-                            if (row != null) openWhatsApp(row.dto);
+                            if (row != null) openWhatsApp(ownerRef, row.dto, null);
                         }),
                         menuItem("Send Email", "email", () -> {
                             EnquiryTableRow row = getTableRow() == null ? null : getTableRow().getItem();
-                            if (row != null) openEmail(row.dto);
+                            if (row != null) openEmail(ownerRef, row.dto, null);
                         }),
                         menuItem("Copy Reference", "copy", () -> {
                             EnquiryTableRow row = getTableRow() == null ? null : getTableRow().getItem();
                             if (row != null) copyReference(row.dto);
                         })
                 );
+                if (!includeQuotation) {
+                    menu.getItems().addAll(
+                            new SeparatorMenuItem(),
+                            menuItem("Push to Website", "publish", () -> {
+                                EnquiryTableRow row = getTableRow() == null ? null : getTableRow().getItem();
+                                if (row != null) pushFeedbackToWebsite(row.dto);
+                            })
+                    );
+                }
             }
             @Override
             protected void updateItem(Void item, boolean empty) {
                 super.updateItem(item, empty);
                 setGraphic(empty ? null : menu);
+            }
+        };
+    }
+
+    private TableCell<EnquiryTableRow, String> linkedQuotationCell() {
+        return new TableCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                getStyleClass().removeAll("erp-table-link-cell", "erp-table-value-colour-blue");
+                setCursor(javafx.scene.Cursor.DEFAULT);
+                setTooltip(null);
+                setOnMouseClicked(null);
+                if (empty || item == null || item.isBlank() || "-".equals(item)) {
+                    setText(empty ? null : "-");
+                    return;
+                }
+                setText(item);
+                getStyleClass().addAll("erp-table-link-cell", "erp-table-value-colour-blue");
+                setCursor(javafx.scene.Cursor.HAND);
+                setTooltip(new Tooltip("Click to open Quotation " + item));
+                setOnMouseClicked(e -> {
+                    EnquiryTableRow row = getTableRow() == null ? null : getTableRow().getItem();
+                    if (e.getButton() == javafx.scene.input.MouseButton.PRIMARY && row != null && row.dto != null) {
+                        e.consume();
+                        openLinkedQuotation(row.dto);
+                    }
+                });
             }
         };
     }
@@ -316,6 +368,22 @@ public final class EnquiriesController implements ScreenLifecycle {
                 }
                 setText(item.replace('_', ' '));
                 getStyleClass().add("FEEDBACK".equalsIgnoreCase(item) ? "pill-neutral" : "pill-warning");
+            }
+        };
+    }
+
+    private TableCell<EnquiryTableRow, String> sourceCell() {
+        return new TableCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                getStyleClass().removeAll("pill-success", "pill-warning", "pill-danger", "pill-neutral");
+                if (empty || item == null || item.isBlank()) {
+                    setText(null);
+                    return;
+                }
+                setText(item);
+                if (item.contains("WhatsApp")) getStyleClass().add("pill-success");
             }
         };
     }
@@ -432,139 +500,18 @@ public final class EnquiriesController implements ScreenLifecycle {
         lblKpiRating.setText(m.averageRating() > 0 ? String.format(Locale.ENGLISH, "Avg Rating: %.1f / 5", m.averageRating()) : "Avg Rating: -");
     }
 
-    /** Rule 12 Content-Adaptive Draggable Modal Dialog for Inspecting & Managing Enquiry or Feedback. */
+    /** Rule 12 ~90% Screen Sales-Style Modal Dialog for Inspecting & Managing Enquiry or Feedback. */
     public void showEnquiryDetailsDialog(EnquiryApiClient.EnquiryRow e) {
         if (e == null) return;
         boolean isFeedback = "FEEDBACK".equalsIgnoreCase(e.enquiryType());
-
-        VBox content = new VBox(14);
-        content.setPadding(new Insets(14));
-        content.setMinWidth(640);
-        content.setPrefWidth(700);
-
-        VBox custCard = new VBox(8);
-        custCard.getStyleClass().setAll("card-surface", "p-4", "rounded-xl");
-        Label lblCustHead = new Label("Client Profile & Contact Information");
-        lblCustHead.getStyleClass().setAll("font-bold", "text-sm", "erp-label-title");
-        lblCustHead.setGraphic(IconFactory.compactIcon("customer", 16));
-
-        GridPane custGrid = new GridPane();
-        custGrid.setHgap(16);
-        custGrid.setVgap(8);
-        custGrid.add(createFieldBox("Client Name", firstNonBlank(e.fullName(), "-"), "customer"), 0, 0);
-        custGrid.add(createFieldBox("Company / Industry", firstNonBlank(e.companyName(), "-"), "supplier"), 1, 0);
-        custGrid.add(createFieldBox("Mobile / Phone", firstNonBlank(e.phone(), "-"), "phone"), 0, 1);
-        custGrid.add(createFieldBox("Email Address", firstNonBlank(e.email(), "-"), "email"), 1, 1);
-        custGrid.add(createFieldBox("Project Location", firstNonBlank(e.cityState(), "-"), "location"), 0, 2);
-        custGrid.add(createFieldBox("Submission Type", safe(e.enquiryType()).replace('_', ' '), "category"), 1, 2);
-        custCard.getChildren().addAll(lblCustHead, custGrid);
-
-        VBox specCard = new VBox(8);
-        specCard.getStyleClass().setAll("card-surface", "p-4", "rounded-xl");
-        Label lblSpecHead = new Label(isFeedback ? "Feedback Rating & Reference" : "Engineering & Equipment Specifications");
-        lblSpecHead.getStyleClass().setAll("font-bold", "text-sm", "erp-label-title");
-        lblSpecHead.setGraphic(IconFactory.compactIcon(isFeedback ? "favorite" : "settings", 16));
-
-        GridPane specGrid = new GridPane();
-        specGrid.setHgap(16);
-        specGrid.setVgap(8);
-        if (isFeedback) {
-            String stars = e.rating() == null ? "-" : e.rating() + " / 5 Stars (" + "★".repeat(Math.max(0, Math.min(5, e.rating()))) + ")";
-            specGrid.add(createFieldBox("Client Feedback Rating", stars, "favorite"), 0, 0);
-            specGrid.add(createFieldBox("Source Page", firstNonBlank(e.sourcePage(), "contact-feedback"), "source"), 1, 0);
-        } else {
-            specGrid.add(createFieldBox("Product / Series", firstNonBlank(e.productSeries(), "General Inquiry"), "document"), 0, 0);
-            specGrid.add(createFieldBox("Size / NPS", firstNonBlank(e.npsSize(), "-"), "notes"), 1, 0);
-            specGrid.add(createFieldBox("Pressure Class", firstNonBlank(e.pressureClass(), "-"), "filter"), 0, 1);
-            specGrid.add(createFieldBox("Body Material", firstNonBlank(e.bodyMaterial(), "-"), "master"), 1, 1);
-            specGrid.add(createFieldBox("Quantity", firstNonBlank(e.quantityText(), "-"), "number"), 0, 2);
-            specGrid.add(createFieldBox("Linked Quotation", firstNonBlank(e.convertedQuotationNo(), "Not converted yet"), "quotation"), 1, 2);
-        }
-        specCard.getChildren().addAll(lblSpecHead, specGrid);
-
-        VBox reqCard = new VBox(6);
-        reqCard.getStyleClass().setAll("card-surface", "p-4", "rounded-xl");
-        Label lblReqHead = new Label(isFeedback ? "Client Feedback Message" : "Client Requirements & Notes");
-        lblReqHead.getStyleClass().setAll("font-bold", "text-sm", "erp-label-title");
-        lblReqHead.setGraphic(IconFactory.compactIcon("notes", 16));
-        TextArea txtMsg = new TextArea(safe(e.message()).isBlank() ? "(No detailed message)" : e.message());
-        txtMsg.setEditable(false);
-        txtMsg.setWrapText(true);
-        txtMsg.setPrefRowCount(3);
-        txtMsg.getStyleClass().add("approved-input");
-        reqCard.getChildren().addAll(lblReqHead, txtMsg);
-
-        VBox statusCard = new VBox(8);
-        statusCard.getStyleClass().setAll("card-surface", "p-4", "rounded-xl");
-        Label lblStatusHead = new Label("Internal Follow-Up & Workflow Status");
-        lblStatusHead.getStyleClass().setAll("font-bold", "text-sm", "erp-label-title");
-        lblStatusHead.setGraphic(IconFactory.compactIcon("edit", 16));
-
-        HBox statusRow = new HBox(14);
-        statusRow.setAlignment(Pos.CENTER_LEFT);
-        ComboBox<String> cmbDlgStatus = new ComboBox<>();
-        cmbDlgStatus.getItems().setAll("NEW", "IN_REVIEW", "QUOTED", "WON", "LOST", "SPAM");
-        cmbDlgStatus.setValue(safe(e.status()).isBlank() ? "NEW" : e.status());
-        cmbDlgStatus.getStyleClass().add("approved-input");
-
-        ComboBox<String> cmbDlgPriority = new ComboBox<>();
-        cmbDlgPriority.getItems().setAll("LOW", "NORMAL", "HIGH", "URGENT");
-        cmbDlgPriority.setValue(safe(e.priority()).isBlank() ? "NORMAL" : e.priority());
-        cmbDlgPriority.getStyleClass().add("approved-input");
-
-        statusRow.getChildren().addAll(new Label("Status:"), cmbDlgStatus, new Label("Priority:"), cmbDlgPriority);
-
-        TextArea txtDlgNotes = new TextArea(safe(e.internalNotes()));
-        txtDlgNotes.setWrapText(true);
-        txtDlgNotes.setPrefRowCount(2);
-        txtDlgNotes.setPromptText("Add internal notes, follow-up remarks, or sizing details...");
-        txtDlgNotes.getStyleClass().add("approved-input");
-
-        statusCard.getChildren().addAll(lblStatusHead, statusRow, txtDlgNotes);
-
-        content.getChildren().addAll(custCard, specCard, reqCard, statusCard);
-
-        ScrollPane scroll = new ScrollPane(content);
-        scroll.setFitToWidth(true);
-        scroll.setMaxHeight(560);
-        scroll.getStyleClass().add("erp-transparent-scroll");
-
-        ButtonType btnQuote = new ButtonType("Convert to Quotation", ButtonBar.ButtonData.YES);
-        ButtonType btnSave = new ButtonType("Save Status & Notes", ButtonBar.ButtonData.OK_DONE);
-        ButtonType btnClose = new ButtonType("Close", ButtonBar.ButtonData.CANCEL_CLOSE);
-
-        String heading = "Reference: " + e.enquiryNo() + "  •  " + formatTimestamp(e.createdAt());
-        var res = isFeedback
-                ? AppDialogService.workspace(feedbackTable, "information", "Feedback Inspection & Response", heading,
-                        "Review customer satisfaction rating, comments, and workflow status.", scroll,
-                        720, 600, btnSave, btnClose)
-                : AppDialogService.workspace(table, "information", "Enquiry Inspection & Action", heading,
-                        "Track website contact, RFQ sizing, and convert to quotation.", scroll,
-                        720, 600, btnQuote, btnSave, btnClose);
-
-        if (res.isPresent()) {
-            if (!isFeedback && res.get() == btnQuote) {
-                saveAndConvert(e, cmbDlgStatus.getValue(), cmbDlgPriority.getValue(), txtDlgNotes.getText());
-            } else if (res.get() == btnSave) {
-                saveStatusUpdate(e, cmbDlgStatus.getValue(), cmbDlgPriority.getValue(), txtDlgNotes.getText());
-            }
-        }
-    }
-
-    private VBox createFieldBox(String label, String value, String icon) {
-        VBox box = new VBox(2);
-        HBox lblBox = new HBox(4);
-        lblBox.setAlignment(Pos.CENTER_LEFT);
-        Label iconLbl = new Label("", IconFactory.compactIcon(icon, 14));
-        Label l = new Label(label);
-        l.getStyleClass().setAll("text-xs", "font-semibold", "text-muted");
-        lblBox.getChildren().addAll(iconLbl, l);
-
-        Label v = new Label(value);
-        v.setWrapText(true);
-        v.getStyleClass().setAll("text-sm", "font-bold", "erp-table-value-colour-indigo");
-        box.getChildren().addAll(lblBox, v);
-        return box;
+        Node owner = isFeedback && feedbackTable != null ? feedbackTable : table;
+        EnquiryDocumentInspectionDialog.show(owner, e, api, new EnquiryDocumentInspectionDialog.Actions(
+                (status, priority, notes) -> saveStatusUpdate(e, status, priority, notes),
+                (status, priority, notes) -> saveAndConvert(e, status, priority, notes),
+                () -> openLinkedQuotation(e),
+                (dialogOwner, afterSend) -> openWhatsApp(dialogOwner, e, afterSend),
+                (dialogOwner, afterSend) -> openEmail(dialogOwner, e, afterSend)
+        ));
     }
 
     private void openQuickStatusDialog(EnquiryApiClient.EnquiryRow e) {
@@ -612,53 +559,315 @@ public final class EnquiriesController implements ScreenLifecycle {
                     Alert.AlertType.CONFIRMATION,
                     "This enquiry is already linked to Quotation " + current.convertedQuotationNo() + ". Open existing Quotation?",
                     ButtonType.YES, ButtonType.NO).showAndWait().orElse(ButtonType.NO);
-            if (choice == ButtonType.YES && current.convertedQuotationId() != null) {
-                QuotationEditorContext.open(current.convertedQuotationId());
-                NavigationManager.getInstance().loadPage("/fxml/pages/QuotationEditor.fxml");
+            if (choice == ButtonType.YES) {
+                openLinkedQuotation(current);
             }
             return;
         }
-        UiTaskExecutor.submitAction("enquiry-prepare-quotation", () -> api.prepareQuotation(current.id()), prep -> {
+        UiTaskExecutor.submitAction("enquiry-customer-match", () -> api.customerMatch(current.id()), match -> {
+            if (match.exactMatch() != null) {
+                prepareAndOpenQuotation(current.id(), new EnquiryApiClient.PrepareQuotationRequest(
+                        match.exactMatch().id(), false, null, null, null, null, null));
+                return;
+            }
+            EnquiryApiClient.PrepareQuotationRequest confirmed = showCustomerResolutionDialog(current, match);
+            if (confirmed != null) {
+                prepareAndOpenQuotation(current.id(), confirmed);
+            }
+        }, err -> AppDialogService.error(table, "Conversion Failed", "Could not check Customer Master", safe(err.getMessage())));
+    }
+
+    private void prepareAndOpenQuotation(long enquiryId, EnquiryApiClient.PrepareQuotationRequest req) {
+        UiTaskExecutor.submitAction("enquiry-prepare-quotation", () -> api.prepareQuotation(enquiryId, req), prep -> {
             QuotationEditorContext.openFromEnquiry(
-                    prep.enquiryId(), prep.customerId(), prep.customerName(), prep.suggestedSource(), prep.suggestedRemarks());
+                    prep.enquiryId(), prep.enquiryNo(), prep.customerId(), prep.customerName(), prep.suggestedSource(), prep.suggestedRemarks());
             NavigationManager.getInstance().loadPage("/fxml/pages/QuotationEditor.fxml");
         }, err -> AppDialogService.error(table, "Conversion Failed", "Could not prepare Quotation", safe(err.getMessage())));
     }
 
-    private void openWhatsApp(EnquiryApiClient.EnquiryRow e) {
-        if (e == null) return;
-        String rawPhone = safe(e.phone()).replaceAll("[^0-9]", "");
-        if (rawPhone.isBlank()) {
-            AppDialogService.warning(table, "No Phone Number", "Missing Phone", "No valid phone number is available for " + e.fullName());
-            return;
+    private EnquiryApiClient.PrepareQuotationRequest showCustomerResolutionDialog(
+            EnquiryApiClient.EnquiryRow enquiry,
+            EnquiryApiClient.CustomerMatchResponse match) {
+        List<EnquiryApiClient.CustomerCandidate> candidates = match.candidates() == null ? List.of() : match.candidates();
+        List<EnquiryApiClient.CustomerCandidate> flagged = candidates.stream()
+                .filter(c -> c.matchReason() != null && !c.matchReason().isBlank())
+                .toList();
+
+        String infoText = flagged.isEmpty()
+                ? "No existing Customer in Customer Master matched this enquiry's Email, Phone, or Company Name."
+                : "Close or inactive match(es) found (" + flagged.stream()
+                        .map(c -> c.name() + " [" + c.matchReason() + "]")
+                        .limit(2).reduce((a, b) -> a + ", " + b).orElse("")
+                        + "). Review before creating a new Customer.";
+        Label lblBanner = new Label(infoText);
+        lblBanner.setWrapText(true);
+        lblBanner.getStyleClass().add("erp-text-warning");
+
+        ToggleGroup group = new ToggleGroup();
+        RadioButton rbExisting = new RadioButton("Link Existing Customer from Customer Master");
+        rbExisting.setToggleGroup(group);
+        rbExisting.setDisable(candidates.isEmpty());
+
+        ComboBox<EnquiryApiClient.CustomerCandidate> cmbExisting = new ComboBox<>();
+        cmbExisting.getItems().setAll(candidates);
+        cmbExisting.getStyleClass().add("approved-input");
+        cmbExisting.setMaxWidth(Double.MAX_VALUE);
+        cmbExisting.setConverter(new javafx.util.StringConverter<>() {
+            @Override
+            public String toString(EnquiryApiClient.CustomerCandidate c) {
+                if (c == null) return "";
+                StringBuilder sb = new StringBuilder();
+                if (c.code() != null && !c.code().isBlank()) sb.append(c.code()).append(" — ");
+                sb.append(c.name());
+                if (c.phone() != null && !c.phone().isBlank()) sb.append(" • ").append(c.phone());
+                if (c.matchReason() != null && !c.matchReason().isBlank()) sb.append(" [").append(c.matchReason()).append("]");
+                if (!c.active()) sb.append(" (INACTIVE)");
+                return sb.toString();
+            }
+            @Override
+            public EnquiryApiClient.CustomerCandidate fromString(String s) { return null; }
+        });
+        if (!flagged.isEmpty()) {
+            cmbExisting.setValue(flagged.getFirst());
+            rbExisting.setSelected(true);
+        } else if (!candidates.isEmpty()) {
+            cmbExisting.setValue(candidates.getFirst());
         }
-        if (rawPhone.length() == 10) rawPhone = "91" + rawPhone;
-        String text = "Hello " + safe(e.fullName()) + ", thank you for contacting DS Industries regarding " + firstNonBlank(e.productSeries(), "industrial valves") + " (Ref: " + e.enquiryNo() + ").";
-        try {
-            String uriStr = "https://wa.me/" + rawPhone + "?text=" + URLEncoder.encode(text, StandardCharsets.UTF_8);
-            Desktop.getDesktop().browse(new URI(uriStr));
-        } catch (Exception ex) {
-            AppDialogService.error(table, "Cannot Open WhatsApp", "Browser Launch Failed", ex.getMessage());
+
+        RadioButton rbCreate = new RadioButton("Create New Customer in Customer Master & Convert");
+        rbCreate.setToggleGroup(group);
+        if (flagged.isEmpty()) rbCreate.setSelected(true);
+
+        TextField txtName = new TextField(safe(match.suggestedName()));
+        txtName.setPromptText("Company or Customer Name *");
+        txtName.getStyleClass().add("approved-input");
+
+        TextField txtContact = new TextField(safe(match.suggestedContactPerson()));
+        txtContact.setPromptText("Contact Person / End User");
+        txtContact.getStyleClass().add("approved-input");
+
+        TextField txtPhone = new TextField(safe(match.suggestedPhone()));
+        txtPhone.setPromptText("Mobile / Phone");
+        txtPhone.getStyleClass().add("approved-input");
+
+        TextField txtEmail = new TextField(safe(match.suggestedEmail()));
+        txtEmail.setPromptText("Email Address");
+        txtEmail.getStyleClass().add("approved-input");
+
+        TextField txtAddress = new TextField(safe(match.suggestedAddress()));
+        txtAddress.setPromptText("City / State / Address");
+        txtAddress.getStyleClass().add("approved-input");
+
+        GridPane newCustGrid = new GridPane();
+        newCustGrid.setHgap(10);
+        newCustGrid.setVgap(8);
+        newCustGrid.addRow(0, new Label("Customer Name *:"), txtName);
+        newCustGrid.addRow(1, new Label("Contact Person:"), txtContact);
+        newCustGrid.addRow(2, new Label("Mobile / Phone:"), txtPhone);
+        newCustGrid.addRow(3, new Label("Email:"), txtEmail);
+        newCustGrid.addRow(4, new Label("City / Address:"), txtAddress);
+        ColumnConstraints c1 = new ColumnConstraints();
+        c1.setMinWidth(Region.USE_PREF_SIZE);
+        ColumnConstraints c2 = new ColumnConstraints();
+        c2.setHgrow(Priority.ALWAYS);
+        newCustGrid.getColumnConstraints().addAll(c1, c2);
+
+        cmbExisting.disableProperty().bind(rbExisting.selectedProperty().not());
+        newCustGrid.disableProperty().bind(rbCreate.selectedProperty().not());
+
+        VBox content = new VBox(12, lblBanner, rbExisting, cmbExisting, new Separator(), rbCreate, newCustGrid);
+        content.setPadding(new Insets(8));
+
+        ButtonType btnContinue = new ButtonType("Confirm & Open Quotation", ButtonBar.ButtonData.OK_DONE);
+        ButtonType btnCancel = new ButtonType("Cancel", ButtonBar.ButtonData.CANCEL_CLOSE);
+
+        var res = AppDialogService.workspace(
+                table,
+                "customer",
+                "Customer Not Matched — Confirm Action",
+                "Enquiry " + safe(enquiry.enquiryNo()) + " (" + firstNonBlank(enquiry.companyName(), enquiry.fullName()) + ")",
+                "",
+                content,
+                600,
+                470,
+                btnContinue,
+                btnCancel);
+        if (res.isEmpty() || res.get() != btnContinue) return null;
+
+        if (rbExisting.isSelected()) {
+            EnquiryApiClient.CustomerCandidate picked = cmbExisting.getValue();
+            if (picked == null) {
+                AppDialogService.warning(table, "Customer Required", "Select Customer", "Please choose an existing Customer or switch to Create New Customer.");
+                return null;
+            }
+            if (!picked.active()) {
+                AppDialogService.warning(table, "Inactive Customer", "Customer Is Inactive", picked.name() + " is currently INACTIVE. Reactivate it in Customer Master or create a new Customer.");
+                return null;
+            }
+            return new EnquiryApiClient.PrepareQuotationRequest(picked.id(), false, null, null, null, null, null);
         }
+
+        String nameVal = safe(txtName.getText()).trim();
+        if (nameVal.isBlank()) {
+            AppDialogService.warning(table, "Customer Name Required", "Validation", "Please enter a Customer / Company Name.");
+            return null;
+        }
+        return new EnquiryApiClient.PrepareQuotationRequest(
+                null, true, nameVal, safe(txtContact.getText()).trim(),
+                safe(txtPhone.getText()).trim(), safe(txtEmail.getText()).trim(), safe(txtAddress.getText()).trim());
     }
 
-    private void openEmail(EnquiryApiClient.EnquiryRow e) {
-        if (e == null) return;
-        String email = safe(e.email()).trim();
-        if (email.isBlank() || !email.contains("@")) {
-            AppDialogService.warning(table, "No Email Address", "Missing Email", "No valid email address is available for " + e.fullName());
+    private void openLinkedQuotation(EnquiryApiClient.EnquiryRow e) {
+        if (e == null || (e.convertedQuotationId() == null && safe(e.convertedQuotationNo()).isBlank())) {
+            AppDialogService.info(table, "No Quotation Linked", "Not Converted", "This enquiry has not been converted to a Quotation yet.");
             return;
         }
-        String subject = "FEEDBACK".equalsIgnoreCase(e.enquiryType())
-                ? "Thank you for your feedback • DS Industries (" + e.enquiryNo() + ")"
-                : "DS Industries Quotation & Technical Reference: " + e.enquiryNo();
-        String body = "Dear " + safe(e.fullName()) + ",\n\nThank you for reaching out to DS Industries (Ref: " + e.enquiryNo() + ").\n\n";
+        LinkedRecordContext.open("QUOTATION", e.convertedQuotationId(), safe(e.convertedQuotationNo()), "VIEW", "Enquiry " + safe(e.enquiryNo()));
+        NavigationManager.getInstance().loadPage("/fxml/pages/Quotations.fxml");
+    }
+
+    private void pushFeedbackToWebsite(EnquiryApiClient.EnquiryRow e) {
+        if (e == null) return;
+        AppDialogService.info(
+                feedbackTable != null ? feedbackTable : table,
+                "Push to Website",
+                "Push to Website action is registered for " + safe(e.enquiryNo())
+                        + ".\nWebsite publishing logic will be implemented in a later update.");
+    }
+
+    private void openWhatsApp(Node ownerNode, EnquiryApiClient.EnquiryRow e, Runnable onAfterSend) {
+        if (e == null) return;
+        boolean isFeedback = "FEEDBACK".equalsIgnoreCase(e.enquiryType());
+        Node owner = ownerNode != null ? ownerNode : (isFeedback && feedbackTable != null ? feedbackTable : table);
+        String companyName = firstNonBlank(ConfigManager.get("company.name", ""), "our team");
+        String docLabel = isFeedback ? "Client Feedback" : "Website Enquiry";
+        String clientName = firstNonBlank(e.fullName(), "Client");
+        String message = isFeedback
+                ? "Dear " + clientName + ", thank you for sharing your "
+                        + (e.rating() != null && e.rating() > 0 ? e.rating() + "/5 " : "")
+                        + "feedback with " + companyName + " (Ref: " + safe(e.enquiryNo()) + "). We appreciate your valuable input."
+                : "Hello " + clientName + ", thank you for contacting " + companyName
+                        + " regarding " + firstNonBlank(e.productSeries(), "industrial valves")
+                        + " (Ref: " + safe(e.enquiryNo()) + "). Our engineering desk is reviewing your requirement.";
+
+        var draft = new WhatsappTransmissionDialog.WhatsappDraft(
+                "Transmit " + docLabel + " via WhatsApp",
+                "Direct delivery via WhatsApp Business Engine to client mobile number",
+                docLabel,
+                safe(e.enquiryNo()),
+                safe(e.phone()).trim(),
+                message,
+                null,
+                "Sending via: " + ConfigManager.get("whatsapp.channel.default_name", "Primary Company WhatsApp")
+        );
+
+        Optional<WhatsappTransmissionDialog.WhatsappTransmissionResult> opt = WhatsappTransmissionDialog.show(owner, draft);
+        if (opt.isEmpty()) return;
+        WhatsappTransmissionDialog.WhatsappTransmissionResult result = opt.get();
+
+        LiveOperationDialog.run(owner, "Sending WhatsApp Message", "whatsapp", "Connecting to WhatsApp Business Engine...", reporter -> {
+            var wahaApi = new BusinessWhatsappApiClient();
+            List<String> phones = Arrays.stream(result.recipientPhone().split("[;,]"))
+                    .map(String::trim).filter(s -> !s.isBlank()).distinct().toList();
+            String targetPhones = String.join(", ", phones);
+            reporter.stage(1, 3, "Validating " + phones.size() + " recipient(s)...");
+            reporter.stage(2, 3, "Transmitting " + docLabel.toLowerCase(Locale.ROOT) + " message via WhatsApp...");
+            var sendResp = wahaApi.sendText(new BusinessWhatsappApiClient.TextSendRequest(
+                    targetPhones, result.message(), null));
+            logEnquiryCommunication(e, "WHATSAPP", targetPhones, docLabel + " " + safe(e.enquiryNo()),
+                    sendResp.success() ? "SENT" : "FAILED", sendResp.success() ? null : sendResp.message());
+            if (!sendResp.success()) throw new IllegalStateException(sendResp.message());
+            reporter.stage(3, 3, "Dispatched via WhatsApp to " + phones.size() + " recipient(s)");
+        }, () -> {
+            loadAllTabs();
+            if (onAfterSend != null) onAfterSend.run();
+            AppDialogService.success(owner, "WhatsApp Sent", docLabel + " " + safe(e.enquiryNo()) + " sent successfully via WhatsApp.");
+        }, failure -> {
+            loadAllTabs();
+            if (onAfterSend != null) onAfterSend.run();
+            AppDialogService.error(owner, "WhatsApp Delivery Failed", "Could not send WhatsApp message", safe(failure.getMessage()));
+        });
+    }
+
+    private void openEmail(Node ownerNode, EnquiryApiClient.EnquiryRow e, Runnable onAfterSend) {
+        if (e == null) return;
+        boolean isFeedback = "FEEDBACK".equalsIgnoreCase(e.enquiryType());
+        Node owner = ownerNode != null ? ownerNode : (isFeedback && feedbackTable != null ? feedbackTable : table);
+        String companyName = firstNonBlank(ConfigManager.get("company.name", ""), "Your Organization");
+        String docLabel = isFeedback ? "Client Feedback" : "Website Enquiry";
+        String clientName = firstNonBlank(e.fullName(), "Client");
+        String subject = isFeedback
+                ? "Thank you for your feedback • " + companyName + " (" + safe(e.enquiryNo()) + ")"
+                : companyName + " Quotation & Technical Reference: " + safe(e.enquiryNo());
+        String body = isFeedback
+                ? "Dear " + clientName + ",\n\nThank you for sharing your valuable feedback with " + companyName
+                        + " (Ref: " + safe(e.enquiryNo()) + ").\nWe truly appreciate your association with us.\n\nWarm regards,\n" + companyName
+                : "Dear " + clientName + ",\n\nThank you for reaching out to " + companyName
+                        + " regarding " + firstNonBlank(e.productSeries(), "industrial valves & flow control solutions")
+                        + " (Ref: " + safe(e.enquiryNo()) + ").\nOur technical and commercial team is reviewing your requirement.\n\nWarm regards,\n" + companyName;
+
+        String sigImg = MessageTemplateService.isAttachSignatureToEmail() ? MessageTemplateService.getSignatureImagePath() : null;
+        Path sigPath = (sigImg != null && !sigImg.isBlank()) ? Path.of(sigImg) : null;
+
+        var draft = new EmailTransmissionDialog.EmailDraft(
+                "Transmit " + docLabel + " via Email",
+                "Direct SMTP delivery to client email address",
+                docLabel,
+                safe(e.enquiryNo()),
+                safe(e.email()).trim(),
+                subject,
+                body,
+                null,
+                sigPath,
+                "enquiry",
+                null,
+                null,
+                null,
+                null,
+                safe(e.status()).isBlank() ? "NEW" : e.status(),
+                "ENQUIRY",
+                (int) Math.min(Integer.MAX_VALUE, e.id()),
+                MessageTemplateService.RichEmailContext.empty()
+        );
+
+        Optional<EmailTransmissionDialog.TransmissionResult> opt = EmailTransmissionDialog.show(owner, draft);
+        if (opt.isEmpty()) return;
+        EmailTransmissionDialog.TransmissionResult result = opt.get();
+
+        LiveOperationDialog.run(owner, "Sending " + docLabel + " Email", "email", "Connecting to SMTP server...", reporter -> {
+            reporter.stage(1, 3, "Connecting to SMTP and transmitting email to " + result.recipientEmail() + "...");
+            EmailService.send(draft, result);
+            reporter.stage(2, 3, "Recording communication history in audit register...");
+            logEnquiryCommunication(e, "EMAIL", result.recipientEmail(), docLabel + " " + safe(e.enquiryNo()), "SENT", null);
+            reporter.stage(3, 3, "Email delivery complete.");
+            reporter.log("Delivered " + docLabel + " " + safe(e.enquiryNo()) + " to " + result.recipientEmail());
+        }, () -> {
+            loadAllTabs();
+            if (onAfterSend != null) onAfterSend.run();
+            AppDialogService.success(owner, docLabel + " Emailed", docLabel + " " + safe(e.enquiryNo()) + " sent successfully to " + result.recipientEmail() + ".");
+        }, failure -> {
+            logEnquiryCommunication(e, "EMAIL", result.recipientEmail(), docLabel + " " + safe(e.enquiryNo()), "FAILED", safe(failure.getMessage()));
+            loadAllTabs();
+            if (onAfterSend != null) onAfterSend.run();
+            AppDialogService.error(owner, "Email Delivery Failed", "Could not send email", safe(failure.getMessage()));
+        });
+    }
+
+    private void logEnquiryCommunication(EnquiryApiClient.EnquiryRow e, String channel, String recipient, String subject, String status, String errorMessage) {
         try {
-            String mailto = "mailto:" + email + "?subject=" + URLEncoder.encode(subject, StandardCharsets.UTF_8).replace("+", "%20")
-                    + "&body=" + URLEncoder.encode(body, StandardCharsets.UTF_8).replace("+", "%20");
-            Desktop.getDesktop().browse(new URI(mailto));
-        } catch (Exception ex) {
-            AppDialogService.error(table, "Cannot Open Email Client", "Mailto Launch Failed", ex.getMessage());
+            String actor = SessionService.current() == null ? "System" : SessionService.current().getFullName();
+            supportApi.communication(new SupportApiClient.CommunicationRequest(
+                    "ENQUIRY",
+                    (int) Math.min(Integer.MAX_VALUE, e.id()),
+                    channel,
+                    recipient,
+                    subject,
+                    status,
+                    errorMessage,
+                    actor
+            ));
+        } catch (Exception ignored) {
+            java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.DEBUG, "Suppressed exception: " + ignored.getMessage(), ignored);
         }
     }
 
@@ -700,6 +909,8 @@ public final class EnquiriesController implements ScreenLifecycle {
         public final SimpleStringProperty dateDisplay = new SimpleStringProperty();
         public final SimpleStringProperty type = new SimpleStringProperty();
         public final SimpleStringProperty client = new SimpleStringProperty();
+        public final SimpleStringProperty endUser = new SimpleStringProperty();
+        public final SimpleStringProperty company = new SimpleStringProperty();
         public final SimpleStringProperty phone = new SimpleStringProperty();
         public final SimpleStringProperty email = new SimpleStringProperty();
         public final SimpleStringProperty details = new SimpleStringProperty();
@@ -716,8 +927,10 @@ public final class EnquiriesController implements ScreenLifecycle {
             this.type.set(safe(dto.enquiryType()));
             String c = safe(dto.companyName()).isBlank() ? safe(dto.fullName()) : dto.companyName() + " (" + safe(dto.fullName()) + ")";
             this.client.set(c);
-            this.phone.set(safe(dto.phone()));
-            this.email.set(safe(dto.email()));
+            this.endUser.set(safe(dto.fullName()));
+            this.company.set(safe(dto.companyName()).isBlank() ? "-" : dto.companyName());
+            this.phone.set(safe(dto.phone()).isBlank() ? "-" : dto.phone());
+            this.email.set(safe(dto.email()).isBlank() ? "-" : dto.email());
             String d = safe(dto.productSeries());
             String specs = String.join(" ", List.of(safe(dto.npsSize()), safe(dto.pressureClass()), safe(dto.bodyMaterial())).stream().filter(s -> !s.isBlank()).toList());
             if (!specs.isBlank()) d = d.isBlank() ? specs : d + " (" + specs + ")";
@@ -725,7 +938,8 @@ public final class EnquiriesController implements ScreenLifecycle {
             int stars = dto.rating() == null ? 0 : Math.max(0, Math.min(5, dto.rating()));
             this.ratingDisplay.set(stars > 0 ? stars + "/5 " + "★".repeat(stars) : "-");
             this.feedbackNotes.set(safe(dto.message()));
-            this.source.set(safe(dto.sourcePage()));
+            String src = safe(dto.sourcePage());
+            this.source.set(dto.whatsappInitiated() ? (src.isBlank() ? "WhatsApp" : src + " • WhatsApp") : src);
             this.status.set(safe(dto.status()));
             this.quotationNo.set(safe(dto.convertedQuotationNo()).isBlank() ? "-" : dto.convertedQuotationNo());
         }

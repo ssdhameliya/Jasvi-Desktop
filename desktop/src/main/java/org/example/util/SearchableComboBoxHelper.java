@@ -199,15 +199,13 @@ public final class SearchableComboBoxHelper {
             }
         });
 
-        // When dropdown opens, ensure all master items are available if editor hasn't filtered
-        comboBox.setOnShowing(event -> {
-            if (editor == null || editor.getText() == null || editor.getText().isBlank()) {
-                resetMasterItems(comboBox, masterList);
-            }
-        });
-
+        // When dropdown opens or closes, keep master items synchronized without overwriting caller onShowing hooks
         comboBox.showingProperty().addListener((obs, wasShowing, isShowing) -> {
-            if (!isShowing) {
+            if (Boolean.TRUE.equals(isShowing)) {
+                if (editor == null || editor.getText() == null || editor.getText().isBlank()) {
+                    resetMasterItems(comboBox, masterList);
+                }
+            } else {
                 resetMasterItems(comboBox, masterList);
             }
         });

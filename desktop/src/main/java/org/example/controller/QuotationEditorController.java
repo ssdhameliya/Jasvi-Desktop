@@ -164,7 +164,7 @@ public final class QuotationEditorController implements ScreenLifecycle {
     private record QuotationMasterBootstrap(List<Party> customers, List<String> sources) {}
 
     private void loadQuotationMastersAsync(){
-        UiTaskExecutor.submitLatest("quotation-editor-masters",()->{
+        UiTaskExecutor.submitLatest("qeditor-masters",()->{
             List<Party> customers = List.of();
             List<String> sources = List.of();
             try {
@@ -228,19 +228,30 @@ public final class QuotationEditorController implements ScreenLifecycle {
     }
 
     private void configureSourceRefresh(){
-        cmbSource.setOnShowing(event -> { if(!cmbSource.isDisabled()) refreshQuotationSources(); });
+        cmbSource.showingProperty().addListener((obs, wasShowing, isShowing) -> {
+            if (Boolean.TRUE.equals(isShowing) && !cmbSource.isDisabled()) {
+                refreshQuotationSources();
+            }
+        });
     }
 
     private void refreshQuotationSources(){
         String selected=safe(cmbSource.getValue()).trim();
-        UiTaskExecutor.submitLatest("quotation-source-refresh",()->lookupService.getValuesByCategoryCode("QUOTATION_SOURCE"),rows->{
+        UiTaskExecutor.submitLatest("qeditor-source-refresh",()->{
+            if (ConfigManager.isApiDataEnabled()) {
+                return masterApi.lookupValuesByCategoryCode("QUOTATION_SOURCE");
+            }
+            return lookupService.getValuesByCategoryCode("QUOTATION_SOURCE");
+        },rows->{
             List<String> values=(rows==null?List.<String>of():rows).stream()
                     .filter(Objects::nonNull).map(String::trim).filter(v->!v.isBlank())
                     .distinct().toList();
-            cmbSource.getItems().setAll(values);
+            if (!values.isEmpty() || cmbSource.getItems().isEmpty()) {
+                cmbSource.getItems().setAll(values);
+            }
             String match=values.stream().filter(v->v.equalsIgnoreCase(selected)).findFirst().orElse(null);
             if(match!=null)cmbSource.setValue(match);
-            cmbSource.setPromptText(values.isEmpty()?"No active Source in Master Data":"Select from Master Data...");
+            cmbSource.setPromptText(cmbSource.getItems().isEmpty()?"No active Source in Master Data":"Select from Master Data...");
         },failure->{
             cmbSource.setPromptText("Source could not be loaded");
             System.err.println("Quotation Source refresh failed: "+message(failure));
@@ -290,7 +301,7 @@ public final class QuotationEditorController implements ScreenLifecycle {
 
     private void searchQuotationItems(String text){
         String query=text==null?"":text.trim();if(query.isBlank()||!txtItemSearch.isFocused()){itemSuggestions.hide();return;}
-        UiTaskExecutor.submitLatest("quotation-item-search",()->api.searchItems(query,12),rows->{
+        UiTaskExecutor.submitLatest("qeditor-item-search",()->api.searchItems(query,12),rows->{
             if(!txtItemSearch.isFocused()||!safe(txtItemSearch.getText()).trim().equalsIgnoreCase(query))return;
             List<ItemChoice> matches=(rows==null?List.<QuotationApiClient.ItemChoiceDto>of():rows).stream().map(ItemChoice::new).toList();
             mergeItemCache(matches);showItemSuggestions(matches);
@@ -329,12 +340,12 @@ public final class QuotationEditorController implements ScreenLifecycle {
         });
         cmbCustomer.showingProperty().addListener((o,a,showing)->{if(showing&&cmbCustomer.getItems().isEmpty())searchQuotationCustomers("");});
     }
-    private void searchQuotationCustomers(String text){String query=safe(text).trim();UiTaskExecutor.submitLatest("quotation-customer-search",()->partyService.search("CUSTOMER",query,30),rows->{if(cmbCustomer.getEditor().isFocused()&&!safe(cmbCustomer.getEditor().getText()).equalsIgnoreCase(query))return;CustomerChoice selected=cmbCustomer.getValue();List<CustomerChoice> choices=new ArrayList<>();if(rows!=null)for(Party p:rows)choices.add(new CustomerChoice(p));if(selected!=null&&choices.stream().noneMatch(c->c.id==selected.id))choices.add(0,selected);updatingCustomerSearch=true;try{cmbCustomer.getItems().setAll(choices);if(selected!=null)cmbCustomer.getItems().stream().filter(c->c.id==selected.id).findFirst().ifPresent(cmbCustomer::setValue);}finally{updatingCustomerSearch=false;}if(!choices.isEmpty()&&cmbCustomer.getEditor().isFocused()){if(cmbCustomer.isShowing()){cmbCustomer.hide();cmbCustomer.show();}else{cmbCustomer.show();}}},failure->System.err.println("Quotation customer search: "+message(failure)));}
-    private void selectQuotationCustomer(int customerId,String customerName){CustomerChoice local=cmbCustomer.getItems().stream().filter(c->c.id==customerId).findFirst().orElse(null);if(local!=null){cmbCustomer.setValue(local);return;}UiTaskExecutor.submitLatest("quotation-customer-selected",()->partyService.search("CUSTOMER",safe(customerName),30),rows->{CustomerChoice match=(rows==null?List.<Party>of():rows).stream().filter(p->p.getId()==customerId).findFirst().map(CustomerChoice::new).orElse(null);if(match!=null){cmbCustomer.getItems().add(0,match);cmbCustomer.setValue(match);}},failure->System.err.println("Quotation selected customer: "+message(failure)));}
+    private void searchQuotationCustomers(String text){String query=safe(text).trim();UiTaskExecutor.submitLatest("qeditor-customer-search",()->partyService.search("CUSTOMER",query,30),rows->{if(cmbCustomer.getEditor().isFocused()&&!safe(cmbCustomer.getEditor().getText()).equalsIgnoreCase(query))return;CustomerChoice selected=cmbCustomer.getValue();List<CustomerChoice> choices=new ArrayList<>();if(rows!=null)for(Party p:rows)choices.add(new CustomerChoice(p));if(selected!=null&&choices.stream().noneMatch(c->c.id==selected.id))choices.add(0,selected);updatingCustomerSearch=true;try{cmbCustomer.getItems().setAll(choices);if(selected!=null)cmbCustomer.getItems().stream().filter(c->c.id==selected.id).findFirst().ifPresent(cmbCustomer::setValue);}finally{updatingCustomerSearch=false;}if(!choices.isEmpty()&&cmbCustomer.getEditor().isFocused()){if(cmbCustomer.isShowing()){cmbCustomer.hide();cmbCustomer.show();}else{cmbCustomer.show();}}},failure->System.err.println("Quotation customer search: "+message(failure)));}
+    private void selectQuotationCustomer(int customerId,String customerName){CustomerChoice local=cmbCustomer.getItems().stream().filter(c->c.id==customerId).findFirst().orElse(null);if(local!=null){cmbCustomer.setValue(local);return;}UiTaskExecutor.submitLatest("qeditor-customer-selected",()->partyService.search("CUSTOMER",safe(customerName),30),rows->{CustomerChoice match=(rows==null?List.<Party>of():rows).stream().filter(p->p.getId()==customerId).findFirst().map(CustomerChoice::new).orElse(null);if(match!=null){cmbCustomer.getItems().add(0,match);cmbCustomer.setValue(match);}},failure->System.err.println("Quotation selected customer: "+message(failure)));}
 
     private void loadEditorBootstrapAsync(){
         Integer requestedId=quotationId;
-        UiTaskExecutor.submitLatest("quotation-editor-bootstrap",()->api.editorBootstrap(requestedId),this::applyEditorBootstrap,failure->{
+        UiTaskExecutor.submitLatest("qeditor-bootstrap",()->api.editorBootstrap(requestedId),this::applyEditorBootstrap,failure->{
             System.err.println("Quotation editor bootstrap failed: "+message(failure)+"; using Sale-compatible independent master loading.");
             loadCustomerFallback();
             loadSourceFallback();
@@ -343,7 +354,7 @@ public final class QuotationEditorController implements ScreenLifecycle {
     }
 
     private void loadCustomerFallback(){
-        UiTaskExecutor.submitLatest("quotation-editor-customer-fallback",()->{
+        UiTaskExecutor.submitLatest("qeditor-customer-fallback",()->{
             // Match Create Sale: API-backed master data uses the consolidated sales
             // master endpoint; local mode reads the same PartyService used by Sale.
             if (ConfigManager.isApiDataEnabled()) return masterApi.salesEntryBootstrap().customers();
@@ -367,7 +378,7 @@ public final class QuotationEditorController implements ScreenLifecycle {
     }
 
     private void loadSourceFallback(){
-        UiTaskExecutor.submitLatest("quotation-editor-source-fallback",()->{
+        UiTaskExecutor.submitLatest("qeditor-source-fallback",()->{
             if (ConfigManager.isApiDataEnabled()) return masterApi.lookupValuesByCategoryCode("QUOTATION_SOURCE");
             return lookupService.getValuesByCategoryCode("QUOTATION_SOURCE");
         },rows->{
@@ -413,7 +424,8 @@ public final class QuotationEditorController implements ScreenLifecycle {
             else if(!sources.isEmpty())cmbSource.setValue(sources.getFirst());
             txtRemarks.setText(safe(seed.remarks()));
             lblPageTitle.setText("New Quotation (From Enquiry)");
-            lblPageSubtitle.setText(seed.customerName());
+            String enqTag = safe(seed.enquiryNo()).isBlank() ? "" : "Enquiry " + seed.enquiryNo() + "  |  ";
+            lblPageSubtitle.setText(enqTag + seed.customerName());
             dirty=true;
         }
         updateAttachmentLabel();updateTotals();tableLines.refresh();org.example.navigation.UnsavedChangesManager.markClean(tableLines);
@@ -424,13 +436,13 @@ public final class QuotationEditorController implements ScreenLifecycle {
 
     @FXML private void saveQuotation(){save();}
     private record SaveOutcome(QuotationApiClient.QuoteDto quote,String attachment){}
-    private void save(){try{CustomerChoice customer=Objects.requireNonNull(cmbCustomer.getValue(),"Select a customer.");String source=safe(cmbSource.getValue()).trim();if(source.isBlank()||cmbSource.getItems().stream().noneMatch(v->v.equalsIgnoreCase(source)))throw new IllegalArgumentException("Select Quotation Source from Master Data.");if(dpDate.getValue()==null||dpValid.getValue()==null)throw new IllegalArgumentException("Quotation date and valid-until date are required.");if(dpValid.getValue().isBefore(dpDate.getValue()))throw new IllegalArgumentException("Valid-until date cannot be before quotation date.");if(tableLines.getItems().isEmpty())throw new IllegalArgumentException("Add at least one item.");updateTotals();double gross=tableLines.getItems().stream().mapToDouble(r->r.quantity.get()*r.rate.get()).sum(),discount=tableLines.getItems().stream().mapToDouble(r->r.discountAmount.get()).sum(),taxable=gross-discount,gst=tableLines.getItems().stream().mapToDouble(r->r.gstAmount.get()).sum(),total=taxable+gst;List<QuotationApiClient.LineDto> lines=tableLines.getItems().stream().map(r->new QuotationApiClient.LineDto(r.code.get(),r.description.get(),r.category.get(),r.hsn.get(),r.unit.get(),r.quantity.get(),r.rate.get(),r.gst.get(),r.discount.get(),r.total.get())).toList();Integer currentId=quotationId;Long linkedEnquiryId=sourceEnquiryId;Path pendingAttachment=selectedAttachment;boolean removeAttachment=attachmentRemovalPending;String currentAttachment=existingAttachment;var request=new QuotationApiClient.SaveRequest(currentId,dpDate.getValue().toString(),dpValid.getValue().toString(),customer.id,taxable,discount,gst,total,txtRemarks.getText(),dpFollowUp.getValue()==null?"":dpFollowUp.getValue().toString(),user(),source,user(),lines,quotationRowVersion);setSaveBusy(true);UiTaskExecutor.submitAction("quotation-editor-save",()->{QuotationApiClient.QuoteDto saved=api.save(request);if(linkedEnquiryId!=null&&saved!=null){try{new org.example.api.enquiry.EnquiryApiClient().linkQuotation(linkedEnquiryId,saved.id());}catch(Exception ignored){}}String attachment=currentAttachment;if(removeAttachment){supportApi.deleteDocumentAttachment("QUOTATION",saved.id());attachment="";}else if(pendingAttachment!=null)attachment=supportApi.uploadDocumentAttachment("QUOTATION",saved.id(),pendingAttachment);return new SaveOutcome(saved,attachment==null?"":attachment);},outcome->{setSaveBusy(false);quotationId=outcome.quote().id();quotationRowVersion=outcome.quote().rowVersion();sourceEnquiryId=null;existingAttachment=outcome.attachment();selectedAttachment=null;attachmentRemovalPending=false;dirty=false;ScreenRefreshPolicy.invalidate("quotations");ScreenRefreshPolicy.invalidate("enquiries");org.example.util.AppDialogService.success(tableLines,"Quotation saved","Quotation saved successfully.");org.example.navigation.UnsavedChangesManager.clear(tableLines);backToRegister();},failure->{setSaveBusy(false);error(asException(failure));});}catch(Exception e){error(e);}}
+    private void save(){try{CustomerChoice customer=Objects.requireNonNull(cmbCustomer.getValue(),"Select a customer.");String source=safe(cmbSource.getValue()).trim();if(source.isBlank()||cmbSource.getItems().stream().noneMatch(v->v.equalsIgnoreCase(source)))throw new IllegalArgumentException("Select Quotation Source from Master Data.");if(dpDate.getValue()==null||dpValid.getValue()==null)throw new IllegalArgumentException("Quotation date and valid-until date are required.");if(dpValid.getValue().isBefore(dpDate.getValue()))throw new IllegalArgumentException("Valid-until date cannot be before quotation date.");if(tableLines.getItems().isEmpty())throw new IllegalArgumentException("Add at least one item.");updateTotals();double gross=tableLines.getItems().stream().mapToDouble(r->r.quantity.get()*r.rate.get()).sum(),discount=tableLines.getItems().stream().mapToDouble(r->r.discountAmount.get()).sum(),taxable=gross-discount,gst=tableLines.getItems().stream().mapToDouble(r->r.gstAmount.get()).sum(),total=taxable+gst;List<QuotationApiClient.LineDto> lines=tableLines.getItems().stream().map(r->new QuotationApiClient.LineDto(r.code.get(),r.description.get(),r.category.get(),r.hsn.get(),r.unit.get(),r.quantity.get(),r.rate.get(),r.gst.get(),r.discount.get(),r.total.get())).toList();Integer currentId=quotationId;Long linkedEnquiryId=sourceEnquiryId;Path pendingAttachment=selectedAttachment;boolean removeAttachment=attachmentRemovalPending;String currentAttachment=existingAttachment;var request=new QuotationApiClient.SaveRequest(currentId,dpDate.getValue().toString(),dpValid.getValue().toString(),customer.id,taxable,discount,gst,total,txtRemarks.getText(),dpFollowUp.getValue()==null?"":dpFollowUp.getValue().toString(),user(),source,user(),lines,quotationRowVersion,linkedEnquiryId);setSaveBusy(true);UiTaskExecutor.submitAction("qeditor-save",()->{QuotationApiClient.QuoteDto saved=api.save(request);String attachment=currentAttachment;if(removeAttachment){supportApi.deleteDocumentAttachment("QUOTATION",saved.id());attachment="";}else if(pendingAttachment!=null)attachment=supportApi.uploadDocumentAttachment("QUOTATION",saved.id(),pendingAttachment);return new SaveOutcome(saved,attachment==null?"":attachment);},outcome->{setSaveBusy(false);quotationId=outcome.quote().id();quotationRowVersion=outcome.quote().rowVersion();sourceEnquiryId=null;existingAttachment=outcome.attachment();selectedAttachment=null;attachmentRemovalPending=false;dirty=false;ScreenRefreshPolicy.invalidate("quotations");ScreenRefreshPolicy.invalidate("enquiries");org.example.util.AppDialogService.success(tableLines,"Quotation saved","Quotation saved successfully.");org.example.navigation.UnsavedChangesManager.clear(tableLines);backToRegister();},failure->{setSaveBusy(false);error(asException(failure));});}catch(Exception e){error(e);}}
     @FXML private void cancel(){backToRegister();}
     private void setSaveBusy(boolean busy){btnSave.setDisable(busy);btnCancel.setDisable(busy);btnAttachmentAdd.setDisable(busy);btnAttachmentRemove.setDisable(busy||(!attachmentAvailable()));btnDeleteLine.setDisable(busy||tableLines.getSelectionModel().getSelectedItem()==null);}
     private void backToRegister(){NavigationManager manager=NavigationManager.getInstance();if(manager!=null){manager.invalidate("/fxml/pages/Quotations.fxml");manager.loadPage("/fxml/pages/Quotations.fxml");}}
 
     @FXML private void chooseAttachment(){FileChooser chooser=new FileChooser();chooser.setTitle("Attach quotation document");chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Documents","*.pdf","*.png","*.jpg","*.jpeg","*.doc","*.docx","*.xls","*.xlsx","*.csv","*.txt"));File file=chooser.showOpenDialog(tableLines.getScene().getWindow());if(file!=null){selectedAttachment=file.toPath();attachmentRemovalPending=false;dirty=true;org.example.navigation.UnsavedChangesManager.touch(tableLines);updateAttachmentLabel();}}
-    @FXML private void previewAttachment(){Path local=selectedAttachment;if(local!=null){openAttachment(local);return;}if(attachmentRemovalPending||quotationId==null||existingAttachment.isBlank()){error(new IllegalStateException("No quotation attachment is available."));return;}int id=quotationId;UiTaskExecutor.submitLatest("quotation-editor-attachment-preview",()->AttachmentPreviewSupport.materialize(supportApi.documentAttachment("QUOTATION",id),"quotation-attachment"),this::openAttachment,failure->error(asException(failure)));}
+    @FXML private void previewAttachment(){Path local=selectedAttachment;if(local!=null){openAttachment(local);return;}if(attachmentRemovalPending||quotationId==null||existingAttachment.isBlank()){error(new IllegalStateException("No quotation attachment is available."));return;}int id=quotationId;UiTaskExecutor.submitLatest("qeditor-attachment-preview",()->AttachmentPreviewSupport.materialize(supportApi.documentAttachment("QUOTATION",id),"quotation-attachment"),this::openAttachment,failure->error(asException(failure)));}
     private void openAttachment(Path file){try{if(file==null||!Files.isRegularFile(file))throw new IllegalStateException("No quotation attachment is available.");Desktop.getDesktop().open(file.toFile());}catch(Exception e){error(e);}}
     @FXML private void removeAttachment(){if(!attachmentAvailable())return;ButtonType choice=new OwnedAlert(Alert.AlertType.CONFIRMATION,"Delete the quotation attachment?",ButtonType.YES,ButtonType.NO).showAndWait().orElse(ButtonType.NO);if(choice!=ButtonType.YES)return;selectedAttachment=null;attachmentRemovalPending=!existingAttachment.isBlank();dirty=true;org.example.navigation.UnsavedChangesManager.touch(tableLines);updateAttachmentLabel();}
     private boolean attachmentAvailable(){return selectedAttachment!=null||(!attachmentRemovalPending&&!existingAttachment.isBlank());}
@@ -456,6 +468,7 @@ public final class QuotationEditorController implements ScreenLifecycle {
 
     @Override
     public void onScreenHidden() {
+        UiTaskExecutor.cancelPrefix("qeditor-");
         QuotationEditorContext.clear();
     }
 }
