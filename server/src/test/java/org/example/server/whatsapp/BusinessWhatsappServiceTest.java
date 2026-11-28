@@ -156,4 +156,45 @@ class BusinessWhatsappServiceTest {
                 eq("9876543210, 9123456789"), eq("SENT"), isNull(), anyString(), anyString()
         );
     }
+
+    @Test
+    void testConnectionUsesCustomDisconnectedMessageWhenWahaOffline() {
+        when(jdbc.queryForList(contains("application_setting"), eq("whatsapp.waha.disconnected_message")))
+                .thenReturn(List.of(java.util.Map.of("setting_value", "Whatsapp not running in VM, Please check and fixed the issues")));
+        when(wahaClient.ping(anyString(), anyString()))
+                .thenReturn(new WahaDtos.HealthResponse(false,
+                        "WhatsApp engine is offline at http://144.24.109.1:3000.\n\nWAHA Docker container is not running on port 3000.",
+                        "", List.of()));
+
+        WahaDtos.HealthResponse health = service.testConnection();
+
+        assertFalse(health.connected());
+        assertEquals("Whatsapp not running in VM, Please check and fixed the issues", health.message());
+    }
+
+    @Test
+    void getQrCodeUsesCustomDisconnectedMessageWhenWahaOffline() {
+        when(jdbc.queryForList(contains("application_setting"), eq("whatsapp.waha.disconnected_message")))
+                .thenReturn(List.of(java.util.Map.of("setting_value", "Whatsapp not running in VM, Please check and fixed the issues")));
+        when(wahaClient.getQrCode(anyString(), anyString(), eq("default")))
+                .thenReturn(new WahaDtos.QrResponse("default", "", "OFFLINE", "WhatsApp engine is offline at http://localhost:3000."));
+
+        WahaDtos.QrResponse qr = service.getQrCode("default");
+
+        assertEquals("OFFLINE", qr.status());
+        assertEquals("Whatsapp not running in VM, Please check and fixed the issues", qr.message());
+    }
+
+    @Test
+    void sendTextUsesCustomDisconnectedMessageWhenWahaOffline() {
+        when(jdbc.queryForList(contains("application_setting"), eq("whatsapp.waha.disconnected_message")))
+                .thenReturn(List.of(java.util.Map.of("setting_value", "Whatsapp not running in VM, Please check and fixed the issues")));
+        when(wahaClient.sendText(anyString(), anyString(), eq("default"), anyString(), eq("Hello")))
+                .thenReturn(new WahaDtos.SendResponse(false, "WhatsApp engine is offline at http://127.0.0.1:3000", "", "PRIMARY", "919876543210@c.us"));
+
+        WahaDtos.SendResponse resp = service.sendText(new WahaDtos.TextSendRequest("9876543210", "Hello", null));
+
+        assertFalse(resp.success());
+        assertEquals("Whatsapp not running in VM, Please check and fixed the issues", resp.message());
+    }
 }

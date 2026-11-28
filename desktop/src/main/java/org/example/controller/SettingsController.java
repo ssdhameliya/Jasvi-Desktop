@@ -940,14 +940,30 @@ public class SettingsController implements ScreenLifecycle {
                         support.setting("storage.temp.retentionDays", "7"),
                         Boolean.parseBoolean(support.setting("storage.logs.compress", "true")));
             }
-            case WHATSAPP -> new WhatsappSettingsSnapshot(
-                    ConfigManager.get("whatsapp.waha.endpoint", "http://localhost:3000"),
-                    Boolean.parseBoolean(ConfigManager.get("whatsapp.waha.enabled", "false")),
-                    ConfigManager.get("whatsapp.active_sender_number", ""),
-                    ConfigManager.get("whatsapp.channel.sales_name", ""),
-                    ConfigManager.get("whatsapp.channel.purchase_name", ""),
-                    ConfigManager.get("whatsapp.channel.quotation_name", ""),
-                    ConfigManager.get("whatsapp.waha.disconnected_message", ""));
+            case WHATSAPP -> {
+                String ep = ConfigManager.get("whatsapp.waha.endpoint", "http://localhost:3000");
+                boolean enabled = Boolean.parseBoolean(ConfigManager.get("whatsapp.waha.enabled",
+                        ConfigManager.get("whatsapp.enabled", "false")));
+                String discMsg = ConfigManager.get("whatsapp.waha.disconnected_message", "");
+                if (SessionService.isAdmin() && (ConfigManager.isSharedClient() || org.example.api.ApiSession.isEstablished())) {
+                    try {
+                        var live = new org.example.api.whatsapp.BusinessWhatsappApiClient().getSettings();
+                        if (live != null) {
+                            if (live.endpoint() != null && !live.endpoint().isBlank()) ep = live.endpoint();
+                            enabled = live.enabled();
+                            if (live.disconnectedMessage() != null) discMsg = live.disconnectedMessage();
+                        }
+                    } catch (Exception ignored) {}
+                }
+                yield new WhatsappSettingsSnapshot(
+                        ep,
+                        enabled,
+                        ConfigManager.get("whatsapp.active_sender_number", ""),
+                        ConfigManager.get("whatsapp.channel.sales_name", ""),
+                        ConfigManager.get("whatsapp.channel.purchase_name", ""),
+                        ConfigManager.get("whatsapp.channel.quotation_name", ""),
+                        discMsg);
+            }
             default -> null;
         };
     }
@@ -3585,13 +3601,16 @@ private record AssetPreviewRequest(
             try {
                 String ep = txtWahaEndpoint != null && txtWahaEndpoint.getText() != null && !txtWahaEndpoint.getText().isBlank() ? txtWahaEndpoint.getText().trim() : "http://localhost:3000";
                 if (!ep.startsWith("http://") && !ep.startsWith("https://")) ep = "http://" + ep;
+                String apiKey = txtWahaApiKey != null && txtWahaApiKey.getText() != null && !txtWahaApiKey.getText().isBlank()
+                        ? txtWahaApiKey.getText().trim()
+                        : null;
                 boolean on = chkWahaEnabled != null && chkWahaEnabled.isSelected();
                 String discMsg = txtWhatsappDisconnectedMessage != null && txtWhatsappDisconnectedMessage.getText() != null ? txtWhatsappDisconnectedMessage.getText().trim() : "";
                 putSetting("whatsapp.waha.disconnected_message", discMsg);
                 ConfigManager.setWithoutSaving("whatsapp.waha.disconnected_message", discMsg);
                 var api = new org.example.api.whatsapp.BusinessWhatsappApiClient();
                 api.saveSettings(
-                    new org.example.api.whatsapp.BusinessWhatsappApiClient.WahaSettingsDto(ep, "", on, null, discMsg)
+                    new org.example.api.whatsapp.BusinessWhatsappApiClient.WahaSettingsDto(ep, apiKey, on, null, discMsg)
                 );
                 // Also persist department routing mappings to server
                 var channels = api.listChannels();
@@ -3618,8 +3637,11 @@ private record AssetPreviewRequest(
                 String ep = txtWahaEndpoint != null && txtWahaEndpoint.getText() != null && !txtWahaEndpoint.getText().isBlank() ? txtWahaEndpoint.getText().trim() : "http://localhost:3000";
                 if (!ep.startsWith("http://") && !ep.startsWith("https://")) ep = "http://" + ep;
                 boolean on = chkWahaEnabled != null && chkWahaEnabled.isSelected();
+                String discMsg = txtWhatsappDisconnectedMessage != null && txtWhatsappDisconnectedMessage.getText() != null
+                        ? txtWhatsappDisconnectedMessage.getText().trim()
+                        : null;
                 var api = new org.example.api.whatsapp.BusinessWhatsappApiClient();
-                api.saveSettings(new org.example.api.whatsapp.BusinessWhatsappApiClient.WahaSettingsDto(ep, "", on, null));
+                api.saveSettings(new org.example.api.whatsapp.BusinessWhatsappApiClient.WahaSettingsDto(ep, null, on, null, discMsg));
                 return api.testConnection();
             },
             health -> {
@@ -3628,14 +3650,18 @@ private record AssetPreviewRequest(
                     showInfoAlert("WAHA Connected", "Successfully connected to WhatsApp WAHA engine!\n\nVersion: " + health.serverVersion() + "\nStatus: " + health.message());
                 } else {
                     String ep = txtWahaEndpoint != null && !txtWahaEndpoint.getText().isBlank() ? txtWahaEndpoint.getText().trim() : "http://localhost:3000";
-                    showErrorAlert("WAHA Offline", (health != null && health.message() != null && !health.message().isBlank() ? health.message() : "WhatsApp engine is offline at " + ep) +
-                            "\n\nWAHA Docker container is not running on port 3000.\nTo start it, run: docker run -d --name waha -p 3000:3000 devlikeapro/waha\nor click 'Start WAHA Engine' above.");
+                    String detail = (health != null && health.message() != null && !health.message().isBlank())
+                            ? health.message()
+                            : "WhatsApp engine is offline at " + ep;
+                    showErrorAlert("WAHA Offline", detail);
                 }
             },
             err -> {
                 if (btnWhatsappTest != null) btnWhatsappTest.setDisable(false);
-                showErrorAlert("Connection Failed", "Could not connect to WAHA server:\n" + err.getMessage() +
-                        "\n\nWAHA Docker container is not running on port 3000.\nTo start it, run: docker run -d --name waha -p 3000:3000 devlikeapro/waha\nor click 'Start WAHA Engine' above.");
+                String msg = err != null && err.getMessage() != null && !err.getMessage().isBlank()
+                        ? err.getMessage()
+                        : "Unable to reach WAHA engine.";
+                showErrorAlert("Connection Failed", msg.contains("WAHA") ? msg : "Could not connect to WAHA server:\n" + msg);
             }
         );
     }
