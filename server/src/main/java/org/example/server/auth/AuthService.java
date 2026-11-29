@@ -117,10 +117,15 @@ public class AuthService {
                     Integer maxMachines = db.queryForObject(
                             "SELECT max_users FROM app_license WHERE status = 'ACTIVE' ORDER BY id DESC LIMIT 1", Integer.class);
                     if (maxMachines != null && maxMachines > 0) {
-                        Integer activeMachines = db.queryForObject(
-                                "SELECT COUNT(*) FROM licensed_client_registry WHERE status = 'ACTIVE' AND machine_id <> 'AUTO_BIND_HOST'",
-                                Integer.class
-                        );
+                        String activeCompany = db.queryForObject(
+                                "SELECT company_name FROM app_license WHERE status = 'ACTIVE' ORDER BY id DESC LIMIT 1", String.class);
+                        Integer activeMachines = (activeCompany != null && !activeCompany.isBlank())
+                                ? db.queryForObject(
+                                        "SELECT COUNT(*) FROM licensed_client_registry WHERE status = 'ACTIVE' AND machine_id <> 'AUTO_BIND_HOST' AND UPPER(TRIM(company_name)) = UPPER(TRIM(?))",
+                                        Integer.class, activeCompany)
+                                : db.queryForObject(
+                                        "SELECT COUNT(*) FROM licensed_client_registry WHERE status = 'ACTIVE' AND machine_id <> 'AUTO_BIND_HOST'",
+                                        Integer.class);
                         if (activeMachines != null && activeMachines >= maxMachines) {
                             return "Workstation Quota Reached: Your license permits " + maxMachines + " registered workstations (" + activeMachines + " currently registered). Please upgrade your tier or release an inactive workstation in Client Registry.";
                         }
@@ -533,10 +538,10 @@ public class AuthService {
     public AuthDtos.ChallengeResponse requestPasswordReset(AuthDtos.PasswordResetOtpRequest request) {
         String identity = request == null || request.identity() == null ? "" : request.identity().trim();
         if (identity.isBlank()) return new AuthDtos.ChallengeResponse(false, null, "Email, username or mobile is required");
-        if (request != null && (request.captchaChallengeId() != null || request.captchaAnswer() != null)) {
-            if (!captcha.verify(request.captchaChallengeId(), request.captchaAnswer())) {
-                return new AuthDtos.ChallengeResponse(false, null, "CAPTCHA verification failed or expired. Refresh the CAPTCHA and try again.");
-            }
+        if (request.captchaChallengeId() == null || request.captchaChallengeId().isBlank()
+                || request.captchaAnswer() == null || request.captchaAnswer().isBlank()
+                || !captcha.verify(request.captchaChallengeId(), request.captchaAnswer())) {
+            return new AuthDtos.ChallengeResponse(false, null, "CAPTCHA verification failed or expired. Refresh the CAPTCHA and try again.");
         }
         mail.requireConfigured();
         UserEntity user = users.findActiveByIdentityIncludingLocked(identity).orElse(null);

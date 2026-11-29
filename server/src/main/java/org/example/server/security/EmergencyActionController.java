@@ -5,6 +5,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.util.HtmlUtils;
 
 /**
  * Controller for emergency one-click action links.
@@ -62,9 +63,9 @@ public class EmergencyActionController {
                     </body>
                     </html>
                     """
-                    .replace("{{TICKET_ID}}", status.ticketId() == null ? "UNKNOWN" : status.ticketId())
-                    .replace("{{APP_NAME}}", app)
-                    .replace("{{COMPANY_NAME}}", company);
+                    .replace("{{TICKET_ID}}", HtmlUtils.htmlEscape(status.ticketId() == null ? "UNKNOWN" : status.ticketId()))
+                    .replace("{{APP_NAME}}", HtmlUtils.htmlEscape(app))
+                    .replace("{{COMPANY_NAME}}", HtmlUtils.htmlEscape(company));
         }
 
         boolean isLocked = status.locked();
@@ -130,12 +131,12 @@ public class EmergencyActionController {
                 .replace("{{BADGE}}", badge)
                 .replace("{{TITLE}}", title)
                 .replace("{{MESSAGE}}", message)
-                .replace("{{TICKET_ID}}", status.ticketId())
-                .replace("{{ADMIN_NAME}}", status.adminName())
-                .replace("{{USERNAME}}", status.username())
-                .replace("{{TIMESTAMP}}", status.timestamp())
-                .replace("{{APP_NAME}}", app)
-                .replace("{{COMPANY_NAME}}", company)
+                .replace("{{TICKET_ID}}", HtmlUtils.htmlEscape(status.ticketId() == null ? "" : status.ticketId()))
+                .replace("{{ADMIN_NAME}}", HtmlUtils.htmlEscape(status.adminName() == null ? "" : status.adminName()))
+                .replace("{{USERNAME}}", HtmlUtils.htmlEscape(status.username() == null ? "" : status.username()))
+                .replace("{{TIMESTAMP}}", HtmlUtils.htmlEscape(status.timestamp() == null ? "" : status.timestamp()))
+                .replace("{{APP_NAME}}", HtmlUtils.htmlEscape(app))
+                .replace("{{COMPANY_NAME}}", HtmlUtils.htmlEscape(company))
                 .replace("{{PULSE_HINT}}", isLocked ? "<div class=\"pulse-hint\">⏳ Live monitor active: Page auto-refreshes every 10 seconds</div>" : "");
     }
 
@@ -176,11 +177,11 @@ public class EmergencyActionController {
                 """
                 .replace("{{THEME_COLOR}}", themeColor)
                 .replace("{{ICON}}", icon)
-                .replace("{{TICKET_PILL}}", result.ticketId() != null ? "<div class=\"ticket-pill\">Incident Ticket #" + result.ticketId() + "</div>" : "")
-                .replace("{{TITLE}}", result.title())
-                .replace("{{MESSAGE}}", result.message())
-                .replace("{{SUBTEXT}}", result.subtext() != null ? "<div class=\"subtext\">" + result.subtext() + "</div>" : "")
-                .replace("{{APP_NAME}}", app)
-                .replace("{{COMPANY_NAME}}", company);
+                .replace("{{TICKET_PILL}}", result.ticketId() != null ? "<div class=\"ticket-pill\">Incident Ticket #" + HtmlUtils.htmlEscape(result.ticketId()) + "</div>" : "")
+                .replace("{{TITLE}}", HtmlUtils.htmlEscape(result.title() == null ? "" : result.title()))
+                .replace("{{MESSAGE}}", result.message() == null ? "" : result.message())
+                .replace("{{SUBTEXT}}", result.subtext() != null ? "<div class=\"subtext\">" + HtmlUtils.htmlEscape(result.subtext()) + "</div>" : "")
+                .replace("{{APP_NAME}}", HtmlUtils.htmlEscape(app))
+                .replace("{{COMPANY_NAME}}", HtmlUtils.htmlEscape(company));
     }
 }

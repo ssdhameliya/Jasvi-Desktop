@@ -23,7 +23,7 @@ public class PartyDialogController implements ScreenLifecycle {
     private static final Pattern PHONE = Pattern.compile("^[0-9+()\\-\\s]{7,18}$");
     private static final Pattern GSTIN = Pattern.compile("^[0-9A-Za-z]{15}$");
 
-    @FXML private Label lblTitle, lblSubtitle, lblEmailCaption, lblGstinCaption, lblEnquiryHelp, lblStatusBadge, lblGstValidationChip, lblShortcuts, lblGstinDetails;
+    @FXML private Label lblTitle, lblSubtitle, lblEmailCaption, lblGstinCaption, lblEnquiryHelp, lblStatusBadge, lblGstValidationChip, lblShortcuts, lblGstinDetails, lblSkipGstinHelp;
     @FXML private Label errName, errPhone, errEmail, errGstin, errAddress, errOpeningBalance, errCreditLimit;
     @FXML private TextField txtCode, txtName, txtContact, txtPhone, txtEmail, txtGstin, txtOpeningBalance, txtCreditLimit;
     @FXML private javafx.scene.layout.VBox boxCreditLimit;
@@ -32,8 +32,8 @@ public class PartyDialogController implements ScreenLifecycle {
     @FXML private HBox gstinPatchBanner;
     @FXML private StackPane iconHolderBanner;
     @FXML private TextArea txtAddress;
-    @FXML private CheckBox chkActive, chkEnquiryOnly;
-    @FXML private HBox boxActiveSwitchPill, boxEnquirySwitchPill;
+    @FXML private CheckBox chkActive, chkEnquiryOnly, chkSkipGstin;
+    @FXML private HBox boxActiveSwitchPill, boxEnquirySwitchPill, boxSkipGstinPill;
     @FXML private Button btnSave, btnCancel;
     @FXML private Button btnAuditTrail;
     @FXML private StackPane headerIconHolder;
@@ -68,6 +68,15 @@ public class PartyDialogController implements ScreenLifecycle {
         }
         if (iconHolderBanner != null) {
             iconHolderBanner.getChildren().setAll(IconFactory.icon("sparkles", 18));
+        }
+        if (chkSkipGstin != null) {
+            chkSkipGstin.selectedProperty().addListener((o, oldV, isSelected) -> {
+                updateSkipGstinPresentation();
+                updateGstinChip();
+                if (isSelected) {
+                    clearError(txtGstin, errGstin);
+                }
+            });
         }
         installLiveValidation();
         org.example.util.WorkflowFocusManager.install(java.util.List.of(
@@ -106,7 +115,8 @@ public class PartyDialogController implements ScreenLifecycle {
         boolean editingMode = party != null;
 
         if (lblEmailCaption != null) lblEmailCaption.setText(customer ? "Official Email Address" : "Official Email Address *");
-        if (lblGstinCaption != null) lblGstinCaption.setText(customer ? "GSTIN (Goods and Services Tax Identification Number) *" : "GSTIN (Goods and Services Tax Identification Number)");
+        if (lblGstinCaption != null) lblGstinCaption.setText(chkSkipGstin != null && chkSkipGstin.isSelected() ? "GSTIN (Goods and Services Tax Identification Number) (Optional)" : "GSTIN (Goods and Services Tax Identification Number) *");
+        updateSkipGstinPresentation();
         if (boxCreditLimit != null) {
             boxCreditLimit.setVisible(customer);
             boxCreditLimit.setManaged(customer);
@@ -211,6 +221,10 @@ public class PartyDialogController implements ScreenLifecycle {
                 chkEnquiryOnly.setDisable(true);
                 updateEnquirySwitchPresentation();
             }
+            if (chkSkipGstin != null) {
+                chkSkipGstin.setSelected(false);
+                updateSkipGstinPresentation();
+            }
             UiTaskExecutor.submitLatest(
                     "party-dialog-next-code-" + type,
                     () -> service.nextCode(type),
@@ -233,8 +247,34 @@ public class PartyDialogController implements ScreenLifecycle {
                     ? String.valueOf(party.getCreditLimit()) : "");
         }
         chkActive.setSelected(party.isActive());
+        if (chkSkipGstin != null) {
+            boolean missingGstin = safe(party.getGstin()).isBlank();
+            chkSkipGstin.setSelected(missingGstin);
+            updateSkipGstinPresentation();
+        }
         syncEnquiryFlagState(party.isEnquiryOnly());
         updateGstinChip();
+    }
+
+    private void updateSkipGstinPresentation() {
+        if (chkSkipGstin == null) return;
+        boolean skip = chkSkipGstin.isSelected();
+        chkSkipGstin.setText(skip ? "Skip GSTIN: ON (Unregistered)" : "Skip GSTIN: OFF");
+        if (boxSkipGstinPill != null) {
+            boxSkipGstinPill.getStyleClass().remove("skip-gstin-pill-active");
+            if (skip) {
+                boxSkipGstinPill.getStyleClass().add("skip-gstin-pill-active");
+            }
+        }
+        if (lblSkipGstinHelp != null) {
+            lblSkipGstinHelp.setVisible(skip);
+            lblSkipGstinHelp.setManaged(skip);
+        }
+        if (lblGstinCaption != null) {
+            lblGstinCaption.setText(skip
+                    ? "GSTIN (Goods and Services Tax Identification Number) [Exempt / Optional]"
+                    : "GSTIN (Goods and Services Tax Identification Number) *");
+        }
     }
 
     private void syncEnquiryFlagState(boolean enquirySelected) {
@@ -299,6 +339,18 @@ public class PartyDialogController implements ScreenLifecycle {
 
     private void updateGstinChip() {
         if (lblGstValidationChip == null) return;
+        if (chkSkipGstin != null && chkSkipGstin.isSelected()) {
+            lblGstValidationChip.setText("GSTIN: Exempt (Unregistered)");
+            lblGstValidationChip.getStyleClass().removeAll("status-neutral", "status-success", "status-warning", "status-danger", "status-info");
+            lblGstValidationChip.getStyleClass().add("status-warning");
+            if (lblGstinDetails != null) {
+                lblGstinDetails.setText("⚡ GSTIN statutory validation bypassed for this unregistered record. Party is fully eligible for Quotations and Orders.");
+                lblGstinDetails.setVisible(true);
+                lblGstinDetails.setManaged(true);
+            }
+            if (loaderGstin != null) { loaderGstin.setVisible(false); loaderGstin.setManaged(false); }
+            return;
+        }
         String val = txtGstin.getText() == null ? "" : txtGstin.getText().trim();
         if (val.isBlank()) {
             lblGstValidationChip.setText("GSTIN: Optional");
@@ -448,7 +500,9 @@ public class PartyDialogController implements ScreenLifecycle {
             party.setCreditLimit(rawLimit.isBlank() ? null : Double.parseDouble(rawLimit));
         }
         party.setActive(chkActive.isSelected());
+        boolean skipGstin = chkSkipGstin != null && chkSkipGstin.isSelected();
         party.setEnquiryOnly("CUSTOMER".equals(type)
+                && !skipGstin
                 && chkEnquiryOnly != null
                 && chkEnquiryOnly.isSelected()
                 && safe(party.getGstin()).isBlank());
@@ -514,12 +568,21 @@ public class PartyDialogController implements ScreenLifecycle {
             valid = false;
         }
         String gstin = txtGstin.getText() == null ? "" : txtGstin.getText().trim();
+        boolean skipGstin = chkSkipGstin != null && chkSkipGstin.isSelected();
         boolean enquiryProfileSelected = "CUSTOMER".equals(type) && chkEnquiryOnly != null && chkEnquiryOnly.isSelected();
-        if ("CUSTOMER".equals(type) && !enquiryProfileSelected && gstin.isBlank()) {
-            showError(txtGstin, errGstin, editing == null
-                    ? "GSTIN is required for new Customer accounts."
-                    : "GSTIN is required to complete a full Customer profile.");
-            valid = false;
+        if (!skipGstin) {
+            if ("CUSTOMER".equals(type) && !enquiryProfileSelected && gstin.isBlank()) {
+                showError(txtGstin, errGstin, editing == null
+                        ? "GSTIN is required for new Customer accounts. (Turn ON Skip GSTIN if unregistered)"
+                        : "GSTIN is required to complete a full Customer profile. (Turn ON Skip GSTIN if unregistered)");
+                valid = false;
+            } else if (!gstin.isBlank()) {
+                var gstinCheck = org.example.shared.statutory.GstinValidator.validate(gstin);
+                if (!gstinCheck.valid()) {
+                    showError(txtGstin, errGstin, gstinCheck.message());
+                    valid = false;
+                }
+            }
         } else if (!gstin.isBlank()) {
             var gstinCheck = org.example.shared.statutory.GstinValidator.validate(gstin);
             if (!gstinCheck.valid()) {

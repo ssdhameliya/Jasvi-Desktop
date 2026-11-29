@@ -58,7 +58,8 @@ public class LicenseApiClient {
     }
 
     public Map<String, Object> getUpiPayload(String amount) {
-        return get("/api/license/upi-payload?amount=" + (amount == null ? "3500.00" : amount.trim()), new TypeReference<>() {});
+        String encAmount = java.net.URLEncoder.encode(amount == null ? "3500.00" : amount.trim(), StandardCharsets.UTF_8);
+        return get("/api/license/upi-payload?amount=" + encAmount, new TypeReference<>() {});
     }
 
     public Map<String, Object> issueClientLicense(Object request) {

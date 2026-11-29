@@ -44,6 +44,9 @@
                         <Label text="1. STATUTORY TAXATION &amp; FAST-TRACK IDENTITY"
                                styleClass="dialog-section-title,approved-strong-label"/>
                         <Region HBox.hgrow="ALWAYS"/>
+                        <HBox fx:id="boxSkipGstinPill" alignment="CENTER_LEFT" spacing="6" styleClass="skip-gstin-pill">
+                            <CheckBox fx:id="chkSkipGstin" text="Skip GSTIN: OFF" styleClass="ios-toggle-switch,skip-gstin-ios-switch"/>
+                        </HBox>
                         <Label fx:id="lblGstValidationChip" text="GSTIN: 15 Chars" styleClass="status-badge,status-neutral"/>
                     </HBox>
                     <GridPane hgap="18" vgap="12" styleClass="premium-form-grid">
@@ -64,6 +67,8 @@
                             </HBox>
                             <Label fx:id="lblGstinDetails" wrapText="true" managed="false" visible="false"
                                    styleClass="field-micro-hint,approved-soft-label"/>
+                            <Label fx:id="lblSkipGstinHelp" text="Turn ON to exempt unregistered or retail parties without GSTIN from statutory validation."
+                                   wrapText="true" managed="false" visible="false" styleClass="field-micro-hint,muted-label"/>
                             <Label fx:id="errGstin" managed="false" visible="false" styleClass="validation-message"/>
                         </VBox>
                         <!-- Col 1: Party Code -->

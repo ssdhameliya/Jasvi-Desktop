@@ -372,7 +372,45 @@ public class EnquiryService {
         CurrentUser.requirePermission("QUOTATION.CREATE", "Create quotation from enquiry");
         EnquiryDtos.EnquiryRow e = requireRowById(id);
 
-        List<EnquiryDtos.CustomerCandidate> allCustomers = jdbc.query("""
+        String emailNorm = safe(e.email()).toLowerCase(Locale.ROOT);
+        String digits = safe(e.phone()).replaceAll("[^0-9]", "");
+        String last10 = digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
+        String companyOrName = firstNonBlank(e.companyName(), e.fullName()).toLowerCase(Locale.ROOT);
+        String fullNameNorm = safe(e.fullName()).toLowerCase(Locale.ROOT);
+        int linkedId = e.convertedPartyId() != null ? e.convertedPartyId() : -1;
+        String phoneLike = last10.length() >= 7 ? ("%" + last10) : "";
+
+        // Direct SQL candidate lookup so exact matches beyond row 250 are always found, plus active directory fallback
+        List<EnquiryDtos.CustomerCandidate> directMatches = jdbc.query("""
+                SELECT id, COALESCE(party_code,''), COALESCE(name,''), COALESCE(contact_person,''),
+                       COALESCE(phone,''), COALESCE(email,''), COALESCE(is_active,1) <> 0,
+                       COALESCE(gstin,''), COALESCE(enquiry_only, FALSE)
+                FROM party_master
+                WHERE UPPER(COALESCE(party_type,'')) = 'CUSTOMER'
+                  AND (
+                       id = ?
+                    OR (? <> '' AND LOWER(TRIM(COALESCE(email,''))) = ?)
+                    OR (? <> '' AND REGEXP_REPLACE(COALESCE(phone,''), '[^0-9]', '', 'g') LIKE ?)
+                    OR (? <> '' AND LOWER(TRIM(COALESCE(name,''))) = ?)
+                    OR (? <> '' AND LOWER(COALESCE(name,'')) LIKE ?)
+                    OR (? <> '' AND LOWER(COALESCE(contact_person,'')) LIKE ?)
+                  )
+                ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, COALESCE(is_active,1) DESC, name ASC, id ASC
+                LIMIT 100
+                """,
+                (r, i) -> new EnquiryDtos.CustomerCandidate(
+                        r.getInt(1), r.getString(2), r.getString(3), r.getString(4),
+                        r.getString(5), r.getString(6), r.getBoolean(7), "",
+                        r.getString(8), r.getBoolean(9)),
+                linkedId,
+                emailNorm, emailNorm,
+                phoneLike, phoneLike,
+                companyOrName, companyOrName,
+                companyOrName, "%" + companyOrName + "%",
+                fullNameNorm, "%" + fullNameNorm + "%",
+                linkedId);
+
+        List<EnquiryDtos.CustomerCandidate> directoryBatch = jdbc.query("""
                 SELECT id, COALESCE(party_code,''), COALESCE(name,''), COALESCE(contact_person,''),
                        COALESCE(phone,''), COALESCE(email,''), COALESCE(is_active,1) <> 0,
                        COALESCE(gstin,''), COALESCE(enquiry_only, FALSE)
@@ -386,11 +424,10 @@ public class EnquiryService {
                         r.getString(5), r.getString(6), r.getBoolean(7), "",
                         r.getString(8), r.getBoolean(9)));
 
-        String emailNorm = safe(e.email()).toLowerCase(Locale.ROOT);
-        String digits = safe(e.phone()).replaceAll("[^0-9]", "");
-        String last10 = digits.length() > 10 ? digits.substring(digits.length() - 10) : digits;
-        String companyOrName = firstNonBlank(e.companyName(), e.fullName()).toLowerCase(Locale.ROOT);
-        String fullNameNorm = safe(e.fullName()).toLowerCase(Locale.ROOT);
+        Map<Integer, EnquiryDtos.CustomerCandidate> mergedById = new LinkedHashMap<>();
+        for (EnquiryDtos.CustomerCandidate c : directMatches) mergedById.put(c.id(), c);
+        for (EnquiryDtos.CustomerCandidate c : directoryBatch) mergedById.putIfAbsent(c.id(), c);
+        List<EnquiryDtos.CustomerCandidate> allCustomers = new ArrayList<>(mergedById.values());
 
         EnquiryDtos.CustomerCandidate exactMatch = null;
         List<EnquiryDtos.CustomerCandidate> matchedFirst = new ArrayList<>();

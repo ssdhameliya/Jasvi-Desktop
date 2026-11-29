@@ -8,11 +8,20 @@ import org.example.server.persistence.JpaNativeRepository;
 import org.example.server.whatsapp.BusinessWhatsappService;
 import org.example.server.whatsapp.WahaDtos;
 import org.example.server.auth.SmtpMailService;
+import org.example.shared.licensing.LicenseHeartbeatSigner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -52,20 +61,49 @@ public class ClientRegistryService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.example.server.communication.EmailOutboxService emailOutboxService;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @Autowired(required = false)
     private org.example.server.audit.AuditService auditService;
 
+    @Autowired(required = false)
+    private ObjectProvider<LicenseVerifierService> verifierProvider;
+
+    private TransactionTemplate requiresNewTx;
+
     public ClientRegistryService(JpaNativeRepository jdbc,
-                                 @org.springframework.beans.factory.annotation.Autowired(required = false) BusinessWhatsappService whatsappService,
-                                 @org.springframework.beans.factory.annotation.Autowired(required = false) SmtpMailService mailService) {
+                                 @Autowired(required = false) BusinessWhatsappService whatsappService,
+                                 @Autowired(required = false) SmtpMailService mailService) {
         this.jdbc = jdbc;
         this.whatsappService = whatsappService;
         this.mailService = mailService;
+    }
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager transactionManager) {
+        if (transactionManager != null) {
+            TransactionTemplate tpl = new TransactionTemplate(transactionManager);
+            tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = tpl;
+        }
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    @Transactional
+    public void onApplicationReady() {
         initDefaultClientsIfEmpty();
     }
 
-    private void initDefaultClientsIfEmpty() {
+    private void runOptionalIsolated(Runnable work) {
         try {
+            if (requiresNewTx != null && TransactionSynchronizationManager.isActualTransactionActive()) {
+                requiresNewTx.executeWithoutResult(status -> work.run());
+            } else {
+                work.run();
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void initDefaultClientsIfEmpty() {
+        runOptionalIsolated(() -> {
             jdbc.update("""
                 CREATE TABLE IF NOT EXISTS client_user_session_log (
                     id BIGSERIAL PRIMARY KEY,
@@ -80,38 +118,30 @@ public class ClientRegistryService {
                 )
             """);
             jdbc.update("CREATE INDEX IF NOT EXISTS idx_client_user_session_lookup ON client_user_session_log(machine_id, username, work_date)");
-        } catch (Exception e) {
-            log.debug("Could not initialize client_user_session_log table: {}", e.getMessage());
-        }
-        try {
-            // Deduplicate primary organization records on startup
-            jdbc.update(
-                    "DELETE FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' " +
-                            "AND id NOT IN (SELECT id FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' ORDER BY valid_until DESC, id DESC LIMIT 1)"
-            );
-        } catch (Exception ignored) {}
+        });
+        runOptionalIsolated(() -> jdbc.update(
+                "DELETE FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' " +
+                        "AND id NOT IN (SELECT id FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' ORDER BY valid_until DESC, id DESC LIMIT 1)"
+        ));
         try {
             Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM licensed_client_registry", Integer.class);
             if (count == null || count == 0) {
-                // Dynamically seed anchor client from users table (Rule 17: Zero Mock Data, Zero hardcoded strings)
-                String seedContact = "Platform Administrator";
-                String seedPhone = "";
-                String seedEmail = "";
-                try {
+                String[] seed = {"Platform Administrator", "", ""};
+                runOptionalIsolated(() -> {
                     Map<String, Object> u = jdbc.queryForMap(
                             "SELECT full_name, email, phone FROM users WHERE LOWER(username) = 'superadmin' OR UPPER(COALESCE(role, '')) = 'SUPER_ADMIN' ORDER BY id ASC LIMIT 1"
                     );
-                    if (u.get("full_name") != null && !String.valueOf(u.get("full_name")).isBlank()) seedContact = String.valueOf(u.get("full_name")).trim();
-                    if (u.get("phone") != null && !String.valueOf(u.get("phone")).isBlank()) seedPhone = String.valueOf(u.get("phone")).trim();
-                    if (u.get("email") != null && !String.valueOf(u.get("email")).isBlank()) seedEmail = String.valueOf(u.get("email")).trim();
-                } catch (Exception ignored) {}
+                    if (u.get("full_name") != null && !String.valueOf(u.get("full_name")).isBlank()) seed[0] = String.valueOf(u.get("full_name")).trim();
+                    if (u.get("phone") != null && !String.valueOf(u.get("phone")).isBlank()) seed[1] = String.valueOf(u.get("phone")).trim();
+                    if (u.get("email") != null && !String.valueOf(u.get("email")).isBlank()) seed[2] = String.valueOf(u.get("email")).trim();
+                });
 
                 registerClient(Map.of(
                         "companyName", "JASVI INDUSTRIES",
                         "machineId", HardwareFingerprintUtil.getDisplayMachineId(),
-                        "contactPerson", seedContact,
-                        "phone", seedPhone,
-                        "email", seedEmail,
+                        "contactPerson", seed[0],
+                        "phone", seed[1],
+                        "email", seed[2],
                         "tier", "GOLD",
                         "maxUsers", 5,
                         "annualFee", 3500.00,
@@ -146,8 +176,15 @@ public class ClientRegistryService {
         List<Object> params = new ArrayList<>();
 
         if (status != null && !status.isBlank() && !"ALL".equalsIgnoreCase(status)) {
-            sql.append("AND r.status = ? ");
-            params.add(status.trim().toUpperCase(Locale.ROOT));
+            String normalizedStatus = status.trim().toUpperCase(Locale.ROOT);
+            if ("EXPIRING".equals(normalizedStatus)) {
+                sql.append("AND UPPER(COALESCE(r.status, '')) = 'ACTIVE' AND r.valid_until BETWEEN CURRENT_TIMESTAMP AND (CURRENT_TIMESTAMP + INTERVAL '30 days') ");
+            } else if ("EXPIRED".equals(normalizedStatus)) {
+                sql.append("AND (UPPER(COALESCE(r.status, '')) = 'EXPIRED' OR (UPPER(COALESCE(r.status, '')) = 'ACTIVE' AND r.valid_until < CURRENT_TIMESTAMP)) ");
+            } else {
+                sql.append("AND UPPER(COALESCE(r.status, '')) = ? ");
+                params.add(normalizedStatus);
+            }
         }
 
         if (query != null && !query.isBlank()) {
@@ -195,8 +232,30 @@ public class ClientRegistryService {
         int days = req.get("days") instanceof Number n ? n.intValue() : 365;
         if (days <= 0) days = 365;
 
+        Long existingId = null;
+        if (req.get("id") != null) {
+            try {
+                existingId = Long.parseLong(String.valueOf(req.get("id")).trim());
+            } catch (Exception ignored) {}
+        }
+
+        boolean isPurchased = !(Boolean.FALSE.equals(req.get("isPurchased"))
+                || "false".equalsIgnoreCase(String.valueOf(req.get("isPurchased"))));
+
         Instant now = Instant.now();
-        Instant validUntil = now.plus(days, ChronoUnit.DAYS);
+        Instant validUntil = null;
+        if (req.get("validUntilOverride") != null) {
+            validUntil = toInstant(req.get("validUntilOverride"));
+        }
+        if (validUntil == null && existingId != null && Boolean.TRUE.equals(req.get("preserveValidity"))) {
+            try {
+                List<Map<String, Object>> ex = jdbc.queryForList("SELECT valid_until FROM licensed_client_registry WHERE id = ?", existingId);
+                if (!ex.isEmpty()) validUntil = toInstant(ex.getFirst().get("valid_until"));
+            } catch (Exception ignored) {}
+        }
+        if (validUntil == null) {
+            validUntil = now.plus(days, ChronoUnit.DAYS);
+        }
 
         List<String> features = extractFeatures(req, tier);
         String featuresStr = String.join(",", features);
@@ -235,13 +294,6 @@ public class ClientRegistryService {
             throw new RuntimeException("Failed to serialize license payload JSON", e);
         }
 
-        Long existingId = null;
-        if (req.get("id") != null) {
-            try {
-                existingId = Long.parseLong(String.valueOf(req.get("id")).trim());
-            } catch (Exception ignored) {}
-        }
-
         if (existingId != null) {
             jdbc.update(
                     "UPDATE licensed_client_registry SET " +
@@ -255,6 +307,14 @@ public class ClientRegistryService {
                             "annual_fee = ?, " +
                             "valid_until = ?, " +
                             "status = 'ACTIVE', " +
+                            "is_purchased = ?, " +
+                            "kicked_at = NULL, " +
+                            "kick_reason = NULL, " +
+                            "last_alert_sent_at = NULL, " +
+                            "last_offline_alert_at = NULL, " +
+                            "seat_alert_sent_at = NULL, " +
+                            "last_expiry_alert_stage = NULL, " +
+                            "last_expiry_alert_at = NULL, " +
                             "license_payload_enc = ?, " +
                             "notes = ?, " +
                             "remote_url = COALESCE(?, licensed_client_registry.remote_url), " +
@@ -270,6 +330,7 @@ public class ClientRegistryService {
                     maxUsers,
                     annualFee,
                     java.util.Date.from(validUntil),
+                    isPurchased,
                     payloadJson,
                     notes,
                     remoteUrl,
@@ -279,8 +340,8 @@ public class ClientRegistryService {
         } else {
             jdbc.update(
                     "INSERT INTO licensed_client_registry (company_name, machine_id, contact_person, phone, email, " +
-                            "tier, max_users, annual_fee, issued_at, valid_until, status, license_payload_enc, notes, row_version, remote_url, features) " +
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, 'ACTIVE', ?, ?, 1, ?, ?) " +
+                            "tier, max_users, annual_fee, issued_at, valid_until, status, is_purchased, license_payload_enc, notes, row_version, remote_url, features) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, 'ACTIVE', ?, ?, ?, 1, ?, ?) " +
                             "ON CONFLICT (machine_id) DO UPDATE SET " +
                             "company_name = EXCLUDED.company_name, " +
                             "contact_person = EXCLUDED.contact_person, " +
@@ -291,6 +352,14 @@ public class ClientRegistryService {
                             "annual_fee = EXCLUDED.annual_fee, " +
                             "valid_until = EXCLUDED.valid_until, " +
                             "status = 'ACTIVE', " +
+                            "is_purchased = EXCLUDED.is_purchased, " +
+                            "kicked_at = NULL, " +
+                            "kick_reason = NULL, " +
+                            "last_alert_sent_at = NULL, " +
+                            "last_offline_alert_at = NULL, " +
+                            "seat_alert_sent_at = NULL, " +
+                            "last_expiry_alert_stage = NULL, " +
+                            "last_expiry_alert_at = NULL, " +
                             "license_payload_enc = EXCLUDED.license_payload_enc, " +
                             "notes = EXCLUDED.notes, " +
                             "remote_url = COALESCE(EXCLUDED.remote_url, licensed_client_registry.remote_url), " +
@@ -305,6 +374,7 @@ public class ClientRegistryService {
                     maxUsers,
                     annualFee,
                     java.util.Date.from(validUntil),
+                    isPurchased,
                     payloadJson,
                     notes,
                     remoteUrl,
@@ -312,43 +382,46 @@ public class ClientRegistryService {
             );
         }
 
-        try {
-            // Deduplicate primary organization records after registration or edit
-            jdbc.update(
-                    "DELETE FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' " +
-                            "AND id NOT IN (SELECT id FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' ORDER BY valid_until DESC, id DESC LIMIT 1)"
-            );
-        } catch (Exception ignored) {}
+        runOptionalIsolated(() -> jdbc.update(
+                "DELETE FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' " +
+                        "AND id NOT IN (SELECT id FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' ORDER BY valid_until DESC, id DESC LIMIT 1)"
+        ));
 
-        try {
+        final Instant resolvedValidUntil = validUntil;
+        final String resolvedContact = contactPerson;
+        final String resolvedEmail = email;
+        final String resolvedPhone = phone;
+        runOptionalIsolated(() -> {
             String hostClean = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").toUpperCase(Locale.ROOT);
             if (machineId.equalsIgnoreCase(hostClean) || "JASVI INDUSTRIES".equalsIgnoreCase(companyName)) {
                 jdbc.update(
                         "UPDATE app_license SET tier = ?, max_users = ?, valid_until = ?, features = ?, signature = ?, canonical_payload = ?, " +
                                 "last_verified_at = CURRENT_TIMESTAMP, status = 'ACTIVE' WHERE UPPER(TRIM(company_name)) = ?",
-                        tier, maxUsers, java.util.Date.from(validUntil), featuresStr, signature, payload.toCanonicalString(),
+                        tier, maxUsers, java.util.Date.from(resolvedValidUntil), featuresStr, signature, payload.toCanonicalString(),
                         companyName.toUpperCase(Locale.ROOT)
                 );
 
                 // Rule 17 (Zero Mock Data): Dynamically cascade Master Organization Contact from Tab 1 to SuperAdmin identity & alerts
-                if (email != null && !email.isBlank()) {
+                if (resolvedEmail != null && !resolvedEmail.isBlank()) {
                     jdbc.update(
                             "UPDATE users SET email = ?, full_name = COALESCE(NULLIF(?, ''), full_name) " +
                                     "WHERE LOWER(username) = 'superadmin' OR UPPER(COALESCE(role, '')) = 'SUPER_ADMIN'",
-                            email.trim(), contactPerson != null ? contactPerson.trim() : null
+                            resolvedEmail.trim(), resolvedContact != null ? resolvedContact.trim() : null
                     );
-                    saveSetting("licensing.superadmin_email", email.trim());
+                    saveSetting("licensing.superadmin_email", resolvedEmail.trim());
                 }
-                if (phone != null && !phone.isBlank()) {
+                if (resolvedPhone != null && !resolvedPhone.isBlank()) {
                     jdbc.update(
                             "UPDATE users SET phone = ? " +
                                     "WHERE LOWER(username) = 'superadmin' OR UPPER(COALESCE(role, '')) = 'SUPER_ADMIN'",
-                            phone.trim()
+                            resolvedPhone.trim()
                     );
-                    saveSetting("licensing.superadmin_whatsapp", phone.trim());
+                    saveSetting("licensing.superadmin_whatsapp", resolvedPhone.trim());
                 }
+                LicenseVerifierService verifier = verifierProvider != null ? verifierProvider.getIfAvailable() : null;
+                if (verifier != null) verifier.invalidateCache();
             }
-        } catch (Exception ignored) {}
+        });
 
         List<Map<String, Object>> rows;
         if (existingId != null) {
@@ -420,6 +493,12 @@ public class ClientRegistryService {
                         "valid_until = ?, " +
                         "issued_at = CURRENT_TIMESTAMP, " +
                         "status = 'ACTIVE', " +
+                        "is_purchased = TRUE, " +
+                        "kicked_at = NULL, " +
+                        "kick_reason = NULL, " +
+                        "last_alert_sent_at = NULL, " +
+                        "last_offline_alert_at = NULL, " +
+                        "seat_alert_sent_at = NULL, " +
                         "license_payload_enc = ?, " +
                         "features = ?, " +
                         "last_expiry_alert_stage = NULL, " +
@@ -432,7 +511,7 @@ public class ClientRegistryService {
                 id
         );
 
-        try {
+        runOptionalIsolated(() -> {
             String hostClean = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").toUpperCase(Locale.ROOT);
             if (machineId.equalsIgnoreCase(hostClean) || "JASVI INDUSTRIES".equalsIgnoreCase(companyName)) {
                 jdbc.update(
@@ -441,18 +520,19 @@ public class ClientRegistryService {
                         tier, maxUsers, java.util.Date.from(newExpiry), featuresStr, signature, payload.toCanonicalString(),
                         companyName.toUpperCase(Locale.ROOT)
                 );
+                LicenseVerifierService verifier = verifierProvider != null ? verifierProvider.getIfAvailable() : null;
+                if (verifier != null) verifier.invalidateCache();
             }
-        } catch (Exception ignored) {
-            log.warn("Could not sync app_license on renewal for host: {}", ignored.getMessage());
-        }
+        });
 
-        try {
+        final int daysForAudit = days;
+        runOptionalIsolated(() -> {
             if (auditService != null) {
                 auditService.log("LICENSE", id, "APPROVED",
-                        "Subscription renewed +" + days + " days for " + companyName + " (" + machineId + ")"
+                        "Subscription renewed +" + daysForAudit + " days for " + companyName + " (" + machineId + ")"
                                 + (utrReference != null && !utrReference.isBlank() ? " • Ref: " + utrReference.trim() : ""));
             }
-        } catch (Exception ignored) {}
+        });
 
         Map<String, Object> updated = getClientById(id);
         final String utrSafe = (utrReference != null && !utrReference.isBlank()) ? utrReference.trim() : "Manual Renewal";
@@ -632,10 +712,34 @@ public class ClientRegistryService {
 
     @Transactional
     public boolean revokeClient(Long id) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT machine_id, company_name FROM licensed_client_registry WHERE id = ?", id);
         int updated = jdbc.update(
-                "UPDATE licensed_client_registry SET status = 'REVOKED', row_version = row_version + 1 WHERE id = ?",
+                "UPDATE licensed_client_registry SET status = 'REVOKED', is_purchased = FALSE, row_version = row_version + 1 WHERE id = ?",
                 id
         );
+        if (updated > 0 && !rows.isEmpty()) {
+            String rawMachine = String.valueOf(rows.getFirst().getOrDefault("machine_id", ""));
+            String machineId = rawMachine.replace("-", "").toUpperCase(Locale.ROOT);
+            String companyName = String.valueOf(rows.getFirst().getOrDefault("company_name", ""));
+            runOptionalIsolated(() -> jdbc.update(
+                    "UPDATE client_user_telemetry SET is_active_now = false, last_logout_today = CURRENT_TIMESTAMP " +
+                            "WHERE UPPER(REPLACE(machine_id, '-', '')) = ?", machineId));
+            runOptionalIsolated(() -> jdbc.update(
+                    "DELETE FROM auth_session WHERE user_id IN (" +
+                            "SELECT DISTINCT u.id FROM users u JOIN client_user_telemetry t ON LOWER(u.username) = LOWER(t.username) " +
+                            "WHERE UPPER(REPLACE(t.machine_id, '-', '')) = ? AND UPPER(COALESCE(u.role, '')) <> 'SUPER_ADMIN')",
+                    machineId));
+            runOptionalIsolated(() -> {
+                String hostClean = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").toUpperCase(Locale.ROOT);
+                if (machineId.equalsIgnoreCase(hostClean) || "JASVI INDUSTRIES".equalsIgnoreCase(companyName)) {
+                    jdbc.update("UPDATE app_license SET status = 'REVOKED' WHERE UPPER(TRIM(company_name)) = ?",
+                            companyName.trim().toUpperCase(Locale.ROOT));
+                    LicenseVerifierService verifier = verifierProvider != null ? verifierProvider.getIfAvailable() : null;
+                    if (verifier != null) verifier.invalidateCache();
+                }
+            });
+        }
         return updated > 0;
     }
 
@@ -887,14 +991,24 @@ public class ClientRegistryService {
                 machineId);
         if (!existingPending.isEmpty()) {
             Long existingId = ((Number) existingPending.getFirst().get("id")).longValue();
+            String safeContact = (contact == null || contact.isBlank() || "Self-Service UTR Renewal".equalsIgnoreCase(contact)) ? null : contact;
+            String safePhone = (phone == null || phone.isBlank() || "N/A".equalsIgnoreCase(phone)) ? null : phone;
+            String safeEmail = (email == null || email.isBlank()) ? null : email;
             jdbc.update("""
                     UPDATE licensing_registration_lead SET
-                        company_name = ?,
-                        contact_person = ?,
-                        phone = ?,
-                        email = ?,
+                        company_name = COALESCE(NULLIF(?, ''), company_name),
+                        contact_person = COALESCE(?, contact_person),
+                        phone = COALESCE(?, phone),
+                        email = COALESCE(?, email),
                         requested_tier = ?,
-                        notes = ?,
+                        notes = CASE
+                            WHEN ? IS NOT NULL AND ? <> '' THEN CASE
+                                WHEN notes IS NULL OR notes = '' THEN ?
+                                WHEN notes LIKE CONCAT('%', ?, '%') THEN notes
+                                ELSE CONCAT(notes, ' | ', ?)
+                            END
+                            ELSE notes
+                        END,
                         updated_at = CURRENT_TIMESTAMP,
                         remote_url = COALESCE(?, remote_url),
                         utr_reference = COALESCE(?, utr_reference),
@@ -902,7 +1016,9 @@ public class ClientRegistryService {
                         payment_notes = COALESCE(?, payment_notes),
                         requested_days = COALESCE(?, requested_days)
                     WHERE id = ?
-                    """, company, contact, phone, email, tier, notes, remoteUrl, utrRef, paymentAmount, paymentNotes, requestedDays, existingId);
+                    """, company, safeContact, safePhone, safeEmail, tier,
+                    utrRef, utrRef, notes, utrRef, notes,
+                    remoteUrl, utrRef, paymentAmount, paymentNotes, requestedDays, existingId);
             List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM licensing_registration_lead WHERE id = ?", existingId);
             return rows.isEmpty() ? Map.of() : rows.getFirst();
         }
@@ -926,6 +1042,10 @@ public class ClientRegistryService {
         List<Map<String, Object>> leads = jdbc.queryForList("SELECT * FROM licensing_registration_lead WHERE id = ?", leadId);
         if (leads.isEmpty()) throw new NoSuchElementException("Lead not found: " + leadId);
         Map<String, Object> lead = leads.getFirst();
+        String leadStatus = String.valueOf(lead.getOrDefault("status", "PENDING")).trim().toUpperCase(Locale.ROOT);
+        if (!"PENDING".equals(leadStatus)) {
+            throw new IllegalStateException("Registration lead #" + leadId + " has already been processed (" + leadStatus + ")");
+        }
 
         String tier = (tierOverride != null && !tierOverride.isBlank())
                 ? tierOverride.trim().toUpperCase(Locale.ROOT)
@@ -945,6 +1065,17 @@ public class ClientRegistryService {
             if (daysOverride == null && p.get("validity_days") instanceof Number nd) days = nd.intValue();
         }
 
+        String machineId = String.valueOf(lead.getOrDefault("machine_id", "")).replace("-", "").toUpperCase(Locale.ROOT);
+        Instant now = Instant.now();
+        Instant validUntil = now.plus(days, ChronoUnit.DAYS);
+        List<Map<String, Object>> existingClient = jdbc.queryForList(
+                "SELECT id, valid_until FROM licensed_client_registry WHERE machine_id = ? ORDER BY id DESC LIMIT 1", machineId);
+        if (!existingClient.isEmpty()) {
+            Instant existingValid = toInstant(existingClient.getFirst().get("valid_until"));
+            Instant base = (existingValid != null && existingValid.isAfter(now)) ? existingValid : now;
+            validUntil = base.plus(days, ChronoUnit.DAYS);
+        }
+
         Map<String, Object> regReq = new LinkedHashMap<>();
         regReq.put("companyName", lead.get("company_name"));
         regReq.put("machineId", lead.get("machine_id"));
@@ -955,6 +1086,8 @@ public class ClientRegistryService {
         regReq.put("maxUsers", maxUsers);
         regReq.put("annualFee", fee);
         regReq.put("days", days);
+        regReq.put("validUntilOverride", validUntil.toString());
+        regReq.put("isPurchased", true);
         regReq.put("remoteUrl", lead.get("remote_url"));
         regReq.put("notes", "Approved from Lead #" + leadId);
 
@@ -1317,6 +1450,8 @@ public class ClientRegistryService {
                 if (companyName != null) payload.put("companyName", companyName);
                 payload.put("users", enrichedUsers);
 
+                long ts = Instant.now().getEpochSecond();
+                String sig = LicenseHeartbeatSigner.sign(machineId, ts);
                 java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
                         .connectTimeout(Duration.ofSeconds(3))
                         .build();
@@ -1325,6 +1460,8 @@ public class ClientRegistryService {
                         .timeout(Duration.ofSeconds(4))
                         .header("Content-Type", "application/json")
                         .header("Accept", "application/json")
+                        .header(LicenseHeartbeatSigner.HEADER_TIMESTAMP, Long.toString(ts))
+                        .header(LicenseHeartbeatSigner.HEADER_SIGNATURE, sig)
                         .POST(java.net.http.HttpRequest.BodyPublishers.ofString(
                                 objectMapper.writeValueAsString(payload), StandardCharsets.UTF_8))
                         .build();
@@ -1670,15 +1807,26 @@ public class ClientRegistryService {
         }
         String machineId = rawMachine.replace("-", "").toUpperCase(Locale.ROOT);
         int updated = jdbc.update(
-                "UPDATE licensed_client_registry SET status = 'RELEASED', " +
+                "UPDATE licensed_client_registry SET status = 'RELEASED', is_purchased = FALSE, " +
                         "notes = CONCAT(COALESCE(notes, ''), ' [Workstation released by SuperAdmin on ', CURRENT_TIMESTAMP, ']') " +
-                        "WHERE machine_id = ?",
-                machineId
+                        "WHERE machine_id = ? OR UPPER(REPLACE(machine_id, '-', '')) = ?",
+                machineId, machineId
         );
-        jdbc.update("UPDATE client_user_telemetry SET is_active_now = false, last_logout_today = CURRENT_TIMESTAMP WHERE machine_id = ?", machineId);
-        try {
-            jdbc.update("DELETE FROM auth_session WHERE user_id IN (SELECT DISTINCT u.id FROM users u JOIN client_user_telemetry t ON LOWER(u.username) = LOWER(t.username) WHERE t.machine_id = ?)", machineId);
-        } catch (Exception ignored) {}
+        runOptionalIsolated(() -> jdbc.update(
+                "UPDATE client_user_telemetry SET is_active_now = false, last_logout_today = CURRENT_TIMESTAMP WHERE UPPER(REPLACE(machine_id, '-', '')) = ?", machineId));
+        runOptionalIsolated(() -> jdbc.update(
+                "DELETE FROM auth_session WHERE user_id IN (" +
+                        "SELECT DISTINCT u.id FROM users u JOIN client_user_telemetry t ON LOWER(u.username) = LOWER(t.username) " +
+                        "WHERE UPPER(REPLACE(t.machine_id, '-', '')) = ? AND UPPER(COALESCE(u.role, '')) <> 'SUPER_ADMIN')",
+                machineId));
+        runOptionalIsolated(() -> {
+            String hostClean = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").toUpperCase(Locale.ROOT);
+            if (machineId.equalsIgnoreCase(hostClean)) {
+                jdbc.update("UPDATE app_license SET status = 'RELEASED' WHERE UPPER(REPLACE(machine_hash, '-', '')) = ?", machineId);
+                LicenseVerifierService verifier = verifierProvider != null ? verifierProvider.getIfAvailable() : null;
+                if (verifier != null) verifier.invalidateCache();
+            }
+        });
         return Map.of("success", updated > 0, "machineId", machineId, "status", "RELEASED");
     }
 
@@ -1688,15 +1836,31 @@ public class ClientRegistryService {
             return Map.of("success", false, "message", "Invalid machine or username");
         }
         String machineId = rawMachine.replace("-", "").toUpperCase(Locale.ROOT);
+        String targetUser = username.trim();
+        if ("ALL".equalsIgnoreCase(targetUser)) {
+            jdbc.update(
+                    "UPDATE client_user_telemetry SET is_active_now = false, last_logout_today = CURRENT_TIMESTAMP " +
+                            "WHERE UPPER(REPLACE(machine_id, '-', '')) = ? " +
+                            "AND work_date = CAST((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata') AS date)",
+                    machineId
+            );
+            runOptionalIsolated(() -> jdbc.update(
+                    "DELETE FROM auth_session WHERE user_id IN (" +
+                            "SELECT DISTINCT u.id FROM users u JOIN client_user_telemetry t ON LOWER(u.username) = LOWER(t.username) " +
+                            "WHERE UPPER(REPLACE(t.machine_id, '-', '')) = ? AND UPPER(COALESCE(u.role, '')) <> 'SUPER_ADMIN')",
+                    machineId));
+            return Map.of("success", true, "machineId", machineId, "username", "ALL", "status", "KICKED");
+        }
         jdbc.update(
                 "UPDATE client_user_telemetry SET is_active_now = false, last_logout_today = CURRENT_TIMESTAMP " +
-                        "WHERE machine_id = ? AND username = ? AND work_date = CURRENT_DATE",
-                machineId, username
+                        "WHERE UPPER(REPLACE(machine_id, '-', '')) = ? AND LOWER(username) = LOWER(?) " +
+                        "AND work_date = CAST((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata') AS date)",
+                machineId, targetUser
         );
-        try {
-            jdbc.update("DELETE FROM auth_session WHERE username = ?", username);
-        } catch (Exception ignored) {}
-        return Map.of("success", true, "machineId", machineId, "username", username, "status", "KICKED");
+        runOptionalIsolated(() -> jdbc.update(
+                "DELETE FROM auth_session WHERE user_id IN (SELECT id FROM users WHERE LOWER(username) = LOWER(?))",
+                targetUser));
+        return Map.of("success", true, "machineId", machineId, "username", targetUser, "status", "KICKED");
     }
 
     @Transactional
@@ -1704,19 +1868,21 @@ public class ClientRegistryService {
         if (username == null || username.isBlank()) {
             return Map.of("success", false, "message", "Invalid username");
         }
-        jdbc.update("UPDATE users SET locked = 1, lock_reason = 'LICENSOR_ADMIN', row_version = row_version + 1 WHERE username = ?", username);
-        try {
-            jdbc.update("DELETE FROM auth_session WHERE username = ?", username);
-        } catch (Exception ignored) {}
+        String targetUser = username.trim();
+        jdbc.update("UPDATE users SET locked = 1, lock_reason = 'LICENSOR_ADMIN', row_version = row_version + 1 WHERE LOWER(username) = LOWER(?)", targetUser);
+        runOptionalIsolated(() -> jdbc.update(
+                "DELETE FROM auth_session WHERE user_id IN (SELECT id FROM users WHERE LOWER(username) = LOWER(?))",
+                targetUser));
         if (rawMachine != null && !rawMachine.isBlank()) {
             String machineId = rawMachine.replace("-", "").toUpperCase(Locale.ROOT);
             jdbc.update(
                     "UPDATE client_user_telemetry SET is_active_now = false, last_logout_today = CURRENT_TIMESTAMP " +
-                            "WHERE machine_id = ? AND username = ? AND work_date = CURRENT_DATE",
-                    machineId, username
+                            "WHERE UPPER(REPLACE(machine_id, '-', '')) = ? AND LOWER(username) = LOWER(?) " +
+                            "AND work_date = CAST((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata') AS date)",
+                    machineId, targetUser
             );
         }
-        return Map.of("success", true, "username", username, "status", "LOCKED");
+        return Map.of("success", true, "username", targetUser, "status", "LOCKED");
     }
 
     @Transactional
@@ -1724,8 +1890,9 @@ public class ClientRegistryService {
         if (username == null || username.isBlank()) {
             return Map.of("success", false, "message", "Invalid username");
         }
-        jdbc.update("UPDATE users SET locked = 0, lock_reason = 'NONE', failed_attempts = 0, mfa_failed_attempts = 0, row_version = row_version + 1 WHERE username = ?", username);
-        return Map.of("success", true, "username", username, "status", "UNLOCKED");
+        String targetUser = username.trim();
+        jdbc.update("UPDATE users SET locked = 0, lock_reason = 'NONE', failed_attempts = 0, mfa_failed_attempts = 0, row_version = row_version + 1 WHERE LOWER(username) = LOWER(?)", targetUser);
+        return Map.of("success", true, "username", targetUser, "status", "UNLOCKED");
     }
 
     @Transactional
@@ -1733,21 +1900,23 @@ public class ClientRegistryService {
         if (username == null || username.isBlank()) {
             return Map.of("success", false, "message", "Invalid username");
         }
-        jdbc.update("UPDATE users SET active = ?, row_version = row_version + 1 WHERE username = ?", active ? 1 : 0, username);
+        String targetUser = username.trim();
+        jdbc.update("UPDATE users SET active = ?, row_version = row_version + 1 WHERE LOWER(username) = LOWER(?)", active ? 1 : 0, targetUser);
         if (!active) {
-            try {
-                jdbc.update("DELETE FROM auth_session WHERE username = ?", username);
-            } catch (Exception ignored) {}
+            runOptionalIsolated(() -> jdbc.update(
+                    "DELETE FROM auth_session WHERE user_id IN (SELECT id FROM users WHERE LOWER(username) = LOWER(?))",
+                    targetUser));
             if (rawMachine != null && !rawMachine.isBlank()) {
                 String machineId = rawMachine.replace("-", "").toUpperCase(Locale.ROOT);
                 jdbc.update(
                         "UPDATE client_user_telemetry SET is_active_now = false, last_logout_today = CURRENT_TIMESTAMP " +
-                                "WHERE machine_id = ? AND username = ? AND work_date = CURRENT_DATE",
-                        machineId, username
+                                "WHERE UPPER(REPLACE(machine_id, '-', '')) = ? AND LOWER(username) = LOWER(?) " +
+                                "AND work_date = CAST((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata') AS date)",
+                        machineId, targetUser
                 );
             }
         }
-        return Map.of("success", true, "username", username, "status", active ? "ACTIVE" : "INACTIVE");
+        return Map.of("success", true, "username", targetUser, "status", active ? "ACTIVE" : "INACTIVE");
     }
 
     @Transactional
@@ -2008,10 +2177,16 @@ public class ClientRegistryService {
             );
         }
 
-        // Invalidate active auth sessions
-        try {
-            jdbc.update("DELETE FROM auth_session WHERE user_id IN (SELECT id FROM users WHERE role <> 'SUPER_ADMIN')");
-        } catch (Exception ignored) {}
+        // Invalidate active auth sessions scoped strictly to users observed on the kicked workstation
+        final String cleanTargetMachine = targetMachine.replace("-", "").toUpperCase(Locale.ROOT);
+        runOptionalIsolated(() -> jdbc.update(
+                "UPDATE client_user_telemetry SET is_active_now = false, last_logout_today = CURRENT_TIMESTAMP " +
+                        "WHERE UPPER(REPLACE(machine_id, '-', '')) = ?", cleanTargetMachine));
+        runOptionalIsolated(() -> jdbc.update(
+                "DELETE FROM auth_session WHERE user_id IN (" +
+                        "SELECT DISTINCT u.id FROM users u JOIN client_user_telemetry t ON LOWER(u.username) = LOWER(t.username) " +
+                        "WHERE UPPER(REPLACE(t.machine_id, '-', '')) = ? AND UPPER(COALESCE(u.role, '')) <> 'SUPER_ADMIN')",
+                cleanTargetMachine));
 
         return renderKickHtmlResponse(true, "Workstation Successfully Kicked & Blacklisted",
                 "The target workstation has been remotely terminated and blacklisted. Any further attempt to run or connect will be rejected with an administrative lock.",

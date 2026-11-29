@@ -228,6 +228,10 @@ public class EnquiryNotificationDispatcher {
         meta.add(new TokenTemplateEngine.MetaColumn("Reference No", e.enquiryNo()));
         meta.add(new TokenTemplateEngine.MetaColumn("Client", safe(e.fullName()).isBlank() ? "-" : safe(e.fullName())));
         meta.add(new TokenTemplateEngine.MetaColumn("Product / Source", firstNonBlank(e.productSeries(), firstNonBlank(e.sourcePage(), "Website"))));
+        String mobileUrl = safe(tokens.get("MobileViewUrl"));
+        if (!mobileUrl.isBlank()) {
+            meta.add(new TokenTemplateEngine.MetaColumn("Mobile Quick-View", mobileUrl));
+        }
 
         String footerMeta = firstNonBlank(company.contactLine(), firstNonBlank(company.email(), ""));
         var richStyle = new ServerNotificationTemplateService.RichCardStyle(
@@ -306,6 +310,8 @@ public class EnquiryNotificationDispatcher {
         tokens.put("Rating", e.rating() != null ? e.rating() + " / 5" : "-");
         tokens.put("Message", safe(e.message()).isBlank() ? "(No detailed message provided)" : safe(e.message()));
         tokens.put("SourcePage", firstNonBlank(e.sourcePage(), "website"));
+        String mobileUrl = safe(e.mobileViewToken()).isBlank() ? "" : buildMobileViewUrl(e.enquiryId(), e.mobileViewToken());
+        tokens.put("MobileViewUrl", mobileUrl);
         return tokens;
     }
 

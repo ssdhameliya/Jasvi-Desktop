@@ -253,7 +253,7 @@ public class BankStatementDigestScheduler {
                     "Unreconciled Bank Transactions",
                     totalOpen + " open statement item(s) across " + grouped.size() + " bank account(s) pending reconciliation (Cr " + inr(totalCr) + ", Dr " + inr(totalDr) + ").",
                     "DIGEST-" + LocalDate.now(BusinessClock.zone()),
-                    BusinessClock.nowUtcText());
+                    System.currentTimeMillis());
         } catch (Exception ignored) {}
 
         return new DigestResult(true, totalOpen, grouped.size(), summaryLines.toString());

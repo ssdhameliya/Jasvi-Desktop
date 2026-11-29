@@ -408,7 +408,8 @@ public class LicenseVerifierService {
     @Transactional
     public void autoBindHostMachine(String licenseKey, String companyName, String tier, Instant validUntil, int gracePeriodDays) {
         try {
-            String currentMachineId = HardwareFingerprintUtil.getDisplayMachineId();
+            String currentMachineId = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").trim().toUpperCase(Locale.ROOT);
+            int maxUsers = resolveExistingMaxUsers(licenseKey, companyName, tier);
             List<String> resolvedFeatures = resolveClientOrTierFeatures(companyName, tier);
             LicensePayload payload = new LicensePayload(
                     licenseKey,
@@ -418,7 +419,7 @@ public class LicenseVerifierService {
                     Instant.now().minus(1, ChronoUnit.DAYS),
                     validUntil != null ? validUntil : Instant.now().plus(365, ChronoUnit.DAYS),
                     gracePeriodDays,
-                    5,
+                    maxUsers,
                     resolvedFeatures
             );
             String privKeyB64 = "MC4CAQAwBQYDK2VwBCIEIOzrtL2IsC8IKub6TbLVTvXk4kw/FmOmeA0UUEnHFvCA";
@@ -456,12 +457,39 @@ public class LicenseVerifierService {
                 || currentDisplayId.toUpperCase(java.util.Locale.ROOT).startsWith(targetClean.toUpperCase(java.util.Locale.ROOT));
     }
 
+    private int resolveExistingMaxUsers(String licenseKey, String companyName, String tier) {
+        try {
+            Integer existing = requiresNewTx.execute(status -> {
+                if (licenseKey != null && !licenseKey.isBlank()) {
+                    List<Integer> appRows = jdbc.query(
+                            "SELECT max_users FROM app_license WHERE license_key = ? AND max_users > 0 LIMIT 1",
+                            (rs, idx) -> rs.getInt(1), licenseKey);
+                    if (!appRows.isEmpty()) return appRows.getFirst();
+                }
+                if (companyName != null && !companyName.isBlank()) {
+                    List<Integer> regRows = jdbc.query(
+                            "SELECT max_users FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = ? AND max_users > 0 ORDER BY id DESC LIMIT 1",
+                            (rs, idx) -> rs.getInt(1), companyName.trim().toUpperCase(Locale.ROOT));
+                    if (!regRows.isEmpty()) return regRows.getFirst();
+                }
+                if (tier != null && !tier.isBlank()) {
+                    List<Integer> planRows = jdbc.query(
+                            "SELECT max_users FROM licensing_plan WHERE UPPER(TRIM(tier_code)) = ? AND is_active = 1 LIMIT 1",
+                            (rs, idx) -> rs.getInt(1), tier.trim().toUpperCase(Locale.ROOT));
+                    if (!planRows.isEmpty()) return planRows.getFirst();
+                }
+                return null;
+            });
+            if (existing != null && existing > 0) return existing;
+        } catch (Exception ignored) {}
+        return 5;
+    }
+
     private boolean isClockTampered() {
         try {
-            // Check max invoice date
-            String maxCreatedAt = jdbc.queryForObject(
+            String maxCreatedAt = requiresNewTx.execute(status -> jdbc.queryForObject(
                     "SELECT MAX(created_at) FROM sales_header", String.class
-            );
+            ));
             if (maxCreatedAt != null && !maxCreatedAt.isBlank()) {
                 try {
                     Instant maxInvoiceDate = Instant.parse(maxCreatedAt);

@@ -62,6 +62,37 @@ class AdminMfaToggleAndPolicyScenarioTest {
     }
 
     @Test
+    void nonSuperAdminCannotCreateOrPromoteOrModifyAdminAccounts() {
+        actor(7, "manager", "MANAGER");
+        ToggleDb db = new ToggleDb(false, "ADMIN_CONTROLLED");
+        TokenService tokens = mock(TokenService.class);
+        RoleMasterService roles = mock(RoleMasterService.class);
+        when(roles.requireActive("ADMIN")).thenReturn(new RoleMasterService.RoleDefinition(1, "ADMIN", "Administrator", "", true, 0, 1));
+        AdminService service = service(db, tokens, roles, false);
+
+        assertThrows(SecurityException.class, () -> service.saveUser(
+                new AdminDtos.UserSaveRequest(null, "rogueadmin", "ValidPass123", "Rogue Admin", "rogue@example.com",
+                        "9876543211", "ADMIN", "IT", "FULL", "HQ", true, false, false, 0)));
+
+        when(roles.requireActive("SALES")).thenReturn(new RoleMasterService.RoleDefinition(2, "SALES", "Sales", "", true, 0, 1));
+        assertThrows(SecurityException.class, () -> service.saveUser(
+                new AdminDtos.UserSaveRequest(17, "salesrep", "ResetPass123", "Sales Rep", "sales@company.com",
+                        "9876543210", "ADMIN", "Sales", "FULL", "HQ", true, false, false, 4)));
+
+        actor(8, "otheradmin", "ADMIN");
+        ToggleDb adminTargetDb = new ToggleDb(false, "ADMIN_CONTROLLED") {
+            @Override public <T> T queryForObject(String query, Class<T> type, Object... args) {
+                if (query.contains("SELECT COALESCE(role,'') FROM users")) return type.cast("ADMIN");
+                return super.queryForObject(query, type, args);
+            }
+        };
+        AdminService targetAdminSvc = service(adminTargetDb, tokens, roles, false);
+        assertThrows(SecurityException.class, () -> targetAdminSvc.saveUser(
+                new AdminDtos.UserSaveRequest(17, "targetadmin", "NewPass123", "Target Admin", "admin@company.com",
+                        "9876543210", "SALES", "Sales", "STANDARD", "HQ", true, false, false, 4)));
+    }
+
+    @Test
     void mfaPolicyMatrixMatchesRequiredAdminControlledDisabledAndSuperAdminIndependentRules() {
         TokenService tokens = mock(TokenService.class);
         RoleMasterService roles = mock(RoleMasterService.class);
@@ -139,7 +170,7 @@ class AdminMfaToggleAndPolicyScenarioTest {
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(principal,"",List.of()));
     }
 
-    private static final class ToggleDb extends JpaNativeRepository {
+    private static class ToggleDb extends JpaNativeRepository {
         final boolean previousMfa; final String policy; final List<String> sql = new ArrayList<>();
         ToggleDb(boolean previousMfa,String policy){this.previousMfa=previousMfa;this.policy=policy;}
         @Override public int update(String query,Object...args){sql.add(query.replaceAll("\\s+"," ") + " ARGS=" + java.util.Arrays.toString(args));return 1;}

@@ -3,10 +3,15 @@ import org.example.shared.ReferenceFormatRules;
 
 import org.example.server.persistence.entity.*;
 import org.example.server.persistence.repository.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.data.domain.PageRequest;
 import org.example.server.security.CurrentUser;
 import org.example.server.operations.BusinessOperationsService;
@@ -25,6 +30,7 @@ public class MasterDataService {
     private final MasterCategoryRepository categories;
     private final BusinessOperationsService referenceNumbers;
     private final AuditService audit;
+    private TransactionTemplate requiresNewTx;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -36,6 +42,26 @@ public class MasterDataService {
         categories = c;
         this.referenceNumbers = referenceNumbers;
         this.audit = audit;
+    }
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager transactionManager) {
+        if (transactionManager != null) {
+            TransactionTemplate tpl = new TransactionTemplate(transactionManager);
+            tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = tpl;
+        }
+    }
+
+    private <T> T queryIsolated(java.util.function.Supplier<T> work, T fallback) {
+        try {
+            if (requiresNewTx != null && TransactionSynchronizationManager.isActualTransactionActive()) {
+                return requiresNewTx.execute(status -> work.get());
+            }
+            return work.get();
+        } catch (RuntimeException ignored) {
+            return fallback;
+        }
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -1191,28 +1217,25 @@ public class MasterDataService {
 
     private long countAssignedRoleUsers(String roleValue) {
         if (roleValue == null || roleValue.isBlank()) return 0;
-        try {
+        Long isolated = queryIsolated(() -> {
             Number count = (Number) entityManager.createNativeQuery(
                             "select count(*) from users where " +
                             "upper(replace(trim(coalesce(role,'')),'_',' ')) = upper(replace(trim(:role),'_',' '))")
                     .setParameter("role", roleValue).getSingleResult();
-            return count != null ? count.longValue() : 0;
-        } catch (RuntimeException ignored) {
-            return countText("users", "role", roleValue);
-        }
+            return count != null ? count.longValue() : 0L;
+        }, null);
+        return isolated != null ? isolated : countText("users", "role", roleValue);
     }
 
 
     private boolean isConfiguredSelfRegistrationRole(String roleValue) {
-        try {
+        return Boolean.TRUE.equals(queryIsolated(() -> {
             Number count = (Number) entityManager.createNativeQuery(
                             "select count(*) from application_setting where setting_key='auth.selfRegistrationRole' " +
                             "and upper(trim(coalesce(setting_value,'')))=upper(trim(:role))")
                     .setParameter("role", roleValue).getSingleResult();
             return count != null && count.longValue() > 0;
-        } catch (RuntimeException ignored) {
-            return false;
-        }
+        }, false));
     }
 
     private void copy(MasterDtos.LookupDto d, LookupEntity e) {
@@ -1227,14 +1250,13 @@ public class MasterDataService {
 
     private void syncLookupAliases(LookupEntity lookup) {
         if (lookup == null || lookup.getId() == null) return;
-        try {
+        queryIsolated(() -> {
             entityManager.createNativeQuery("update lookup_code_alias set lookup_type=:type,canonical_code=:code where lookup_id=:id")
                     .setParameter("type", lookup.getLookupType())
                     .setParameter("code", lookup.getLookupCode())
                     .setParameter("id", lookup.getId()).executeUpdate();
-        } catch (RuntimeException ignored) {
-            // Fresh databases without legacy aliases legitimately have nothing to synchronize.
-        }
+            return Boolean.TRUE;
+        }, Boolean.FALSE);
     }
 
     private void validateLookup(MasterDtos.LookupDto d) {

@@ -561,9 +561,6 @@ public class LicenseRenewalDialogController {
 
         Map<String, Object> req = new java.util.LinkedHashMap<>();
         req.put("companyName", company);
-        req.put("contactPerson", "Self-Service UTR Renewal");
-        req.put("phone", "N/A");
-        req.put("email", "");
         req.put("machineId", HardwareFingerprintUtil.getDisplayMachineId());
         req.put("requestedTier", tier);
         req.put("utrReference", utr);

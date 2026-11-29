@@ -143,19 +143,19 @@ public class BackupRestoreController implements ScreenLifecycle {
         }
 
         if (btnRestoreSelected != null) {
-            boolean canRestore = PermissionService.allowedSubSection("BACKUP", "RESTORE");
+            boolean canRestore = PermissionService.allowed("BACKUP.RESTORE");
             btnRestoreSelected.setDisable(!canRestore);
             btnRestoreSelected.setVisible(canRestore);
             btnRestoreSelected.setManaged(canRestore);
         }
         if (btnLocalRecovery != null) {
-            boolean canRestore = PermissionService.allowedSubSection("BACKUP", "RESTORE");
+            boolean canRestore = recoveryAvailable && PermissionService.allowed("BACKUP.RESTORE");
             btnLocalRecovery.setDisable(!canRestore);
             btnLocalRecovery.setVisible(canRestore);
             btnLocalRecovery.setManaged(canRestore);
         }
         if (btnExportRecovery != null) {
-            boolean canExport = PermissionService.allowedSubSection("BACKUP", "EXPORT");
+            boolean canExport = recoveryAvailable && PermissionService.allowed("BACKUP.EXPORT");
             btnExportRecovery.setDisable(!canExport);
             btnExportRecovery.setVisible(canExport);
             btnExportRecovery.setManaged(canExport);
@@ -531,7 +531,7 @@ public class BackupRestoreController implements ScreenLifecycle {
     }
 
     private void restoreRow(BackupRow row) {
-        org.example.service.PermissionService.require("BACKUP.EDIT", "stage a database restore");
+        org.example.service.PermissionService.require("BACKUP.RESTORE", "stage a database restore");
         if (row == null) return;
         backupTable.getSelectionModel().select(row);
 
@@ -802,7 +802,7 @@ public class BackupRestoreController implements ScreenLifecycle {
 
     @FXML
     private void saveSettings() {
-        org.example.service.PermissionService.require("BACKUP.EDIT", "change backup schedule or retention settings");
+        org.example.service.PermissionService.require("BACKUP.RESTORE", "change backup schedule or retention settings");
         if (!confirm("Save backup schedule", "Save the selected backup schedule and retention settings?")) return;
         try {
             supportApi.setSetting("backup.schedule", cmbSchedule.getValue());

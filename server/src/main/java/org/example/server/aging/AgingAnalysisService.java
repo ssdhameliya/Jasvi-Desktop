@@ -30,14 +30,15 @@ public class AgingAnalysisService {
         String sql = historical ? """
             SELECT s.customer_id, COALESCE(p.name, 'Client'), p.gstin, p.phone,
                    s.invoice_date,
-                   (COALESCE(s.total_amount, 0)
+                    (COALESCE(s.total_amount, 0)
                     - COALESCE((SELECT SUM(pr.amount) FROM payment_record pr WHERE UPPER(pr.document_type) = 'SALE' AND pr.document_id = s.id AND dse_safe_date(pr.payment_date::TEXT) <= ?), 0)
-                    - COALESCE((SELECT SUM(a.rounding_adjustment) FROM bank_reconciliation_allocation a JOIN payment_record pr ON pr.id = a.payment_record_id WHERE a.reversed_at IS NULL AND UPPER(pr.document_type) = 'SALE' AND pr.document_id = s.id AND dse_safe_date(pr.payment_date::TEXT) <= ?), 0)
+                    - COALESCE((SELECT SUM(COALESCE(a.rounding_adjustment, 0) + COALESCE(a.tds_amount, 0)) FROM bank_reconciliation_allocation a JOIN payment_record pr ON pr.id = a.payment_record_id WHERE a.reversed_at IS NULL AND UPPER(pr.document_type) = 'SALE' AND pr.document_id = s.id AND dse_safe_date(pr.payment_date::TEXT) <= ?), 0)
                    ) as balance
             FROM sales_header s
             LEFT JOIN party_master p ON p.id = s.customer_id
             WHERE dse_safe_date(s.invoice_date) <= ?
-              AND UPPER(COALESCE(s.document_status, '')) NOT IN ('DELETED', 'CANCELLED', 'REJECTED', 'VOID')
+              AND UPPER(COALESCE(s.document_status, '')) NOT IN ('DELETED', 'CANCELLED', 'REJECTED', 'VOID', 'DRAFT')
+              AND UPPER(COALESCE(s.approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
             """ : """
             SELECT s.customer_id, COALESCE(p.name, 'Client'), p.gstin, p.phone,
                    s.invoice_date, (s.total_amount - COALESCE(s.paid_amount, 0)) as balance
@@ -45,7 +46,8 @@ public class AgingAnalysisService {
             LEFT JOIN party_master p ON p.id = s.customer_id
             WHERE dse_safe_date(s.invoice_date) <= ?
               AND (s.total_amount - COALESCE(s.paid_amount, 0)) > 0
-              AND UPPER(COALESCE(s.document_status, '')) NOT IN ('DELETED', 'CANCELLED', 'REJECTED', 'VOID')
+              AND UPPER(COALESCE(s.document_status, '')) NOT IN ('DELETED', 'CANCELLED', 'REJECTED', 'VOID', 'DRAFT')
+              AND UPPER(COALESCE(s.approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
             """;
         Object[] args = historical ? new Object[]{asOf, asOf, asOf} : new Object[]{asOf};
 
@@ -71,12 +73,13 @@ public class AgingAnalysisService {
                    p.invoice_date,
                    (COALESCE(p.total_amount, 0)
                     - COALESCE((SELECT SUM(pr.amount) FROM payment_record pr WHERE UPPER(pr.document_type) = 'PURCHASE' AND pr.document_id = p.id AND dse_safe_date(pr.payment_date::TEXT) <= ?), 0)
-                    - COALESCE((SELECT SUM(a.rounding_adjustment) FROM bank_reconciliation_allocation a JOIN payment_record pr ON pr.id = a.payment_record_id WHERE a.reversed_at IS NULL AND UPPER(pr.document_type) = 'PURCHASE' AND pr.document_id = p.id AND dse_safe_date(pr.payment_date::TEXT) <= ?), 0)
+                    - COALESCE((SELECT SUM(COALESCE(a.rounding_adjustment, 0) + COALESCE(a.tds_amount, 0)) FROM bank_reconciliation_allocation a JOIN payment_record pr ON pr.id = a.payment_record_id WHERE a.reversed_at IS NULL AND UPPER(pr.document_type) = 'PURCHASE' AND pr.document_id = p.id AND dse_safe_date(pr.payment_date::TEXT) <= ?), 0)
                    ) as balance
             FROM purchase_header p
             LEFT JOIN party_master party ON party.id = p.supplier_id
             WHERE dse_safe_date(p.invoice_date) <= ?
-              AND UPPER(COALESCE(p.document_status, '')) NOT IN ('DELETED', 'CANCELLED', 'REJECTED', 'VOID')
+              AND UPPER(COALESCE(p.document_status, '')) NOT IN ('DELETED', 'CANCELLED', 'REJECTED', 'VOID', 'DRAFT')
+              AND UPPER(COALESCE(p.approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
             """ : """
             SELECT p.supplier_id, COALESCE(party.name, 'Supplier'), party.gstin, party.phone,
                    p.invoice_date, (p.total_amount - COALESCE(p.paid_amount, 0)) as balance
@@ -84,7 +87,8 @@ public class AgingAnalysisService {
             LEFT JOIN party_master party ON party.id = p.supplier_id
             WHERE dse_safe_date(p.invoice_date) <= ?
               AND (p.total_amount - COALESCE(p.paid_amount, 0)) > 0
-              AND UPPER(COALESCE(p.document_status, '')) NOT IN ('DELETED', 'CANCELLED', 'REJECTED', 'VOID')
+              AND UPPER(COALESCE(p.document_status, '')) NOT IN ('DELETED', 'CANCELLED', 'REJECTED', 'VOID', 'DRAFT')
+              AND UPPER(COALESCE(p.approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
             """;
         Object[] args = historical ? new Object[]{asOf, asOf, asOf} : new Object[]{asOf};
 

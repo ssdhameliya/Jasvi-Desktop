@@ -6,7 +6,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.example.server.security.CurrentUser;
 import org.example.shared.licensing.Ed25519CryptoUtil;
 import org.example.shared.licensing.HardwareFingerprintUtil;
+import org.example.shared.licensing.LicenseHeartbeatSigner;
 import org.example.shared.licensing.LicensePayload;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -19,6 +23,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.PrivateKey;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -65,23 +70,61 @@ public class LicensingApiController {
     @PostMapping("/cloud-refresh")
     public ResponseEntity<?> cloudRefresh() {
         String machineId = HardwareFingerprintUtil.getDisplayMachineId();
-        String payloadEnc = registryService.fetchActivePayloadForMachine(machineId);
+        String payloadEnc = fetchRemoteCloudPayload(machineId);
         if (payloadEnc == null || payloadEnc.isBlank()) {
-            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of(
-                    "success", false,
-                    "error", "No active cloud license record was found for Terminal ID " + machineId
+            payloadEnc = registryService.fetchActivePayloadForMachine(machineId);
+        }
+        if (payloadEnc == null || payloadEnc.isBlank()) {
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "refreshed", false,
+                    "message", "No newer active cloud license record was found for Terminal ID " + machineId
             ));
         }
         try {
             @SuppressWarnings("unchecked")
             Map<String, Object> body = objectMapper.readValue(payloadEnc, new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
-            return activate(body);
+            ResponseEntity<?> activation = activate(body);
+            if (activation.getStatusCode().is2xxSuccessful() && activation.getBody() instanceof Map<?, ?> actMap) {
+                Map<String, Object> result = new java.util.LinkedHashMap<>();
+                actMap.forEach((k, v) -> result.put(String.valueOf(k), v));
+                result.put("refreshed", true);
+                result.put("message", "Latest cloud license synced and activated on this workstation.");
+                return ResponseEntity.ok(result);
+            }
+            return activation;
         } catch (Exception ex) {
             return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
                     "success", false,
+                    "refreshed", false,
                     "error", "Cloud license could not be synchronized: " + ex.getMessage()
             ));
         }
+    }
+
+    private String fetchRemoteCloudPayload(String machineId) {
+        String masterUrl = System.getProperty("jasvi.licensing.master-url",
+                System.getenv().getOrDefault("JASVI_LICENSING_MASTER_URL", "https://erp.jasviindustries.in")).trim();
+        if (masterUrl.isBlank()) return null;
+        while (masterUrl.endsWith("/")) masterUrl = masterUrl.substring(0, masterUrl.length() - 1);
+        try {
+            String encId = java.net.URLEncoder.encode(machineId, java.nio.charset.StandardCharsets.UTF_8);
+            var client = java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+            var req = java.net.http.HttpRequest.newBuilder(
+                    java.net.URI.create(masterUrl + "/api/license/check-lead?machineId=" + encId))
+                    .timeout(Duration.ofSeconds(5))
+                    .header("Accept", "application/json")
+                    .GET().build();
+            var resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> map = objectMapper.readValue(resp.body(), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
+                if ("ACTIVE".equalsIgnoreCase(String.valueOf(map.get("status"))) && map.get("licensePayload") != null) {
+                    return String.valueOf(map.get("licensePayload"));
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     @PostMapping("/self-register")
@@ -110,6 +153,16 @@ public class LicensingApiController {
             return ResponseEntity.badRequest().body(Map.of("error", "Empty heartbeat request"));
         }
         String machineId = String.valueOf(body.getOrDefault("machineId", ""));
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isAuthenticatedUser = auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken);
+        if (!isAuthenticatedUser) {
+            String ts = request != null ? request.getHeader(LicenseHeartbeatSigner.HEADER_TIMESTAMP) : null;
+            String sig = request != null ? request.getHeader(LicenseHeartbeatSigner.HEADER_SIGNATURE) : null;
+            if (!LicenseHeartbeatSigner.verify(machineId, ts, sig)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("error", "Unauthorized heartbeat: valid session or signed machine relay required"));
+            }
+        }
         String clientVersion = body.get("clientVersion") != null ? String.valueOf(body.get("clientVersion")) : null;
         Integer activeUsers = body.get("activeUsers") instanceof Number n ? n.intValue() : 1;
         String remoteUrl = body.get("remoteUrl") != null ? String.valueOf(body.get("remoteUrl")) : null;
@@ -143,6 +196,10 @@ public class LicensingApiController {
 
     @PostMapping("/super/test-rogue-alert")
     public ResponseEntity<Map<String, Object>> testRogueAlert(HttpServletRequest request) {
+        var user = CurrentUser.require();
+        if (!"SUPER_ADMIN".equalsIgnoreCase(user.role())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Access restricted to Platform Super Admin"));
+        }
         String clientIp = request != null ? request.getHeader("X-Forwarded-For") : null;
         if (clientIp == null || clientIp.isBlank()) {
             clientIp = request != null ? request.getRemoteAddr() : "127.0.0.1";

@@ -225,7 +225,7 @@ public class SubscriptionLifecycleScheduler {
                     "Subscription " + humanStageLabel(stage, daysRemaining),
                     company + " (" + tier + ") valid until " + expiryDate + " (" + daysRemaining + " day(s) remaining).",
                     daysRemaining <= 7 ? "WARNING" : "INFO",
-                    machineId, id, BusinessClock.nowUtcText());
+                    machineId, id, System.currentTimeMillis());
         } catch (Exception ignored) {}
     }
 
@@ -238,7 +238,7 @@ public class SubscriptionLifecycleScheduler {
                     """,
                     "High Seat Utilization (" + activeUsers + "/" + maxUsers + ")",
                     company + " (" + machineId + ") has reached " + activeUsers + " of " + maxUsers + " licensed concurrent workstation seats.",
-                    machineId, id, BusinessClock.nowUtcText());
+                    machineId, id, System.currentTimeMillis());
         } catch (Exception ignored) {}
     }
 
@@ -251,7 +251,7 @@ public class SubscriptionLifecycleScheduler {
                     """,
                     "Workstation Heartbeat Overdue",
                     company + " (" + machineId + ") has not reported a workstation heartbeat in over " + thresholdHours + " hours.",
-                    machineId, id, BusinessClock.nowUtcText());
+                    machineId, id, System.currentTimeMillis());
         } catch (Exception ignored) {}
     }
 

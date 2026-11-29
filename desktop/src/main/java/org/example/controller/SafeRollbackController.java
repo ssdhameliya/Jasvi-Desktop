@@ -130,7 +130,7 @@ public class SafeRollbackController implements ScreenLifecycle {
                 actions.getItems().clear();
                 if (candidate == null) return;
                 MenuItem rollback = new MenuItem("Roll Back to " + candidate.version(), IconFactory.compactIcon("rollback", 15));
-                boolean canExec = org.example.service.PermissionService.allowedSubSection("SAFE_ROLLBACK", "EXECUTE");
+                boolean canExec = org.example.service.PermissionService.allowed("SAFE_ROLLBACK.EXECUTE");
                 rollback.setDisable(!candidate.compatibility().safe() || !canExec);
                 rollback.setVisible(canExec);
                 rollback.setOnAction(event -> confirmAndRollback(candidate));

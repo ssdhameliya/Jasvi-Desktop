@@ -45,6 +45,8 @@ public final class LoadingOverlayHelper {
     private static final String PROPERTY_LABEL = "DSE_LOADING_LABEL";
     private static final String PROPERTY_TIMELINE = "DSE_LOADING_TIMELINE";
     private static final String PROPERTY_SHOWN_AT = "DSE_LOADING_SHOWN_AT";
+    private static final String PROPERTY_TOKENS = "DSE_LOADING_TOKENS";
+    private static final java.util.concurrent.atomic.AtomicLong OVERLAY_SEQ = new java.util.concurrent.atomic.AtomicLong();
     private static final Duration FADE_IN_DURATION = Duration.millis(140);
     private static final Duration FADE_OUT_DURATION = Duration.millis(110);
     private static final long MIN_DISPLAY_MILLIS = 450L;
@@ -196,6 +198,69 @@ public final class LoadingOverlayHelper {
         if (host != null) {
             hide(host);
         }
+    }
+
+    /**
+     * Acquires a token-scoped loading overlay on targetNode so overlapping or cancelled background
+     * tasks never leak a frozen overlay nor hide another active task's overlay prematurely.
+     */
+    public static long acquire(Node targetNode, String message) {
+        long token = OVERLAY_SEQ.incrementAndGet();
+        Runnable register = () -> {
+            StackPane host = targetNode instanceof Pane p ? resolveStackHost(p) : findHost(targetNode);
+            if (host == null) {
+                try {
+                    host = org.example.navigation.NavigationManager.findActiveContentPane();
+                } catch (Throwable ignored) { }
+            }
+            if (host != null) {
+                @SuppressWarnings("unchecked")
+                java.util.Set<Long> tokens = (java.util.Set<Long>) host.getProperties().computeIfAbsent(
+                        PROPERTY_TOKENS, ignored -> new java.util.HashSet<Long>());
+                tokens.add(token);
+                show(host, message);
+            }
+        };
+        if (Platform.isFxApplicationThread()) {
+            register.run();
+        } else {
+            Platform.runLater(register);
+        }
+        return token;
+    }
+
+    /**
+     * Releases the token acquired via {@link #acquire(Node, String)} and hides the overlay once no
+     * active overlay tokens remain on that host.
+     */
+    public static void release(Node targetNode, long token) {
+        Runnable unregister = () -> {
+            StackPane host = targetNode instanceof Pane p ? resolveStackHost(p) : findHost(targetNode);
+            if (host == null) {
+                try {
+                    host = org.example.navigation.NavigationManager.findActiveContentPane();
+                } catch (Throwable ignored) { }
+            }
+            if (host != null) {
+                @SuppressWarnings("unchecked")
+                java.util.Set<Long> tokens = (java.util.Set<Long>) host.getProperties().get(PROPERTY_TOKENS);
+                if (tokens == null) {
+                    hide(host);
+                } else {
+                    tokens.remove(token);
+                    if (tokens.isEmpty()) {
+                        hide(host);
+                    }
+                }
+            }
+        };
+        try {
+            if (Platform.isFxApplicationThread()) {
+                unregister.run();
+            } else {
+                Platform.runLater(unregister);
+            }
+        } catch (Throwable ignored) { }
     }
 
     private static void performHide(StackPane overlay) {

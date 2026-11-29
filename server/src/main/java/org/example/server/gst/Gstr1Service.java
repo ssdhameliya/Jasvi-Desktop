@@ -99,7 +99,8 @@ public class Gstr1Service {
                    COALESCE(NULLIF(s.delivery_address, ''), NULLIF(s.billing_address, ''), '') as addr
             FROM sales_header s
             LEFT JOIN party_master p ON p.id = s.customer_id
-            WHERE UPPER(COALESCE(s.document_status, '')) NOT IN ('CANCELLED', 'DELETED')
+            WHERE UPPER(COALESCE(s.document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'DRAFT', 'VOID', 'REJECTED')
+              AND UPPER(COALESCE(s.approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
               AND s.invoice_date BETWEEN ? AND ?
             ORDER BY s.invoice_date ASC, s.id ASC
             """, startStr, endStr);
@@ -113,7 +114,8 @@ public class Gstr1Service {
             FROM sales_line l
             JOIN sales_header s ON s.id = l.sales_id
             LEFT JOIN party_master p ON p.id = s.customer_id
-            WHERE UPPER(COALESCE(s.document_status, '')) NOT IN ('CANCELLED', 'DELETED')
+            WHERE UPPER(COALESCE(s.document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'DRAFT', 'VOID', 'REJECTED')
+              AND UPPER(COALESCE(s.approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
               AND s.invoice_date BETWEEN ? AND ?
             ORDER BY l.id ASC
             """, startStr, endStr);

@@ -10,9 +10,14 @@ import org.example.server.persistence.repository.BankStatementTransactionReposit
 import org.example.server.security.CurrentUser;
 import org.example.server.util.BusinessClock;
 import org.example.shared.BankNarrationParser;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.*;
 import java.util.regex.Pattern;
@@ -27,6 +32,7 @@ public class BankReconciliationRuleService {
     private final BankReconciliationAuditRepository audits;
     private final JpaNativeRepository jdbc;
     private final BankReconciliationService reconciliationService;
+    private TransactionTemplate requiresNewTx;
 
     public BankReconciliationRuleService(
             BankReconciliationRuleRepository rules,
@@ -39,6 +45,15 @@ public class BankReconciliationRuleService {
         this.audits = audits;
         this.jdbc = jdbc;
         this.reconciliationService = reconciliationService;
+    }
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager transactionManager) {
+        if (transactionManager != null) {
+            TransactionTemplate tpl = new TransactionTemplate(transactionManager);
+            tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = tpl;
+        }
     }
 
     public boolean isFeatureEnabled() {
@@ -239,7 +254,9 @@ public class BankReconciliationRuleService {
 
             if (canAutoApply) {
                 try {
-                    boolean applied = executeRuleOnTransaction(tx, rule, performedBy);
+                    boolean applied = (requiresNewTx != null && TransactionSynchronizationManager.isActualTransactionActive())
+                            ? Boolean.TRUE.equals(requiresNewTx.execute(status -> executeRuleOnTransaction(tx, rule, performedBy)))
+                            : executeRuleOnTransaction(tx, rule, performedBy);
                     if (applied) {
                         autoApplied++;
                         if (rule.getId() != null) hitIncrements.merge(rule.getId(), 1, Integer::sum);

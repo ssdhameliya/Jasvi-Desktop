@@ -413,7 +413,7 @@ public class EmailOutboxService {
                     "Could not deliver \"" + safe(subject) + "\" to " + safe(recipient) + ". Error: " + trimError(error),
                     blankToNull(refNo) != null ? refNo : (outboxId != null ? "OUTBOX-" + outboxId : null),
                     entityId,
-                    BusinessClock.nowUtcText()));
+                    System.currentTimeMillis()));
         } catch (Exception ignored) {}
     }
 

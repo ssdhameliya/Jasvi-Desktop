@@ -145,7 +145,7 @@ public class ClientRegistryController implements ScreenLifecycle {
         if (btnSaveCommercialSettings != null) btnSaveCommercialSettings.setGraphic(IconFactory.compactIcon("settings", 14));
 
         if (cmbFilterStatus != null) {
-            cmbFilterStatus.setItems(FXCollections.observableArrayList("All Statuses", "ACTIVE", "EXPIRING", "EXPIRED", "REVOKED"));
+            cmbFilterStatus.setItems(FXCollections.observableArrayList("All Statuses", "ACTIVE", "EXPIRING", "EXPIRED", "BLOCKED", "RELEASED", "REVOKED"));
             cmbFilterStatus.setValue("All Statuses");
             cmbFilterStatus.valueProperty().addListener((obs, o, n) -> applyFilters());
         }
@@ -172,6 +172,7 @@ public class ClientRegistryController implements ScreenLifecycle {
     private void setupTableColumns() {
         if (tableClients == null) return;
         DynamicTableLayoutManager.install(tableClients);
+        tableClients.setFixedCellSize(46.0);
 
         colStatus.setCellValueFactory(cell -> new SimpleStringProperty(String.valueOf(cell.getValue().getOrDefault("status", "ACTIVE"))));
         colStatus.setCellFactory(col -> new TableCell<>() {
@@ -371,17 +372,21 @@ public class ClientRegistryController implements ScreenLifecycle {
         });
 
         colContact.setCellValueFactory(cell -> {
-            String person = String.valueOf(cell.getValue().getOrDefault("contact_person", ""));
-            String phone = String.valueOf(cell.getValue().getOrDefault("phone", ""));
-            String combined = person.isBlank() ? phone : (phone.isBlank() ? person : person + " (" + phone + ")");
+            Object rawPerson = cell.getValue().get("contact_person");
+            Object rawPhone = cell.getValue().get("phone");
+            String person = rawPerson == null || "null".equalsIgnoreCase(rawPerson.toString().trim()) ? "" : rawPerson.toString().trim();
+            String phone = rawPhone == null || "null".equalsIgnoreCase(rawPhone.toString().trim()) ? "" : rawPhone.toString().trim();
+            String combined = person.isBlank() ? phone : (phone.isBlank() ? person : person + "\n" + phone);
             return new SimpleStringProperty(combined.isBlank() ? "-" : combined);
         });
+        installWrappingTextCell(colContact, "phone");
 
         colTier.setCellValueFactory(cell -> {
             String tier = String.valueOf(cell.getValue().getOrDefault("tier", "GOLD"));
             Object maxUsers = cell.getValue().get("max_users");
-            return new SimpleStringProperty(tier + " (" + (maxUsers != null ? maxUsers : 5) + " Users)");
+            return new SimpleStringProperty(tier + "\n(" + (maxUsers != null ? maxUsers : 5) + " Users)");
         });
+        installWrappingTextCell(colTier, "user");
 
         colAnnualFee.setCellValueFactory(cell -> {
             Object fee = cell.getValue().get("annual_fee");
@@ -551,8 +556,16 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         filteredList.setPredicate(item -> {
             if (status != null && !"All Statuses".equalsIgnoreCase(status)) {
-                String itemStatus = String.valueOf(item.getOrDefault("status", "ACTIVE"));
-                if (!status.equalsIgnoreCase(itemStatus)) return false;
+                String itemStatus = String.valueOf(item.getOrDefault("status", "ACTIVE")).trim().toUpperCase(Locale.ROOT);
+                java.time.Instant vu = parseInstantLenient(item.get("valid_until"));
+                java.time.Instant now = java.time.Instant.now();
+                boolean matches = switch (status.trim().toUpperCase(Locale.ROOT)) {
+                    case "EXPIRING" -> "ACTIVE".equals(itemStatus) && vu != null && !vu.isBefore(now)
+                            && vu.isBefore(now.plus(30, java.time.temporal.ChronoUnit.DAYS));
+                    case "EXPIRED" -> "EXPIRED".equals(itemStatus) || ("ACTIVE".equals(itemStatus) && vu != null && vu.isBefore(now));
+                    default -> status.equalsIgnoreCase(itemStatus);
+                };
+                if (!matches) return false;
             }
 
             if (!query.isBlank()) {
@@ -1785,7 +1798,23 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         TextField txtUsers = new TextField(isEdit && existingClient.get("max_users") != null ? String.valueOf(existingClient.get("max_users")) : "5");
         TextField txtFee = new TextField(isEdit && existingClient.get("annual_fee") != null ? String.valueOf(existingClient.get("annual_fee")) : "3500.00");
-        TextField txtDays = new TextField("365");
+        String initialDaysValue = "365";
+        if (isEdit && existingClient.get("valid_until") != null) {
+            java.time.Instant existingVu = parseInstantLenient(existingClient.get("valid_until"));
+            if (existingVu != null) {
+                long remDays = Math.max(0L, java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.now(), existingVu));
+                initialDaysValue = Long.toString(remDays);
+            }
+        }
+        final String originalDaysStr = initialDaysValue;
+        TextField txtDays = new TextField(initialDaysValue);
+
+        boolean initialPurchased = !isEdit || !"false".equalsIgnoreCase(String.valueOf(existingClient.getOrDefault("is_purchased", "true")));
+        CheckBox chkIsPurchased = new CheckBox(initialPurchased ? "Purchased (Paid)" : "Unpaid / Trial");
+        chkIsPurchased.getStyleClass().add("ios-toggle-switch");
+        chkIsPurchased.setSelected(initialPurchased);
+        chkIsPurchased.selectedProperty().addListener((o, ov, nv) ->
+                chkIsPurchased.setText(nv ? "Purchased (Paid)" : "Unpaid / Trial"));
 
         TextField txtRemoteUrl = new TextField(isEdit && existingClient.get("remote_url") != null ? String.valueOf(existingClient.get("remote_url")) : "");
         txtRemoteUrl.setPromptText("e.g. https://client-a.jasviindustries.in or https://...trycloudflare.com");
@@ -1880,6 +1909,8 @@ public class ClientRegistryController implements ScreenLifecycle {
         lblFee.setMinWidth(Region.USE_PREF_SIZE);
         Label lblDays = new Label("Validity (Days) *:");
         lblDays.setMinWidth(Region.USE_PREF_SIZE);
+        Label lblPurchased = new Label("Billing / Payment Status:");
+        lblPurchased.setMinWidth(Region.USE_PREF_SIZE);
         Label lblRemote = new Label("Remote Support URL:");
         lblRemote.setMinWidth(Region.USE_PREF_SIZE);
 
@@ -1904,8 +1935,11 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         grid.add(lblDays, 0, 3);
         grid.add(txtDays, 1, 3);
-        grid.add(lblRemote, 2, 3);
-        grid.add(txtRemoteUrl, 3, 3, 3, 1);
+        grid.add(lblPurchased, 2, 3);
+        grid.add(chkIsPurchased, 3, 3, 3, 1);
+
+        grid.add(lblRemote, 0, 4);
+        grid.add(txtRemoteUrl, 1, 4, 5, 1);
 
         GridPane.setHgrow(txtComp, Priority.ALWAYS);
         GridPane.setHgrow(machineRow, Priority.ALWAYS);
@@ -1937,6 +1971,10 @@ public class ClientRegistryController implements ScreenLifecycle {
                 try { reqMap.put("maxUsers", Integer.parseInt(txtUsers.getText().trim())); } catch (Exception e) { reqMap.put("maxUsers", 5); }
                 try { reqMap.put("annualFee", new BigDecimal(txtFee.getText().trim())); } catch (Exception e) { reqMap.put("annualFee", BigDecimal.ZERO); }
                 try { reqMap.put("days", Integer.parseInt(txtDays.getText().trim())); } catch (Exception e) { reqMap.put("days", 365); }
+                if (isEdit && txtDays.getText().trim().equals(originalDaysStr)) {
+                    reqMap.put("preserveValidity", true);
+                }
+                reqMap.put("isPurchased", chkIsPurchased.isSelected());
                 reqMap.put("remoteUrl", txtRemoteUrl.getText().trim());
                 reqMap.put("notes", isEdit ? "Updated via SuperAdmin Plan & Access Editor" : "Direct SuperAdmin issuance");
 
@@ -3046,7 +3084,7 @@ public class ClientRegistryController implements ScreenLifecycle {
         cHours.setCellValueFactory(c -> new SimpleStringProperty(formatCompactWorkDuration(parseLongVal(c.getValue().get("total_work_seconds"), 0L))));
         TableColumn<Map<String, Object>, String> cUpdated = new TableColumn<>("Last Archived");
         cUpdated.setCellValueFactory(c -> {
-            Object u = c.getValue().get("updated_at");
+            Object u = c.getValue().get("archived_at") != null ? c.getValue().get("archived_at") : c.getValue().get("updated_at");
             return new SimpleStringProperty(u != null ? BusinessClock.formatTimestamp(u.toString()) : "-");
         });
         tblArchive.getColumns().addAll(cMonth, cUsers, cDays, cSess, cHours, cUpdated);
@@ -3092,6 +3130,43 @@ public class ClientRegistryController implements ScreenLifecycle {
         } catch (Exception ignored) {
             return null;
         }
+    }
+
+    private static void installWrappingTextCell(TableColumn<Map<String, Object>, String> col, String fallbackSemantic) {
+        if (col == null) return;
+        col.setCellFactory(c -> new TableCell<>() {
+            @Override
+            protected void updateItem(String item, boolean empty) {
+                super.updateItem(item, empty);
+                getStyleClass().removeIf(style -> style != null && style.startsWith("erp-table-value-colour-"));
+                if (empty || item == null || item.isBlank()) {
+                    setText(null);
+                    setGraphic(null);
+                    setTooltip(null);
+                } else {
+                    Object headerSemantic = col.getProperties().get("erp-header-semantic");
+                    String semantic = headerSemantic instanceof String s && !s.isBlank() ? s : fallbackSemantic;
+                    if (semantic != null && !semantic.isBlank()) {
+                        getStyleClass().add("erp-table-value-colour-" + IconFactory.semanticColour(semantic));
+                    }
+                    setText(item);
+                    setWrapText(true);
+                    setTooltip(new Tooltip(item.replace('\n', ' ')));
+                }
+            }
+        });
+    }
+
+    private static java.time.Instant parseInstantLenient(Object obj) {
+        if (obj == null) return null;
+        if (obj instanceof java.time.Instant inst) return inst;
+        String s = obj.toString().trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return null;
+        try { return java.time.Instant.parse(s); } catch (Exception ignored) {}
+        try { return java.time.OffsetDateTime.parse(s).toInstant(); } catch (Exception ignored) {}
+        try { return java.time.LocalDateTime.parse(s.replace(' ', 'T')).atZone(java.time.ZoneId.systemDefault()).toInstant(); } catch (Exception ignored) {}
+        try { return java.time.LocalDate.parse(s.substring(0, Math.min(10, s.length()))).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant(); } catch (Exception ignored) {}
+        return null;
     }
 
     private String formatCompactWorkDuration(long totalSec) {
@@ -3750,6 +3825,11 @@ public class ClientRegistryController implements ScreenLifecycle {
         grid.add(createFieldValue(email, "code-label"), 1, r);
         grid.add(createFieldLabel("Machine Hardware ID:"), 2, r);
         grid.add(createFieldValue(machine, "code-label"), 3, r++);
+
+        grid.add(createFieldLabel("UTR / Payment Ref:"), 0, r);
+        grid.add(createFieldValue(utrRef, "code-label"), 1, r);
+        grid.add(createFieldLabel("Amount / Days:"), 2, r);
+        grid.add(createFieldValue(payAmount + " (" + reqDays + ")", "metric-label"), 3, r++);
 
         grid.add(createFieldLabel("Notes / Requirement:"), 0, r);
         grid.add(createFieldValue(notes, "form-field-caption"), 1, r, 3, 1);

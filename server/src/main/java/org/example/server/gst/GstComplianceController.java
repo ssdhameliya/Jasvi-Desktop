@@ -19,11 +19,13 @@ public class GstComplianceController {
 
     @GetMapping("/reconciliation/{period}")
     public List<GstDtos.Gstr2bRecordDto> listReconciliation(@PathVariable String period) {
+        org.example.server.security.CurrentUser.requirePermission("GST_COMPLIANCE.VIEW", "View GSTR-2B reconciliation");
         return service.listReconciliation(period);
     }
 
     @GetMapping("/metrics/{period}")
     public GstDtos.ReconciliationMetricsDto getMetrics(@PathVariable String period) {
+        org.example.server.security.CurrentUser.requirePermission("GST_COMPLIANCE.VIEW", "View GST compliance metrics");
         return service.getMetrics(period);
     }
 
@@ -32,26 +34,31 @@ public class GstComplianceController {
             @PathVariable String period,
             @RequestBody List<Gstr2bReconciliationEntity> records,
             @RequestParam(required = false) String user) {
+        org.example.server.security.CurrentUser.requirePermission("GST_COMPLIANCE.RECONCILE", "Import and reconcile GSTR-2B records");
         return service.process2bImport(period, records, user);
     }
 
     @GetMapping("/reconciliation/{id}/notice")
     public GstDtos.SupplierNoticeDto getSupplierNotice(@PathVariable Long id) {
+        org.example.server.security.CurrentUser.requirePermission("GST_COMPLIANCE.VIEW", "Generate supplier GST mismatch notice");
         return service.generateSupplierNotice(id);
     }
 
     @GetMapping("/gstr3b/{period}")
     public GstDtos.Gstr3bSummaryDto calculateGstr3b(@PathVariable String period) {
+        org.example.server.security.CurrentUser.requirePermission("GST_COMPLIANCE.VIEW", "View GSTR-3B computation");
         return service.calculateGstr3b(period);
     }
 
     @GetMapping("/gstr1/{period}")
     public Gstr1Dtos.Gstr1FullReturnDto getGstr1(@PathVariable String period) {
+        org.example.server.security.CurrentUser.requirePermission("GST_COMPLIANCE.VIEW", "View GSTR-1 computation");
         return gstr1Service.generateGstr1(period);
     }
 
     @GetMapping("/gstr1/{period}/json")
     public ObjectNode getGstr1Json(@PathVariable String period) {
+        org.example.server.security.CurrentUser.requirePermission("GST_COMPLIANCE.EXPORT", "Export GSTR-1 JSON");
         return gstr1Service.generateGovernmentJson(period);
     }
 

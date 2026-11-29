@@ -20,6 +20,7 @@ public final class ConfigManager {
     private static volatile String runtimeBusinessZone;
     private static volatile String runtimeBusinessDateFormat;
     private static volatile String runtimeBusinessTimeFormat;
+    private static java.util.Map<String, String> pendingServerBatch;
 
     private ConfigManager() {}
 
@@ -121,6 +122,8 @@ public final class ConfigManager {
 
     private static boolean shouldUseServerSetting(String key) {
         if (key == null || org.example.api.ApiSession.token() == null) return false;
+        String lower = key.trim().toLowerCase(java.util.Locale.ROOT);
+        if (lower.matches(".*(password|secret|token|credential).*")) return false;
         if (key.equals("payment.bankMatchRoundingTolerance") || key.startsWith("storage.")) return true;
         return key.startsWith("company.")
                 || key.startsWith("payment.")
@@ -141,10 +144,38 @@ public final class ConfigManager {
                 || key.equals("timezone.business");
     }
 
+    public static synchronized void beginServerBatch() {
+        pendingServerBatch = new java.util.LinkedHashMap<>();
+    }
+
+    public static synchronized java.util.Map<String, String> takeServerBatch() {
+        java.util.Map<String, String> captured = pendingServerBatch;
+        pendingServerBatch = null;
+        return captured == null ? java.util.Map.of() : new java.util.LinkedHashMap<>(captured);
+    }
+
+    public static void flushServerBatch(java.util.Map<String, String> batch) {
+        if (batch == null || batch.isEmpty() || org.example.api.ApiSession.token() == null) return;
+        java.util.Map<String, String> resolved = new java.util.LinkedHashMap<>();
+        for (var entry : batch.entrySet()) {
+            String key = entry.getKey();
+            String value = entry.getValue();
+            String remote = SharedAssetBridge.isAssetKey(key) ? SharedAssetBridge.publish(key, value) : value;
+            resolved.put(key, remote == null ? "" : remote);
+        }
+        if (!resolved.isEmpty()) {
+            new org.example.api.support.SupportApiClient().setSettings(resolved);
+        }
+    }
+
     public static synchronized void setWithoutSaving(String key, String value) {
         if (shouldUseServerSetting(key)) {
-            String remote=SharedAssetBridge.isAssetKey(key)?SharedAssetBridge.publish(key,value):value;
-            new org.example.api.support.SupportApiClient().setSetting(key, remote == null ? "" : remote);
+            if (pendingServerBatch != null) {
+                pendingServerBatch.put(key, value == null ? "" : value);
+            } else {
+                String remote=SharedAssetBridge.isAssetKey(key)?SharedAssetBridge.publish(key,value):value;
+                new org.example.api.support.SupportApiClient().setSetting(key, remote == null ? "" : remote);
+            }
         }
         if (value == null) properties.remove(key); else properties.setProperty(key, "smtp.appPassword".equals(key)?SecretValueCodec.encrypt(value.replaceAll("\\s+","")):value);
         syncRuntimeBusinessPolicy(key, value);
