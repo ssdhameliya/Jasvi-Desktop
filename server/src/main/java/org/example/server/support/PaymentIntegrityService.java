@@ -297,7 +297,7 @@ public class PaymentIntegrityService {
                 ? new Object[]{type.name(), documentId}
                 : new Object[]{type.name(), documentId, excludedPaymentId};
         BigDecimal rounding = jdbc.queryForObject(
-                "SELECT COALESCE(SUM(a.rounding_adjustment),0) FROM bank_reconciliation_allocation a " +
+                "SELECT COALESCE(SUM(COALESCE(a.rounding_adjustment,0) + COALESCE(a.tds_amount,0)),0) FROM bank_reconciliation_allocation a " +
                         "JOIN payment_record p ON p.id=a.payment_record_id " +
                         "WHERE a.reversed_at IS NULL AND UPPER(p.document_type)=? AND p.document_id=?" + roundExclusion,
                 BigDecimal.class, roundArgs);

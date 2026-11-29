@@ -90,6 +90,18 @@ class PreAuthMfaSecurityContractTest {
                 "requestPasswordReset must confirm dispatch with a masked registered email");
     }
 
+    @Test
+    void sensitiveAdminDiagnosticsSupportAndBackupRoutesRequireProperAuthorities() throws Exception {
+        String source = Files.readString(resolveSecurityConfig());
+        assertTrue(source.contains("\"/api/admin/diagnostics/**\""), "diagnostics matcher missing");
+        assertTrue(source.contains("\"SYSTEM.VIEW\""), "diagnostics must require SYSTEM.VIEW or admin role");
+        assertTrue(source.contains("\"/api/admin/permissions/set\""), "permissions/set must be explicitly protected");
+        assertTrue(source.contains("\"/api/support/executive-briefing/trigger\""), "briefing trigger must be explicitly protected");
+        assertTrue(source.contains("\"/api/support/payments/*/email-status\""), "payment email-status must be explicitly protected");
+        assertTrue(source.contains("\"BACKUP.RESTORE\""), "backup restore routes must accept BACKUP.RESTORE");
+        assertTrue(source.contains("\"BACKUP.EXPORT\""), "recovery package route must accept BACKUP.EXPORT");
+    }
+
     private static Path resolveAuthService() {
         Path direct = Path.of("src/main/java/org/example/server/auth/AuthService.java");
         if (Files.exists(direct)) return direct;

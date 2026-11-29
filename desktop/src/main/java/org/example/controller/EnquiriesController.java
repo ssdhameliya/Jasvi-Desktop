@@ -258,15 +258,6 @@ public final class EnquiriesController implements ScreenLifecycle {
                             if (row != null) copyReference(row.dto);
                         })
                 );
-                if (!includeQuotation) {
-                    menu.getItems().addAll(
-                            new SeparatorMenuItem(),
-                            menuItem("Push to Website", "publish", () -> {
-                                EnquiryTableRow row = getTableRow() == null ? null : getTableRow().getItem();
-                                if (row != null) pushFeedbackToWebsite(row.dto);
-                            })
-                    );
-                }
             }
             @Override
             protected void updateItem(Void item, boolean empty) {
@@ -636,6 +627,16 @@ public final class EnquiriesController implements ScreenLifecycle {
             EnquiryApiClient.EnquiryRow enquiry,
             EnquiryApiClient.CustomerMatchResponse match) {
         List<EnquiryApiClient.CustomerCandidate> candidates = match.candidates() == null ? List.of() : match.candidates();
+        if (candidates.isEmpty()) {
+            try {
+                candidates = new org.example.service.PartyService().getByType("CUSTOMER").stream()
+                        .filter(org.example.model.Party::isActive)
+                        .map(p -> new EnquiryApiClient.CustomerCandidate(
+                                p.getId(), safe(p.getPartyCode()), safe(p.getName()), safe(p.getContactPerson()),
+                                safe(p.getPhone()), safe(p.getEmail()), p.isActive(), "", safe(p.getGstin()), p.isEnquiryOnly()))
+                        .toList();
+            } catch (Exception ignored) {}
+        }
         List<EnquiryApiClient.CustomerCandidate> flagged = candidates.stream()
                 .filter(c -> c.matchReason() != null && !c.matchReason().isBlank())
                 .toList();
@@ -659,7 +660,7 @@ public final class EnquiriesController implements ScreenLifecycle {
         cmbExisting.getItems().setAll(candidates);
         cmbExisting.getStyleClass().add("approved-input");
         cmbExisting.setMaxWidth(Double.MAX_VALUE);
-        cmbExisting.setConverter(new javafx.util.StringConverter<>() {
+        javafx.util.StringConverter<EnquiryApiClient.CustomerCandidate> customerCandidateConverter = new javafx.util.StringConverter<>() {
             @Override
             public String toString(EnquiryApiClient.CustomerCandidate c) {
                 if (c == null) return "";
@@ -674,6 +675,21 @@ public final class EnquiriesController implements ScreenLifecycle {
             }
             @Override
             public EnquiryApiClient.CustomerCandidate fromString(String s) { return null; }
+        };
+        cmbExisting.setConverter(customerCandidateConverter);
+        cmbExisting.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(EnquiryApiClient.CustomerCandidate item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : customerCandidateConverter.toString(item));
+            }
+        });
+        cmbExisting.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(EnquiryApiClient.CustomerCandidate item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? null : customerCandidateConverter.toString(item));
+            }
         });
         if (!flagged.isEmpty()) {
             cmbExisting.setValue(flagged.getFirst());
@@ -787,15 +803,6 @@ public final class EnquiriesController implements ScreenLifecycle {
         }
         LinkedRecordContext.open("QUOTATION", e.convertedQuotationId(), safe(e.convertedQuotationNo()), "VIEW", "Enquiry " + safe(e.enquiryNo()));
         NavigationManager.getInstance().loadPage("/fxml/pages/Quotations.fxml");
-    }
-
-    private void pushFeedbackToWebsite(EnquiryApiClient.EnquiryRow e) {
-        if (e == null) return;
-        AppDialogService.info(
-                feedbackTable != null ? feedbackTable : table,
-                "Push to Website",
-                "Push to Website action is registered for " + safe(e.enquiryNo())
-                        + ".\nWebsite publishing logic will be implemented in a later update.");
     }
 
     private void openWhatsApp(Node ownerNode, EnquiryApiClient.EnquiryRow e, Runnable onAfterSend) {

@@ -222,7 +222,8 @@ public class ClientRegistryController {
                 "success", true,
                 "expiryAlertsSent", res.expiryAlertsSent(),
                 "seatWarningsRaised", res.seatWarningsRaised(),
-                "offlineAlertsRaised", res.offlineAlertsRaised()
+                "offlineAlertsRaised", res.offlineAlertsRaised(),
+                "alertsDispatched", res.expiryAlertsSent() + res.seatWarningsRaised() + res.offlineAlertsRaised()
         );
     }
 

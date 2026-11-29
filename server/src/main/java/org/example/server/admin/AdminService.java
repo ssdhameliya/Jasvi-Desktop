@@ -351,8 +351,8 @@ public class AdminService {
             throw new IllegalArgumentException("Phone number is required");
         validateUniqueIdentity(request);
         boolean isTargetSuperAdmin = "SUPER_ADMIN".equalsIgnoreCase(assignedRole) || "superadmin".equalsIgnoreCase(request.username());
-        if (request.id() == null && !isSuperAdminCaller() && isTargetSuperAdmin) {
-            throw new SecurityException("Access denied: Only Super Admin can create superadmin accounts");
+        if (request.id() == null) {
+            requireSuperAdminIfTargetIsAdmin(assignedRole, request.username(), "create");
         }
         if (isTargetSuperAdmin && isSuperAdminCaller()) {
             jdbc.update("INSERT INTO application_setting(setting_key,setting_value,updated_at) VALUES('security.superadmin.mfa.enabled',?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=excluded.updated_at",
@@ -381,9 +381,8 @@ public class AdminService {
             boolean previousLocked = Boolean.TRUE.equals(jdbc.queryForObject(
                     "SELECT locked FROM users WHERE id=?", Boolean.class, request.id()));
             String previousRole = jdbc.queryForObject("SELECT COALESCE(role,'') FROM users WHERE id=?", String.class, request.id());
-            if (!isSuperAdminCaller() && ("SUPER_ADMIN".equalsIgnoreCase(previousRole) || "superadmin".equalsIgnoreCase(request.username()) || "SUPER_ADMIN".equalsIgnoreCase(assignedRole))) {
-                throw new SecurityException("Access denied: Only Super Admin can modify the superadmin account");
-            }
+            requireSuperAdminIfTargetIsAdmin(previousRole, request.username(), "modify");
+            requireSuperAdminIfTargetIsAdmin(assignedRole, request.username(), "modify");
             if (request.id() == CurrentUser.require().id() && previousRole != null && !assignedRole.equalsIgnoreCase(previousRole.trim()))
                 throw new IllegalArgumentException("You cannot change your own role. Another administrator must perform that change.");
             ensureActiveAdministratorRemains(request.id(), assignedRole, request.active(), request.locked());

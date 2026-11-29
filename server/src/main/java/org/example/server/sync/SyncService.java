@@ -10,8 +10,13 @@ import org.example.shared.sync.SyncItemRecord;
 import org.example.shared.sync.SyncItemStatus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -26,11 +31,21 @@ public class SyncService {
 
     private final OfflineSyncOutboxRepository outboxRepository;
     private final OfflineSyncAuditRepository auditRepository;
+    private TransactionTemplate requiresNewTx;
 
     public SyncService(OfflineSyncOutboxRepository outboxRepository,
                        OfflineSyncAuditRepository auditRepository) {
         this.outboxRepository = outboxRepository;
         this.auditRepository = auditRepository;
+    }
+
+    @Autowired(required = false)
+    void setTransactionManager(PlatformTransactionManager transactionManager) {
+        if (transactionManager != null) {
+            TransactionTemplate tpl = new TransactionTemplate(transactionManager);
+            tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = tpl;
+        }
     }
 
     /**
@@ -78,26 +93,17 @@ public class SyncService {
 
         for (SyncItemRecord item : request.items()) {
             try {
-                var existing = outboxRepository.findBySyncUuid(item.syncUuid());
-                if (existing.isPresent() && "SYNCED".equalsIgnoreCase(existing.get().getSyncStatus())) {
-                    statuses.add(new SyncItemStatus(item.syncUuid(), "SYNCED", existing.get().getEntityIdentifier(), "Already synchronized"));
+                SyncItemStatus itemStatus = (requiresNewTx != null && TransactionSynchronizationManager.isActualTransactionActive())
+                        ? requiresNewTx.execute(status -> processSingleSyncItem(item))
+                        : processSingleSyncItem(item);
+                statuses.add(itemStatus != null
+                        ? itemStatus
+                        : new SyncItemStatus(item.syncUuid(), "FAILED", item.entityIdentifier(), "Empty sync item result"));
+                if (itemStatus != null && "SYNCED".equals(itemStatus.status())) {
                     successCount++;
-                    continue;
+                } else {
+                    failureCount++;
                 }
-
-                OfflineSyncOutboxEntity record = existing.orElseGet(OfflineSyncOutboxEntity::new);
-                record.setSyncUuid(item.syncUuid());
-                record.setEntityType(item.entityType());
-                record.setAction(item.action());
-                record.setEntityIdentifier(item.entityIdentifier());
-                record.setPayload(item.payload());
-                record.setOriginWorkstation(item.originWorkstation());
-                record.setSyncStatus("SYNCED");
-                record.setSyncedAt(LocalDateTime.now());
-                outboxRepository.save(record);
-
-                statuses.add(new SyncItemStatus(item.syncUuid(), "SYNCED", item.entityIdentifier(), "Committed successfully"));
-                successCount++;
             } catch (Exception e) {
                 log.error("Failed to process sync item {}: {}", item.syncUuid(), e.getMessage(), e);
                 statuses.add(new SyncItemStatus(item.syncUuid(), "FAILED", item.entityIdentifier(), e.getMessage()));
@@ -125,6 +131,24 @@ public class SyncService {
             statuses,
             audit.getStatus()
         );
+    }
+
+    private SyncItemStatus processSingleSyncItem(SyncItemRecord item) {
+        var existing = outboxRepository.findBySyncUuid(item.syncUuid());
+        if (existing.isPresent() && "SYNCED".equalsIgnoreCase(existing.get().getSyncStatus())) {
+            return new SyncItemStatus(item.syncUuid(), "SYNCED", existing.get().getEntityIdentifier(), "Already synchronized");
+        }
+        OfflineSyncOutboxEntity record = existing.orElseGet(OfflineSyncOutboxEntity::new);
+        record.setSyncUuid(item.syncUuid());
+        record.setEntityType(item.entityType());
+        record.setAction(item.action());
+        record.setEntityIdentifier(item.entityIdentifier());
+        record.setPayload(item.payload());
+        record.setOriginWorkstation(item.originWorkstation());
+        record.setSyncStatus("SYNCED");
+        record.setSyncedAt(LocalDateTime.now());
+        outboxRepository.save(record);
+        return new SyncItemStatus(item.syncUuid(), "SYNCED", item.entityIdentifier(), "Committed successfully");
     }
 
     /**

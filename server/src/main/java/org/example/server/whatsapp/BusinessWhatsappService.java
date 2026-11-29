@@ -156,82 +156,91 @@ public class BusinessWhatsappService {
                 "WhatsApp server configuration updated", "Endpoint", "", dto.endpoint());
     }
 
-    @Transactional
     public List<WahaDtos.ChannelDto> listChannels() {
-        try {
-            // Purge dummy placeholder channels with blank phone number
-            List<WhatsappSenderChannelEntity> all = channelRepo.findAll();
-            for (var c : all) {
-                if (c.getPhoneNumber() == null || c.getPhoneNumber().isBlank() || "PRIMARY_WHATSAPP".equalsIgnoreCase(c.getChannelCode())) {
-                    channelRepo.delete(c);
+        List<WhatsappSenderChannelEntity> entities = requiresNewTx.execute(status -> {
+            try {
+                // Purge dummy placeholder channels with blank phone number
+                List<WhatsappSenderChannelEntity> all = channelRepo.findAll();
+                for (var c : all) {
+                    if (c.getPhoneNumber() == null || c.getPhoneNumber().isBlank() || "PRIMARY_WHATSAPP".equalsIgnoreCase(c.getChannelCode())) {
+                        channelRepo.delete(c);
+                    }
                 }
-            }
 
-            List<Map<String, Object>> lookupSenders = jdbc.queryForList(
-                    "SELECT lookup_value, description FROM lookup_master " +
-                    "WHERE (UPPER(lookup_type) = 'WHATSAPP_SENDER' OR UPPER(lookup_type) = 'WHATSAPP SENDERS' OR UPPER(lookup_type) = 'WHATSAPP_SENDERS') AND is_active = 1");
-            for (Map<String, Object> r : lookupSenders) {
-                if (r.get("lookup_value") != null) {
-                    String phone = r.get("lookup_value").toString().trim();
-                    String desc = r.get("description") != null ? r.get("description").toString().trim() : "WhatsApp Sender";
-                    if (!phone.isBlank()) {
-                        String digits = phone.replaceAll("[^0-9]", "");
-                        String channelCode = "WHA_" + digits;
-                        var existing = channelRepo.findByChannelCode(channelCode);
-                        if (existing.isPresent()) {
-                            WhatsappSenderChannelEntity ch = existing.get();
-                            ch.setIsActive(true);
-                            ch.setPhoneNumber(phone);
-                            if (ch.getDisplayName() == null || ch.getDisplayName().isBlank()) {
-                                ch.setDisplayName(desc.isBlank() ? ("WhatsApp " + phone) : desc);
+                List<Map<String, Object>> lookupSenders = jdbc.queryForList(
+                        "SELECT lookup_value, description FROM lookup_master " +
+                        "WHERE (UPPER(lookup_type) = 'WHATSAPP_SENDER' OR UPPER(lookup_type) = 'WHATSAPP SENDERS' OR UPPER(lookup_type) = 'WHATSAPP_SENDERS') AND is_active = 1");
+                for (Map<String, Object> r : lookupSenders) {
+                    if (r.get("lookup_value") != null) {
+                        String phone = r.get("lookup_value").toString().trim();
+                        String desc = r.get("description") != null ? r.get("description").toString().trim() : "WhatsApp Sender";
+                        if (!phone.isBlank()) {
+                            String digits = phone.replaceAll("[^0-9]", "");
+                            String channelCode = "WHA_" + digits;
+                            var existing = channelRepo.findByChannelCode(channelCode);
+                            if (existing.isPresent()) {
+                                WhatsappSenderChannelEntity ch = existing.get();
+                                ch.setIsActive(true);
+                                ch.setPhoneNumber(phone);
+                                if (ch.getDisplayName() == null || ch.getDisplayName().isBlank()) {
+                                    ch.setDisplayName(desc.isBlank() ? ("WhatsApp " + phone) : desc);
+                                }
+                                channelRepo.save(ch);
+                            } else {
+                                WhatsappSenderChannelEntity newCh = new WhatsappSenderChannelEntity();
+                                newCh.setChannelCode(channelCode);
+                                newCh.setDisplayName(desc.isBlank() ? ("WhatsApp " + phone) : desc);
+                                newCh.setPhoneNumber(phone);
+                                newCh.setSessionName("session_" + (digits.isBlank() ? "default" : digits));
+                                newCh.setIsActive(true);
+                                newCh.setIsDefault(channelRepo.count() == 0);
+                                channelRepo.save(newCh);
                             }
-                            channelRepo.save(ch);
-                        } else {
-                            WhatsappSenderChannelEntity newCh = new WhatsappSenderChannelEntity();
-                            newCh.setChannelCode(channelCode);
-                            newCh.setDisplayName(desc.isBlank() ? ("WhatsApp " + phone) : desc);
-                            newCh.setPhoneNumber(phone);
-                            newCh.setSessionName("session_" + (digits.isBlank() ? "default" : digits));
-                            newCh.setIsActive(true);
-                            newCh.setIsDefault(channelRepo.count() == 0);
-                            channelRepo.save(newCh);
                         }
                     }
                 }
-            }
-        } catch (Exception ignored) {}
+            } catch (Exception ignored) {}
 
-        List<WhatsappSenderChannelEntity> entities = channelRepo.findAllByIsActiveTrueOrderByIsDefaultDescDisplayNameAsc().stream()
-                .filter(c -> c.getPhoneNumber() != null && !c.getPhoneNumber().isBlank())
-                .toList();
+            return channelRepo.findAllByIsActiveTrueOrderByIsDefaultDescDisplayNameAsc().stream()
+                    .filter(c -> c.getPhoneNumber() != null && !c.getPhoneNumber().isBlank())
+                    .toList();
+        });
+        if (entities == null) entities = List.of();
 
-        // Check live session statuses if WAHA is configured
+        // Check live session statuses outside DB transactions so WAHA HTTP I/O never holds DB locks (Rule 10)
         WahaDtos.WahaSettingsDto settings = getSettings();
         Map<String, String> sessionStatuses = new HashMap<>();
         try {
             List<WahaDtos.SessionStatus> liveSessions = wahaClient.getSessions(settings.endpoint(), settings.apiKey());
             for (WahaDtos.SessionStatus s : liveSessions) {
-                sessionStatuses.put(s.name().toLowerCase(Locale.ROOT), s.status());
+                if (s.name() != null) sessionStatuses.put(s.name().toLowerCase(Locale.ROOT), s.status());
             }
         } catch (Exception ignored) {}
 
-        List<WahaDtos.ChannelDto> dtos = new ArrayList<>(entities.size());
-        for (WhatsappSenderChannelEntity ch : entities) {
-            if (ch.getSessionName() == null || "default".equalsIgnoreCase(ch.getSessionName())) {
-                String d = ch.getPhoneNumber() != null ? ch.getPhoneNumber().replaceAll("[^0-9]", "") : "";
-                if (!d.isBlank()) {
-                    ch.setSessionName("session_" + d);
-                    channelRepo.save(ch);
+        final List<WhatsappSenderChannelEntity> loaded = entities;
+        List<WahaDtos.ChannelDto> updatedDtos = requiresNewTx.execute(status -> {
+            List<WahaDtos.ChannelDto> dtos = new ArrayList<>(loaded.size());
+            for (WhatsappSenderChannelEntity ch : loaded) {
+                boolean dirty = false;
+                if (ch.getSessionName() == null || "default".equalsIgnoreCase(ch.getSessionName())) {
+                    String d = ch.getPhoneNumber() != null ? ch.getPhoneNumber().replaceAll("[^0-9]", "") : "";
+                    if (!d.isBlank()) {
+                        ch.setSessionName("session_" + d);
+                        dirty = true;
+                    }
                 }
+                String sessKey = ch.getSessionName() == null ? "" : ch.getSessionName().toLowerCase(Locale.ROOT);
+                String liveStatus = sessionStatuses.get(sessKey);
+                if (liveStatus != null && !liveStatus.equalsIgnoreCase(ch.getConnectionStatus())) {
+                    ch.setConnectionStatus(liveStatus.toUpperCase(Locale.ROOT));
+                    dirty = true;
+                }
+                if (dirty) channelRepo.save(ch);
+                dtos.add(toChannelDto(ch));
             }
-            String liveStatus = sessionStatuses.get(ch.getSessionName().toLowerCase(Locale.ROOT));
-            if (liveStatus != null && !liveStatus.equalsIgnoreCase(ch.getConnectionStatus())) {
-                ch.setConnectionStatus(liveStatus.toUpperCase(Locale.ROOT));
-                channelRepo.save(ch);
-            }
-            dtos.add(toChannelDto(ch));
-        }
-        return dtos;
+            return dtos;
+        });
+        return updatedDtos != null ? updatedDtos : List.of();
     }
 
     @Transactional

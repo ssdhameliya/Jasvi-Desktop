@@ -98,53 +98,6 @@ public class CreditDebitNoteService {
         String noteNo = generateNoteNumber("CN");
         LocalDate date = dto.noteDate() != null ? dto.noteDate() : LocalDate.now();
 
-        BigDecimal taxable = BigDecimal.ZERO;
-        BigDecimal cgst = BigDecimal.ZERO;
-        BigDecimal sgst = BigDecimal.ZERO;
-        BigDecimal igst = BigDecimal.ZERO;
-
-        List<CreditDebitNoteDtos.NoteLineDto> processedLines = new ArrayList<>();
-        if (dto.lines() != null) {
-            for (CreditDebitNoteDtos.NoteLineDto line : dto.lines()) {
-                BigDecimal qty = line.quantity() != null ? line.quantity() : BigDecimal.ONE;
-                BigDecimal price = line.unitPrice() != null ? line.unitPrice() : BigDecimal.ZERO;
-                BigDecimal lineTaxable = qty.multiply(price).setScale(2, RoundingMode.HALF_UP);
-                BigDecimal rate = line.gstRate() != null ? line.gstRate() : BigDecimal.ZERO;
-
-                BigDecimal lineCgst = line.cgstAmount() != null ? line.cgstAmount() : BigDecimal.ZERO;
-                BigDecimal lineSgst = line.sgstAmount() != null ? line.sgstAmount() : BigDecimal.ZERO;
-                BigDecimal lineIgst = line.igstAmount() != null ? line.igstAmount() : BigDecimal.ZERO;
-
-                if (lineCgst.compareTo(BigDecimal.ZERO) == 0 && lineSgst.compareTo(BigDecimal.ZERO) == 0 && lineIgst.compareTo(BigDecimal.ZERO) == 0 && rate.compareTo(BigDecimal.ZERO) > 0) {
-                    BigDecimal taxTotal = lineTaxable.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-                    if (isInterState(dto.partyGstin())) {
-                        lineIgst = taxTotal;
-                        lineCgst = BigDecimal.ZERO;
-                        lineSgst = BigDecimal.ZERO;
-                    } else {
-                        lineCgst = taxTotal.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
-                        lineSgst = taxTotal.subtract(lineCgst);
-                        lineIgst = BigDecimal.ZERO;
-                    }
-                }
-
-                taxable = taxable.add(lineTaxable);
-                cgst = cgst.add(lineCgst);
-                sgst = sgst.add(lineSgst);
-                igst = igst.add(lineIgst);
-
-                BigDecimal lineTotal = lineTaxable.add(lineCgst).add(lineSgst).add(lineIgst);
-                processedLines.add(new CreditDebitNoteDtos.NoteLineDto(
-                        null, line.itemId(), line.itemCode(), line.itemDescription(), line.hsnSac(),
-                        qty, price, rate, lineTaxable, lineCgst, lineSgst, lineIgst, lineTotal
-                ));
-            }
-        }
-
-        BigDecimal grossTotal = taxable.add(cgst).add(sgst).add(igst);
-        BigDecimal roundedTotal = grossTotal.setScale(0, RoundingMode.HALF_UP).setScale(2, RoundingMode.UNNECESSARY);
-        BigDecimal roundoff = roundedTotal.subtract(grossTotal);
-
         Long partyId = dto.partyId();
         String partyName = dto.partyName();
         String partyGstin = dto.partyGstin();
@@ -174,17 +127,7 @@ public class CreditDebitNoteService {
             }
         }
         if (partyId == null || partyId <= 0) {
-            try {
-                partyId = jdbc.queryForObject("SELECT id FROM party_master WHERE party_type = 'CUSTOMER' ORDER BY id ASC LIMIT 1", Long.class);
-            } catch (Exception ignored) { java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.DEBUG, "Suppressed exception: " + ignored.getMessage(), ignored); }
-            if (partyId == null) {
-                try {
-                    partyId = jdbc.queryForObject("SELECT id FROM party_master ORDER BY id ASC LIMIT 1", Long.class);
-                } catch (Exception ignored) { java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.DEBUG, "Suppressed exception: " + ignored.getMessage(), ignored); }
-            }
-        }
-        if (partyId == null || partyId <= 0) {
-            throw new IllegalArgumentException("A valid customer party is required for creating a Credit Note");
+            throw new IllegalArgumentException("A valid customer party (or matching invoice/name/GSTIN) is required for creating a Credit Note");
         }
         if (partyName == null || partyName.isBlank()) {
             try {
@@ -192,6 +135,60 @@ public class CreditDebitNoteService {
             } catch (Exception ignored) { java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.DEBUG, "Suppressed exception: " + ignored.getMessage(), ignored); }
             if (partyName == null) partyName = "Customer";
         }
+        if (partyGstin == null || partyGstin.isBlank()) {
+            try {
+                partyGstin = jdbc.queryForObject("SELECT gstin FROM party_master WHERE id = ?", String.class, partyId);
+            } catch (Exception ignored) { java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.DEBUG, "Suppressed exception: " + ignored.getMessage(), ignored); }
+        }
+
+        BigDecimal taxable = BigDecimal.ZERO;
+        BigDecimal cgst = BigDecimal.ZERO;
+        BigDecimal sgst = BigDecimal.ZERO;
+        BigDecimal igst = BigDecimal.ZERO;
+
+        List<CreditDebitNoteDtos.NoteLineDto> processedLines = new ArrayList<>();
+        if (dto.lines() != null) {
+            for (CreditDebitNoteDtos.NoteLineDto line : dto.lines()) {
+                BigDecimal qty = line.quantity() != null ? line.quantity() : BigDecimal.ONE;
+                BigDecimal price = line.unitPrice() != null ? line.unitPrice() : BigDecimal.ZERO;
+                BigDecimal lineTaxable = qty.multiply(price).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal rate = line.gstRate() != null ? line.gstRate() : BigDecimal.ZERO;
+
+                BigDecimal lineCgst = line.cgstAmount() != null ? line.cgstAmount() : BigDecimal.ZERO;
+                BigDecimal lineSgst = line.sgstAmount() != null ? line.sgstAmount() : BigDecimal.ZERO;
+                BigDecimal lineIgst = line.igstAmount() != null ? line.igstAmount() : BigDecimal.ZERO;
+
+                if (lineCgst.compareTo(BigDecimal.ZERO) == 0 && lineSgst.compareTo(BigDecimal.ZERO) == 0 && lineIgst.compareTo(BigDecimal.ZERO) == 0 && rate.compareTo(BigDecimal.ZERO) > 0) {
+                    BigDecimal taxTotal = lineTaxable.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                    if (isInterState(partyGstin)) {
+                        lineIgst = taxTotal;
+                        lineCgst = BigDecimal.ZERO;
+                        lineSgst = BigDecimal.ZERO;
+                    } else {
+                        lineCgst = taxTotal.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
+                        lineSgst = taxTotal.subtract(lineCgst);
+                        lineIgst = BigDecimal.ZERO;
+                    }
+                }
+
+                taxable = taxable.add(lineTaxable);
+                cgst = cgst.add(lineCgst);
+                sgst = sgst.add(lineSgst);
+                igst = igst.add(lineIgst);
+
+                BigDecimal lineTotal = lineTaxable.add(lineCgst).add(lineSgst).add(lineIgst);
+                processedLines.add(new CreditDebitNoteDtos.NoteLineDto(
+                        null, line.itemId(), line.itemCode(), line.itemDescription(), line.hsnSac(),
+                        qty, price, rate, lineTaxable, lineCgst, lineSgst, lineIgst, lineTotal
+                ));
+            }
+        }
+
+        BigDecimal grossTotal = taxable.add(cgst).add(sgst).add(igst);
+        BigDecimal roundedTotal = grossTotal.setScale(0, RoundingMode.HALF_UP).setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal roundoff = roundedTotal.subtract(grossTotal);
+
+        boolean adjustStock = Boolean.TRUE.equals(dto.stockReturned());
 
         Long headerId = jdbc.queryForObject("""
             INSERT INTO credit_note_header(
@@ -204,7 +201,7 @@ public class CreditDebitNoteService {
                 noteNo, date, dto.originalInvoiceNo(), partyId, partyName, partyGstin,
                 dto.reasonCode() != null ? dto.reasonCode() : "SALES_RETURN",
                 taxable, cgst, sgst, igst, roundoff, roundedTotal,
-                dto.stockReturned() != null ? dto.stockReturned() : true,
+                adjustStock,
                 "POSTED", dto.notes(), user != null ? user : "SYSTEM"
         );
 
@@ -221,7 +218,7 @@ public class CreditDebitNoteService {
                     line.cgstAmount(), line.sgstAmount(), line.igstAmount(), line.totalLineAmount()
             );
 
-            if (Boolean.TRUE.equals(dto.stockReturned())) {
+            if (adjustStock) {
                 try {
                     Long targetItemId = line.itemId();
                     if (targetItemId == null && line.itemCode() != null && !line.itemCode().isBlank()) {
@@ -235,7 +232,7 @@ public class CreditDebitNoteService {
                             itmCode = jdbc.queryForObject("SELECT item_code FROM item_master WHERE id = ?", String.class, targetItemId);
                         }
                         if (itmCode != null && !itmCode.isBlank()) {
-                            jdbc.update("UPDATE inventory_cost_state SET quantity = COALESCE(quantity, 0) + ?, last_updated_at = NOW() WHERE item_code = ?",
+                            jdbc.update("UPDATE inventory_cost_state SET quantity = COALESCE(quantity, 0) + ?, updated_at = NOW() WHERE item_code = ?",
                                     line.quantity(), itmCode);
                         }
                     }
@@ -327,53 +324,6 @@ public class CreditDebitNoteService {
         String noteNo = generateNoteNumber("DN");
         LocalDate date = dto.noteDate() != null ? dto.noteDate() : LocalDate.now();
 
-        BigDecimal taxable = BigDecimal.ZERO;
-        BigDecimal cgst = BigDecimal.ZERO;
-        BigDecimal sgst = BigDecimal.ZERO;
-        BigDecimal igst = BigDecimal.ZERO;
-
-        List<CreditDebitNoteDtos.NoteLineDto> processedLines = new ArrayList<>();
-        if (dto.lines() != null) {
-            for (CreditDebitNoteDtos.NoteLineDto line : dto.lines()) {
-                BigDecimal qty = line.quantity() != null ? line.quantity() : BigDecimal.ONE;
-                BigDecimal cost = line.unitPrice() != null ? line.unitPrice() : BigDecimal.ZERO;
-                BigDecimal lineTaxable = qty.multiply(cost).setScale(2, RoundingMode.HALF_UP);
-                BigDecimal rate = line.gstRate() != null ? line.gstRate() : BigDecimal.ZERO;
-
-                BigDecimal lineCgst = line.cgstAmount() != null ? line.cgstAmount() : BigDecimal.ZERO;
-                BigDecimal lineSgst = line.sgstAmount() != null ? line.sgstAmount() : BigDecimal.ZERO;
-                BigDecimal lineIgst = line.igstAmount() != null ? line.igstAmount() : BigDecimal.ZERO;
-
-                if (lineCgst.compareTo(BigDecimal.ZERO) == 0 && lineSgst.compareTo(BigDecimal.ZERO) == 0 && lineIgst.compareTo(BigDecimal.ZERO) == 0 && rate.compareTo(BigDecimal.ZERO) > 0) {
-                    BigDecimal taxTotal = lineTaxable.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-                    if (isInterState(dto.supplierGstin())) {
-                        lineIgst = taxTotal;
-                        lineCgst = BigDecimal.ZERO;
-                        lineSgst = BigDecimal.ZERO;
-                    } else {
-                        lineCgst = taxTotal.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
-                        lineSgst = taxTotal.subtract(lineCgst);
-                        lineIgst = BigDecimal.ZERO;
-                    }
-                }
-
-                taxable = taxable.add(lineTaxable);
-                cgst = cgst.add(lineCgst);
-                sgst = sgst.add(lineSgst);
-                igst = igst.add(lineIgst);
-
-                BigDecimal lineTotal = lineTaxable.add(lineCgst).add(lineSgst).add(lineIgst);
-                processedLines.add(new CreditDebitNoteDtos.NoteLineDto(
-                        null, line.itemId(), line.itemCode(), line.itemDescription(), line.hsnSac(),
-                        qty, cost, rate, lineTaxable, lineCgst, lineSgst, lineIgst, lineTotal
-                ));
-            }
-        }
-
-        BigDecimal grossTotal = taxable.add(cgst).add(sgst).add(igst);
-        BigDecimal roundedTotal = grossTotal.setScale(0, RoundingMode.HALF_UP).setScale(2, RoundingMode.UNNECESSARY);
-        BigDecimal roundoff = roundedTotal.subtract(grossTotal);
-
         Long supplierId = dto.supplierId();
         String supplierName = dto.supplierName();
         String supplierGstin = dto.supplierGstin();
@@ -403,17 +353,7 @@ public class CreditDebitNoteService {
             }
         }
         if (supplierId == null || supplierId <= 0) {
-            try {
-                supplierId = jdbc.queryForObject("SELECT id FROM party_master WHERE party_type = 'SUPPLIER' ORDER BY id ASC LIMIT 1", Long.class);
-            } catch (Exception ignored) { java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.DEBUG, "Suppressed exception: " + ignored.getMessage(), ignored); }
-            if (supplierId == null) {
-                try {
-                    supplierId = jdbc.queryForObject("SELECT id FROM party_master ORDER BY id ASC LIMIT 1", Long.class);
-                } catch (Exception ignored) { java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.DEBUG, "Suppressed exception: " + ignored.getMessage(), ignored); }
-            }
-        }
-        if (supplierId == null || supplierId <= 0) {
-            throw new IllegalArgumentException("A valid supplier party is required for creating a Debit Note");
+            throw new IllegalArgumentException("A valid supplier party (or matching bill/name/GSTIN) is required for creating a Debit Note");
         }
         if (supplierName == null || supplierName.isBlank()) {
             try {
@@ -421,6 +361,60 @@ public class CreditDebitNoteService {
             } catch (Exception ignored) { java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.DEBUG, "Suppressed exception: " + ignored.getMessage(), ignored); }
             if (supplierName == null) supplierName = "Supplier";
         }
+        if (supplierGstin == null || supplierGstin.isBlank()) {
+            try {
+                supplierGstin = jdbc.queryForObject("SELECT gstin FROM party_master WHERE id = ?", String.class, supplierId);
+            } catch (Exception ignored) { java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.DEBUG, "Suppressed exception: " + ignored.getMessage(), ignored); }
+        }
+
+        BigDecimal taxable = BigDecimal.ZERO;
+        BigDecimal cgst = BigDecimal.ZERO;
+        BigDecimal sgst = BigDecimal.ZERO;
+        BigDecimal igst = BigDecimal.ZERO;
+
+        List<CreditDebitNoteDtos.NoteLineDto> processedLines = new ArrayList<>();
+        if (dto.lines() != null) {
+            for (CreditDebitNoteDtos.NoteLineDto line : dto.lines()) {
+                BigDecimal qty = line.quantity() != null ? line.quantity() : BigDecimal.ONE;
+                BigDecimal cost = line.unitPrice() != null ? line.unitPrice() : BigDecimal.ZERO;
+                BigDecimal lineTaxable = qty.multiply(cost).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal rate = line.gstRate() != null ? line.gstRate() : BigDecimal.ZERO;
+
+                BigDecimal lineCgst = line.cgstAmount() != null ? line.cgstAmount() : BigDecimal.ZERO;
+                BigDecimal lineSgst = line.sgstAmount() != null ? line.sgstAmount() : BigDecimal.ZERO;
+                BigDecimal lineIgst = line.igstAmount() != null ? line.igstAmount() : BigDecimal.ZERO;
+
+                if (lineCgst.compareTo(BigDecimal.ZERO) == 0 && lineSgst.compareTo(BigDecimal.ZERO) == 0 && lineIgst.compareTo(BigDecimal.ZERO) == 0 && rate.compareTo(BigDecimal.ZERO) > 0) {
+                    BigDecimal taxTotal = lineTaxable.multiply(rate).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+                    if (isInterState(supplierGstin)) {
+                        lineIgst = taxTotal;
+                        lineCgst = BigDecimal.ZERO;
+                        lineSgst = BigDecimal.ZERO;
+                    } else {
+                        lineCgst = taxTotal.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
+                        lineSgst = taxTotal.subtract(lineCgst);
+                        lineIgst = BigDecimal.ZERO;
+                    }
+                }
+
+                taxable = taxable.add(lineTaxable);
+                cgst = cgst.add(lineCgst);
+                sgst = sgst.add(lineSgst);
+                igst = igst.add(lineIgst);
+
+                BigDecimal lineTotal = lineTaxable.add(lineCgst).add(lineSgst).add(lineIgst);
+                processedLines.add(new CreditDebitNoteDtos.NoteLineDto(
+                        null, line.itemId(), line.itemCode(), line.itemDescription(), line.hsnSac(),
+                        qty, cost, rate, lineTaxable, lineCgst, lineSgst, lineIgst, lineTotal
+                ));
+            }
+        }
+
+        BigDecimal grossTotal = taxable.add(cgst).add(sgst).add(igst);
+        BigDecimal roundedTotal = grossTotal.setScale(0, RoundingMode.HALF_UP).setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal roundoff = roundedTotal.subtract(grossTotal);
+
+        boolean adjustStock = Boolean.TRUE.equals(dto.stockReturned());
 
         Long headerId = jdbc.queryForObject("""
             INSERT INTO debit_note_header(
@@ -433,7 +427,7 @@ public class CreditDebitNoteService {
                 noteNo, date, dto.originalBillNo(), supplierId, supplierName, supplierGstin,
                 dto.reasonCode() != null ? dto.reasonCode() : "PURCHASE_RETURN",
                 taxable, cgst, sgst, igst, roundoff, roundedTotal,
-                dto.stockReturned() != null ? dto.stockReturned() : true,
+                adjustStock,
                 "POSTED", dto.notes(), user != null ? user : "SYSTEM"
         );
 
@@ -450,7 +444,7 @@ public class CreditDebitNoteService {
                     line.cgstAmount(), line.sgstAmount(), line.igstAmount(), line.totalLineAmount()
             );
 
-            if (Boolean.TRUE.equals(dto.stockReturned())) {
+            if (adjustStock) {
                 try {
                     Long targetItemId = line.itemId();
                     if (targetItemId == null && line.itemCode() != null && !line.itemCode().isBlank()) {
@@ -464,7 +458,7 @@ public class CreditDebitNoteService {
                             itmCode = jdbc.queryForObject("SELECT item_code FROM item_master WHERE id = ?", String.class, targetItemId);
                         }
                         if (itmCode != null && !itmCode.isBlank()) {
-                            jdbc.update("UPDATE inventory_cost_state SET quantity = GREATEST(0, COALESCE(quantity, 0) - ?), last_updated_at = NOW() WHERE item_code = ?",
+                            jdbc.update("UPDATE inventory_cost_state SET quantity = GREATEST(0, COALESCE(quantity, 0) - ?), updated_at = NOW() WHERE item_code = ?",
                                     line.quantity(), itmCode);
                         }
                     }
@@ -690,6 +684,14 @@ public class CreditDebitNoteService {
                         try {
                             jdbc.update("UPDATE item_master SET opening_stock = GREATEST(0, COALESCE(opening_stock, 0) - ?) WHERE id = ?",
                                     line.quantity(), line.itemId());
+                            String itmCode = line.itemCode();
+                            if (itmCode == null || itmCode.isBlank()) {
+                                itmCode = jdbc.queryForObject("SELECT item_code FROM item_master WHERE id = ?", String.class, line.itemId());
+                            }
+                            if (itmCode != null && !itmCode.isBlank()) {
+                                jdbc.update("UPDATE inventory_cost_state SET quantity = GREATEST(0, COALESCE(quantity, 0) - ?), updated_at = NOW() WHERE item_code = ?",
+                                        line.quantity(), itmCode);
+                            }
                         } catch (Exception e) {
                             auditService.log("CREDIT_NOTE", id, "WARN", "Could not reverse stock for item " + line.itemId() + ": " + e.getMessage());
                         }
@@ -750,6 +752,14 @@ public class CreditDebitNoteService {
                         try {
                             jdbc.update("UPDATE item_master SET opening_stock = COALESCE(opening_stock, 0) + ? WHERE id = ?",
                                     line.quantity(), line.itemId());
+                            String itmCode = line.itemCode();
+                            if (itmCode == null || itmCode.isBlank()) {
+                                itmCode = jdbc.queryForObject("SELECT item_code FROM item_master WHERE id = ?", String.class, line.itemId());
+                            }
+                            if (itmCode != null && !itmCode.isBlank()) {
+                                jdbc.update("UPDATE inventory_cost_state SET quantity = COALESCE(quantity, 0) + ?, updated_at = NOW() WHERE item_code = ?",
+                                        line.quantity(), itmCode);
+                            }
                         } catch (Exception e) {
                             auditService.log("DEBIT_NOTE", id, "WARN", "Could not restore stock for item " + line.itemId() + ": " + e.getMessage());
                         }

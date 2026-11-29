@@ -83,6 +83,7 @@ public final class UiTaskExecutor {
     private static final Map<String, Long> READ_TOKENS = new ConcurrentHashMap<>();
     private static final Map<String, Future<?>> ACTIVE_ACTIONS = new ConcurrentHashMap<>();
     private static final Map<String, String> ACTIVE_TITLES = new ConcurrentHashMap<>();
+    private static final Map<String, Runnable> READ_CLEANUPS = new ConcurrentHashMap<>();
     private static final ReadOnlyIntegerWrapper ACTIVE_TASK_COUNT = new ReadOnlyIntegerWrapper(0);
     private static final ReadOnlyBooleanWrapper BUSY = new ReadOnlyBooleanWrapper(false);
     private static final javafx.beans.property.ReadOnlyStringWrapper ACTIVE_DESCRIPTION =
@@ -157,6 +158,15 @@ public final class UiTaskExecutor {
             Callable<T> work,
             Consumer<T> onSuccess,
             Consumer<Throwable> onFailure) {
+        submitLatestInternal(key, work, onSuccess, onFailure, null);
+    }
+
+    private static <T> void submitLatestInternal(
+            String key,
+            Callable<T> work,
+            Consumer<T> onSuccess,
+            Consumer<Throwable> onFailure,
+            Runnable onTerminalCleanup) {
 
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(work, "work");
@@ -164,10 +174,21 @@ public final class UiTaskExecutor {
         cancel(key);
         long token = TASK_ID.incrementAndGet();
         READ_TOKENS.put(key, token);
+        if (onTerminalCleanup != null) {
+            READ_CLEANUPS.put(key, onTerminalCleanup);
+        }
+        java.util.concurrent.atomic.AtomicBoolean released = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable releaseOnce = () -> {
+            if (onTerminalCleanup != null && released.compareAndSet(false, true)) {
+                READ_CLEANUPS.remove(key, onTerminalCleanup);
+                onTerminalCleanup.run();
+            }
+        };
 
         FutureTask<Void> task = new FutureTask<>(() -> {
             String operation = "background-read:" + key;
             PerformanceMonitor.start(operation);
+            boolean handedToFx = false;
             try {
                 T result = work.call();
                 if (Thread.currentThread().isInterrupted()) {
@@ -181,18 +202,35 @@ public final class UiTaskExecutor {
                 }
 
                 PerformanceMonitor.event("background-apply-queued", key);
-                Platform.runLater(() -> applyReadSuccess(key, token, result, onSuccess, onFailure));
+                handedToFx = true;
+                Platform.runLater(() -> {
+                    try {
+                        applyReadSuccess(key, token, result, onSuccess, onFailure);
+                    } finally {
+                        releaseOnce.run();
+                    }
+                });
             } catch (Throwable error) {
                 if (error instanceof InterruptedException) {
                     Thread.currentThread().interrupt();
                     logSkipped(key, token, "interrupted");
                     cleanupReadIfCurrent(key, token);
                 } else if (isCurrentRead(key, token)) {
-                    Platform.runLater(() -> applyReadFailure(key, token, error, onFailure));
+                    handedToFx = true;
+                    Platform.runLater(() -> {
+                        try {
+                            applyReadFailure(key, token, error, onFailure);
+                        } finally {
+                            releaseOnce.run();
+                        }
+                    });
                 } else {
                     logSkipped(key, token, "superseded-after-failure");
                 }
             } finally {
+                if (!handedToFx) {
+                    releaseOnce.run();
+                }
                 PerformanceMonitor.finish(operation);
             }
             return null;
@@ -207,6 +245,7 @@ public final class UiTaskExecutor {
             ACTIVE_TITLES.remove(key);
             ACTIVE_READS.remove(key, task);
             cleanupReadIfCurrent(key, token);
+            releaseOnce.run();
             notifyTaskStateChanged();
             notifyFailure(onFailure, rejected);
         }
@@ -235,16 +274,9 @@ public final class UiTaskExecutor {
             Callable<T> work,
             Consumer<T> onSuccess,
             Consumer<Throwable> onFailure) {
-        LoadingOverlayHelper.show(hostNode, message);
-        submitLatest(key, work,
-                result -> {
-                    LoadingOverlayHelper.hide(hostNode);
-                    if (onSuccess != null) onSuccess.accept(result);
-                },
-                error -> {
-                    LoadingOverlayHelper.hide(hostNode);
-                    if (onFailure != null) onFailure.accept(error);
-                });
+        long overlayToken = LoadingOverlayHelper.acquire(hostNode, message);
+        submitLatestInternal(key, work, onSuccess, onFailure,
+                () -> LoadingOverlayHelper.release(hostNode, overlayToken));
     }
 
     /**
@@ -271,16 +303,14 @@ public final class UiTaskExecutor {
             Callable<T> work,
             Consumer<T> onSuccess,
             Consumer<Throwable> onFailure) {
-        LoadingOverlayHelper.show(hostNode, message);
-        submitAction(key, work,
-                result -> {
-                    LoadingOverlayHelper.hide(hostNode);
-                    if (onSuccess != null) onSuccess.accept(result);
-                },
-                error -> {
-                    LoadingOverlayHelper.hide(hostNode);
-                    if (onFailure != null) onFailure.accept(error);
-                });
+        long overlayToken = LoadingOverlayHelper.acquire(hostNode, message);
+        java.util.concurrent.atomic.AtomicBoolean released = new java.util.concurrent.atomic.AtomicBoolean();
+        Runnable releaseOverlay = () -> {
+            if (released.compareAndSet(false, true)) {
+                LoadingOverlayHelper.release(hostNode, overlayToken);
+            }
+        };
+        submitReliableInternal(key, work, onSuccess, onFailure, ACTION_EXECUTOR, "background-action:", releaseOverlay);
     }
 
     /**
@@ -315,6 +345,17 @@ public final class UiTaskExecutor {
             Consumer<Throwable> onFailure,
             ThreadPoolExecutor executor,
             String operationPrefix) {
+        submitReliableInternal(key, work, onSuccess, onFailure, executor, operationPrefix, null);
+    }
+
+    private static <T> void submitReliableInternal(
+            String key,
+            Callable<T> work,
+            Consumer<T> onSuccess,
+            Consumer<Throwable> onFailure,
+            ThreadPoolExecutor executor,
+            String operationPrefix,
+            Runnable onTerminalCleanup) {
 
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(work, "work");
@@ -322,12 +363,30 @@ public final class UiTaskExecutor {
         FutureTask<Void> task = new FutureTask<>(() -> {
             String operation = operationPrefix + key;
             PerformanceMonitor.start(operation);
+            boolean handedToFx = false;
             try {
                 T result = work.call();
-                Platform.runLater(() -> applyActionSuccess(key, result, onSuccess, onFailure));
+                handedToFx = true;
+                Platform.runLater(() -> {
+                    try {
+                        applyActionSuccess(key, result, onSuccess, onFailure);
+                    } finally {
+                        if (onTerminalCleanup != null) onTerminalCleanup.run();
+                    }
+                });
             } catch (Throwable error) {
-                Platform.runLater(() -> applyActionFailure(key, error, onFailure));
+                handedToFx = true;
+                Platform.runLater(() -> {
+                    try {
+                        applyActionFailure(key, error, onFailure);
+                    } finally {
+                        if (onTerminalCleanup != null) onTerminalCleanup.run();
+                    }
+                });
             } finally {
+                if (!handedToFx && onTerminalCleanup != null) {
+                    onTerminalCleanup.run();
+                }
                 PerformanceMonitor.finish(operation);
             }
             return null;
@@ -337,6 +396,7 @@ public final class UiTaskExecutor {
         Future<?> existing = ACTIVE_ACTIONS.putIfAbsent(key, task);
         if (existing != null) {
             ACTIVE_TITLES.remove(key);
+            if (onTerminalCleanup != null) onTerminalCleanup.run();
             notifyFailure(onFailure, new IllegalStateException("This action is already in progress."));
             return;
         }
@@ -347,6 +407,7 @@ public final class UiTaskExecutor {
         } catch (RejectedExecutionException rejected) {
             ACTIVE_TITLES.remove(key);
             ACTIVE_ACTIONS.remove(key, task);
+            if (onTerminalCleanup != null) onTerminalCleanup.run();
             notifyTaskStateChanged();
             notifyFailure(onFailure, new RejectedExecutionException(
                     "The action queue is busy. The action was not submitted; please retry.", rejected));
@@ -516,10 +577,14 @@ public final class UiTaskExecutor {
     public static void cancel(String key) {
         READ_TOKENS.remove(key);
         ACTIVE_TITLES.remove(key);
+        Runnable cleanup = READ_CLEANUPS.remove(key);
         Future<?> previous = ACTIVE_READS.remove(key);
         if (previous != null) {
             previous.cancel(true);
             notifyTaskStateChanged();
+        }
+        if (cleanup != null) {
+            cleanup.run();
         }
     }
 
@@ -538,6 +603,9 @@ public final class UiTaskExecutor {
             if (future != null) future.cancel(true);
         }
         ACTIVE_READS.clear();
+        var cleanups = java.util.List.copyOf(READ_CLEANUPS.values());
+        READ_CLEANUPS.clear();
+        cleanups.forEach(Runnable::run);
         notifyTaskStateChanged();
     }
 

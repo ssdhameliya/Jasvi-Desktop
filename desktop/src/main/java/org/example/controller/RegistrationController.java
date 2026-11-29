@@ -25,9 +25,9 @@ public class RegistrationController implements ScreenLifecycle {
     @FXML private StackPane brandLogoBox,brandMarkBox,registrationCenterHost;
     @FXML private VBox brandPanel;
     @FXML private Label lblBrandMark,lblBrandName,lblBrandTagline,lblBrandDescription,lblVersion,lblMessage,
-            lblNameError,lblUsernameError,lblEmailError,lblRoleError,lblPasswordError,lblConfirmError,
+            lblNameError,lblUsernameError,lblEmailError,lblPhoneError,lblRoleError,lblPasswordError,lblConfirmError,
             lblCaptchaQuestion,lblCaptchaError,lblOtpError,lblAuthenticatorStatus;
-    @FXML private TextField txtName,txtUsername,txtEmail,txtCaptcha,txtOtp,txtRole;
+    @FXML private TextField txtName,txtUsername,txtEmail,txtPhone,txtCaptcha,txtOtp,txtRole;
     @FXML private PasswordField txtPassword,txtConfirm;
     @FXML private Button btnRefreshCaptcha,btnSendOtp,btnVerifyEmail,btnBack;
 
@@ -78,7 +78,7 @@ public class RegistrationController implements ScreenLifecycle {
     @FXML private void sendOtp(){
         if(!validateAccount())return;
         if(txtCaptcha.getText()==null||txtCaptcha.getText().isBlank()){fieldError(txtCaptcha,lblCaptchaError,"CAPTCHA answer is required.");return;}
-        pending=new AppUser();pending.setFullName(txtName.getText().trim());pending.setUsername(txtUsername.getText().trim());pending.setEmail(txtEmail.getText().trim());pending.setPassword(txtPassword.getText());pending.setRole(registrationRole.code());pending.setMfaEnabled(true);
+        pending=new AppUser();pending.setFullName(txtName.getText().trim());pending.setUsername(txtUsername.getText().trim());pending.setEmail(txtEmail.getText().trim());pending.setPhone(txtPhone==null?"":txtPhone.getText().trim());pending.setPassword(txtPassword.getText());pending.setRole(registrationRole.code());pending.setMfaEnabled(true);
         try{
             var c=users.requestRegistrationOtp(pending,captchaId,txtCaptcha.getText().trim());
             challengeId=c.challengeId();
@@ -146,11 +146,13 @@ public class RegistrationController implements ScreenLifecycle {
     }
 
     private boolean validateAccount(){
-        clear(lblNameError,txtName);clear(lblUsernameError,txtUsername);clear(lblEmailError,txtEmail);clear(lblPasswordError,txtPassword);clear(lblConfirmError,txtConfirm);clear(lblRoleError,txtRole);
+        clear(lblNameError,txtName);clear(lblUsernameError,txtUsername);clear(lblEmailError,txtEmail);if(lblPhoneError!=null&&txtPhone!=null)clear(lblPhoneError,txtPhone);clear(lblPasswordError,txtPassword);clear(lblConfirmError,txtConfirm);clear(lblRoleError,txtRole);
         boolean ok=true;
         if(blank(txtName)){fieldError(txtName,lblNameError,"Full name is required.");ok=false;}
         if(blank(txtUsername)){fieldError(txtUsername,lblUsernameError,"Username is required.");ok=false;}
         if(blank(txtEmail)||!EMAIL.matcher(txtEmail.getText().trim()).matches()){fieldError(txtEmail,lblEmailError,"Valid email is required.");ok=false;}
+        String phoneDigits=txtPhone==null||txtPhone.getText()==null?"":txtPhone.getText().replaceAll("[^0-9]","");
+        if(txtPhone!=null&&(blank(txtPhone)||phoneDigits.length()<7||phoneDigits.length()>15)){fieldError(txtPhone,lblPhoneError,"Valid phone number is required (7-15 digits).");ok=false;}
         if(registrationRole==null||"ADMIN".equalsIgnoreCase(registrationRole.code())){fieldError(txtRole,lblRoleError,"Administrator accounts cannot be self-registered.");ok=false;}
         if(blank(txtPassword)||txtPassword.getText().length()<8||!txtPassword.getText().matches(".*[A-Za-z].*")||!txtPassword.getText().matches(".*[0-9].*")){fieldError(txtPassword,lblPasswordError,"Use 8+ characters with a letter and number.");ok=false;}
         if(!txtPassword.getText().equals(txtConfirm.getText())){fieldError(txtConfirm,lblConfirmError,"Passwords do not match.");ok=false;}

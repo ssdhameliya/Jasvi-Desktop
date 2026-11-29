@@ -175,7 +175,7 @@ public final class AuthApiClient {
 
     public void register(AppUser user) {
         OperationResponse response = post("/api/auth/register",
-                new RegisterRequest(user.getUsername(), user.getPassword(), user.getFullName(), user.getEmail(), user.getRole(),
+                new RegisterRequest(user.getUsername(), user.getPassword(), user.getFullName(), user.getEmail(), user.getPhone(), user.getRole(),
                         user.isMfaEnabled()),
                 OperationResponse.class);
         if (response == null || !response.success()) {
@@ -194,14 +194,14 @@ public final class AuthApiClient {
 
     public ChallengeResponse requestRegistrationOtp(AppUser user,String captchaChallengeId,String captchaAnswer) {
         ChallengeResponse response=post("/api/auth/registration/request",
-                new RegistrationOtpRequest(user.getUsername(),user.getFullName(),user.getEmail(),user.getRole(),true,captchaChallengeId,captchaAnswer),ChallengeResponse.class);
+                new RegistrationOtpRequest(user.getUsername(),user.getFullName(),user.getEmail(),user.getPhone(),user.getRole(),true,captchaChallengeId,captchaAnswer),ChallengeResponse.class);
         if(response==null||!response.success())throw new IllegalStateException(response==null?"Registration verification failed":response.message());
         return response;
     }
 
     public RegistrationMfaSetupResponse verifyRegistrationEmail(AppUser user,String challengeId,String otp) {
         RegistrationMfaSetupResponse response=post("/api/auth/registration/email/verify",
-                new RegistrationEmailVerifyRequest(challengeId,otp,user.getUsername(),user.getPassword(),user.getFullName(),user.getEmail(),user.getRole(),true),RegistrationMfaSetupResponse.class);
+                new RegistrationEmailVerifyRequest(challengeId,otp,user.getUsername(),user.getPassword(),user.getFullName(),user.getEmail(),user.getPhone(),user.getRole(),true),RegistrationMfaSetupResponse.class);
         if(response==null||!response.success())throw new IllegalStateException(response==null?"Email verification failed":response.message());
         return response;
     }
@@ -504,11 +504,24 @@ public final class AuthApiClient {
     public record UserIdRequest(int userId) {}
     public record ChangePasswordRequest(int userId, String currentPassword, String password) {}
     public record ChangePasswordResponse(boolean success, String message, String accessToken, String expiresAt) {}
-    public record RegisterRequest(String username, String password, String fullName, String email, String role,
-                                  boolean mfaEnabled) {}
+    public record RegisterRequest(String username, String password, String fullName, String email, String phone,
+                                  String role, boolean mfaEnabled) {
+        public RegisterRequest(String username, String password, String fullName, String email, String role,
+                               boolean mfaEnabled) {
+            this(username, password, fullName, email, "", role, mfaEnabled);
+        }
+    }
     public record CaptchaResponse(String challengeId,String question,String expiresIn) {}
-    public record RegistrationOtpRequest(String username,String fullName,String email,String role,boolean mfaEnabled,String captchaChallengeId,String captchaAnswer) {}
-    public record RegistrationEmailVerifyRequest(String challengeId,String otp,String username,String password,String fullName,String email,String role,boolean mfaEnabled) {}
+    public record RegistrationOtpRequest(String username,String fullName,String email,String phone,String role,boolean mfaEnabled,String captchaChallengeId,String captchaAnswer) {
+        public RegistrationOtpRequest(String username,String fullName,String email,String role,boolean mfaEnabled,String captchaChallengeId,String captchaAnswer) {
+            this(username, fullName, email, "", role, mfaEnabled, captchaChallengeId, captchaAnswer);
+        }
+    }
+    public record RegistrationEmailVerifyRequest(String challengeId,String otp,String username,String password,String fullName,String email,String phone,String role,boolean mfaEnabled) {
+        public RegistrationEmailVerifyRequest(String challengeId,String otp,String username,String password,String fullName,String email,String role,boolean mfaEnabled) {
+            this(challengeId, otp, username, password, fullName, email, "", role, mfaEnabled);
+        }
+    }
     public record RegistrationMfaSetupResponse(boolean success,Long registrationId,String manualSecret,String provisioningUri,String message) {}
     public record RegistrationMfaCompleteRequest(long registrationId,String otp) {}
     public record PasswordResetOtpRequest(String identity, String captchaChallengeId, String captchaAnswer) {

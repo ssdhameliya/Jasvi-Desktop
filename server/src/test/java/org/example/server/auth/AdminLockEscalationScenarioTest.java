@@ -336,15 +336,17 @@ class AdminLockEscalationScenarioTest {
         when(f.otp.issue(eq(AuthOtpService.Purpose.PASSWORD_RESET), eq("user:31"), eq(""), eq(31), eq("a31@example.com"), eq(f.mail)))
                 .thenReturn(new AuthOtpService.Issued("chal-31", true));
 
+        when(f.captcha.verify("chal-cap", "10")).thenReturn(true);
+
         // 1. ADMIN_CONTROLLED -> Admin exempted -> totpRequired=false
         f.db.policy = "ADMIN_CONTROLLED";
-        AuthDtos.ChallengeResponse controlledResp = f.service.requestPasswordReset(new AuthDtos.PasswordResetOtpRequest("admin31"));
+        AuthDtos.ChallengeResponse controlledResp = f.service.requestPasswordReset(new AuthDtos.PasswordResetOtpRequest("admin31", "chal-cap", "10"));
         assertTrue(controlledResp.success());
         assertFalse(controlledResp.totpRequired(), "Exempted ADMIN under ADMIN_CONTROLLED must disable TOTP on Forgot Password screen");
 
         // 2. REQUIRED -> Admin has MFA on + active secret -> totpRequired=true
         f.db.policy = "REQUIRED";
-        AuthDtos.ChallengeResponse requiredResp = f.service.requestPasswordReset(new AuthDtos.PasswordResetOtpRequest("admin31"));
+        AuthDtos.ChallengeResponse requiredResp = f.service.requestPasswordReset(new AuthDtos.PasswordResetOtpRequest("admin31", "chal-cap", "10"));
         assertTrue(requiredResp.success());
         assertTrue(requiredResp.totpRequired(), "ADMIN with active MFA under REQUIRED must enable TOTP field");
 

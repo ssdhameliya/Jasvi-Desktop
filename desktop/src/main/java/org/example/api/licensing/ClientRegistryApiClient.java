@@ -197,19 +197,19 @@ public class ClientRegistryApiClient {
     }
 
     public Map<String, Object> kickClientUser(String machineId, String username) {
-        return post("/api/license/registry/clients/" + machineId + "/users/" + username + "/kick", Map.of(), new TypeReference<>() {});
+        return post("/api/license/registry/clients/" + enc(machineId) + "/users/" + enc(username) + "/kick", Map.of(), new TypeReference<>() {});
     }
 
     public Map<String, Object> lockClientUser(String machineId, String username) {
-        return post("/api/license/registry/clients/" + machineId + "/users/" + username + "/lock", Map.of(), new TypeReference<>() {});
+        return post("/api/license/registry/clients/" + enc(machineId) + "/users/" + enc(username) + "/lock", Map.of(), new TypeReference<>() {});
     }
 
     public Map<String, Object> unlockClientUser(String machineId, String username) {
-        return post("/api/license/registry/clients/" + machineId + "/users/" + username + "/unlock", Map.of(), new TypeReference<>() {});
+        return post("/api/license/registry/clients/" + enc(machineId) + "/users/" + enc(username) + "/unlock", Map.of(), new TypeReference<>() {});
     }
 
     public Map<String, Object> setUserActiveStatus(String machineId, String username, boolean active) {
-        return post("/api/license/registry/clients/" + machineId + "/users/" + username + "/active?active=" + active, Map.of(), new TypeReference<>() {});
+        return post("/api/license/registry/clients/" + enc(machineId) + "/users/" + enc(username) + "/active?active=" + active, Map.of(), new TypeReference<>() {});
     }
 
     public Map<String, Object> triggerTestRogueAlert() {

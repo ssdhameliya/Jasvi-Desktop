@@ -126,6 +126,7 @@ public class SettingsController implements ScreenLifecycle {
 
     private static volatile Section requestedSection = Section.COMPANY;
     private boolean batchingSettingsSave;
+    private org.example.api.authority.BusinessEmailClient.Settings pendingSharedEmailSettings;
     private long assetPreviewRevision;
     private boolean rootInitialized;
     private boolean fragmentLoading;
@@ -3122,43 +3123,83 @@ private record AssetPreviewRequest(
     @FXML
     private void save() {
         Section section = activeSection == null ? Section.COMPANY : activeSection;
-        try {
-            if (!saveValues(section)) return;
-
-            if (section == Section.WORKSPACE && deploymentRestartRequired) {
-                OwnedAlert done = new OwnedAlert(Alert.AlertType.INFORMATION,
-                        "This PC is now configured to use the verified company server.\n\n"
-                                + "The previous local workspace was not modified and remains available as a recovery copy. "
-                                + org.example.service.BrandingService.applicationName() + " will close now so the next start uses only the saved company-server profile.",
-                        ButtonType.OK);
-                done.setHeaderText("Company-server connection saved");
-                done.showAndWait();
-                markActiveSettingsClean();
-                Platform.exit();
-                return;
-            }
-
-            if (section == Section.COMPANY) {
-                org.example.service.BrandingService.invalidateSharedIdentity();
-            }
-            SharedApplicationFooter.refreshAll();
-            DatePickerFormatter.refreshAll();
-            if (section == Section.COMPANY || section == Section.INVOICE) {
-                org.example.util.SceneManager.refreshApplicationTitle();
-                DashboardController.refreshBranding();
-            }
-            if (section == Section.NOTIFICATIONS && chkNotifications != null && chkNotifications.isSelected()) {
-                NotificationService.add("Notification settings were updated.");
-            }
-            markActiveSettingsClean();
-            org.example.util.AppDialogService.success(panelHost, "Settings saved", saveLabel(section) + " saved successfully.");
-        } catch (Exception exception) {
-            if (section == Section.WORKSPACE) {
+        if (section == Section.WORKSPACE) {
+            try {
+                if (!saveValues(section)) return;
+                if (deploymentRestartRequired) {
+                    OwnedAlert done = new OwnedAlert(Alert.AlertType.INFORMATION,
+                            "This PC is now configured to use the verified company server.\n\n"
+                                    + "The previous local workspace was not modified and remains available as a recovery copy. "
+                                    + org.example.service.BrandingService.applicationName() + " will close now so the next start uses only the saved company-server profile.",
+                            ButtonType.OK);
+                    done.setHeaderText("Company-server connection saved");
+                    done.showAndWait();
+                    markActiveSettingsClean();
+                    Platform.exit();
+                    return;
+                }
+                finishSettingsSaveUi(section);
+            } catch (Exception exception) {
                 deploymentRestartRequired = false;
                 localToSharedConnectionConfirmed = false;
+                showError(saveLabel(section) + " could not be saved: " + safeMessage(exception));
             }
-            showError(saveLabel(section) + " could not be saved: " + safeMessage(exception));
+            return;
         }
+
+        Map<String, String> serverBatch;
+        org.example.api.authority.BusinessEmailClient.Settings emailToSync;
+        try {
+            pendingSharedEmailSettings = null;
+            ConfigManager.beginServerBatch();
+            try {
+                if (!saveValues(section)) return;
+            } finally {
+                serverBatch = ConfigManager.takeServerBatch();
+                emailToSync = pendingSharedEmailSettings;
+                pendingSharedEmailSettings = null;
+            }
+        } catch (Exception exception) {
+            showError(saveLabel(section) + " could not be saved: " + safeMessage(exception));
+            return;
+        }
+
+        final Map<String, String> batchSnapshot = serverBatch;
+        final org.example.api.authority.BusinessEmailClient.Settings emailSnapshot = emailToSync;
+        UiTaskExecutor.submitActionWithOverlay(
+                panelHost,
+                "Saving " + saveLabel(section) + "...",
+                "settings-save-" + section.name().toLowerCase(Locale.ROOT),
+                () -> {
+                    if (emailSnapshot != null) {
+                        new org.example.api.authority.BusinessEmailClient().saveSettings(emailSnapshot);
+                    }
+                    ConfigManager.flushServerBatch(batchSnapshot);
+                    ConfigManager.save();
+                    if (section == Section.SECURITY) {
+                        org.example.service.SessionActivityManager.reloadPolicy();
+                    }
+                    return null;
+                },
+                ignored -> finishSettingsSaveUi(section),
+                failure -> showError(saveLabel(section) + " could not be saved: " + safeMessage(failure)));
+    }
+
+    private void finishSettingsSaveUi(Section section) {
+        if (section == Section.COMPANY) {
+            org.example.service.BrandingService.invalidateSharedIdentity();
+        }
+        SharedApplicationFooter.refreshAll();
+        DatePickerFormatter.refreshAll();
+        if (section == Section.COMPANY || section == Section.INVOICE) {
+            org.example.util.SceneManager.refreshApplicationTitle();
+            DashboardController.refreshBranding();
+        }
+        if (section == Section.NOTIFICATIONS && chkNotifications != null && chkNotifications.isSelected()) {
+            NotificationService.add("Notification settings were updated.");
+        }
+        markActiveSettingsClean();
+        org.example.util.AppDialogService.success(panelHost, "Settings saved", saveLabel(section) + " saved successfully.");
     }
 
     private String saveLabel(Section section) {
@@ -3250,18 +3291,16 @@ private record AssetPreviewRequest(
         catch (Exception e) { throw new IllegalArgumentException("Session timeout and warning must be whole minutes."); }
         if (timeout < 5 || timeout > 120) throw new IllegalArgumentException("Session timeout must be between 5 and 120 minutes.");
         if (warning < 1 || warning >= timeout) throw new IllegalArgumentException("Session warning must be at least 1 minute and less than the timeout.");
-        var support = new org.example.api.support.SupportApiClient();
-        support.setSetting("security.session.timeout.minutes", Integer.toString(timeout));
-        support.setSetting("security.session.warning.minutes", Integer.toString(warning));
+        putSetting("security.session.timeout.minutes", Integer.toString(timeout));
+        putSetting("security.session.warning.minutes", Integer.toString(warning));
         if (cmbMfaPolicy != null) {
             String selected=cmbMfaPolicy.getValue();
             String policy="Admin Controlled".equals(selected)?"ADMIN_CONTROLLED":"Disabled".equals(selected)?"DISABLED":"REQUIRED";
-            support.setSetting("security.auth.mfa.policy", policy);
+            putSetting("security.auth.mfa.policy", policy);
         }
         if (SessionService.isSuperAdmin() && chkSuperAdminMfa != null) {
-            support.setSetting("security.superadmin.mfa.enabled", chkSuperAdminMfa.isSelected() ? "YES" : "NO");
+            putSetting("security.superadmin.mfa.enabled", chkSuperAdminMfa.isSelected() ? "YES" : "NO");
         }
-        org.example.service.SessionActivityManager.reloadPolicy();
     }
 
     private void updateSuperAdminMfaSwitchLabel(boolean enabled) {
@@ -3548,8 +3587,8 @@ private record AssetPreviewRequest(
         }
         if (ConfigManager.isSharedClient()) {
             if (!SessionService.isAdmin()) return;
-            new org.example.api.authority.BusinessEmailClient().saveSettings(
-                    new org.example.api.authority.BusinessEmailClient.Settings(email, password, host, port, !password.isBlank()));
+            pendingSharedEmailSettings = new org.example.api.authority.BusinessEmailClient.Settings(
+                    email, password, host, port, !password.isBlank());
             return;
         }
         putSetting("smtp.email", email);

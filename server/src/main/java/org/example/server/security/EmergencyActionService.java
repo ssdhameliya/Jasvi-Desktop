@@ -9,13 +9,20 @@ import org.example.server.whatsapp.BusinessWhatsappService;
 import org.example.server.whatsapp.WahaDtos;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.HtmlUtils;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +40,7 @@ public class EmergencyActionService {
     private final PasswordEncoder passwordEncoder;
     private final SmtpMailService mailService;
     private final BusinessWhatsappService whatsappService;
+    private final TokenService tokenService;
 
     public EmergencyActionService(
             JpaNativeRepository jdbc,
@@ -40,11 +48,34 @@ public class EmergencyActionService {
             PasswordEncoder passwordEncoder,
             SmtpMailService mailService,
             BusinessWhatsappService whatsappService) {
+        this(jdbc, userRepository, passwordEncoder, mailService, whatsappService, (TokenService) null);
+    }
+
+    @Autowired
+    public EmergencyActionService(
+            JpaNativeRepository jdbc,
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            SmtpMailService mailService,
+            BusinessWhatsappService whatsappService,
+            ObjectProvider<TokenService> tokenServiceProvider) {
+        this(jdbc, userRepository, passwordEncoder, mailService, whatsappService,
+                tokenServiceProvider != null ? tokenServiceProvider.getIfAvailable() : null);
+    }
+
+    public EmergencyActionService(
+            JpaNativeRepository jdbc,
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            SmtpMailService mailService,
+            BusinessWhatsappService whatsappService,
+            TokenService tokenService) {
         this.jdbc = jdbc;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.mailService = mailService;
         this.whatsappService = whatsappService;
+        this.tokenService = tokenService;
     }
 
     public record ExecutionResult(
@@ -147,7 +178,15 @@ public class EmergencyActionService {
             return new ExecutionResult(
                     false,
                     "Action Link Already Used",
-                    "This emergency action link (Ticket #" + ticketId + ") has already been executed and cannot be reused.",
+                    "This emergency action link (Ticket #" + HtmlUtils.htmlEscape(ticketId) + ") has already been executed and cannot be reused.",
+                    ticketId, null
+            );
+        }
+        if (isExpired(action.get("expires_at"))) {
+            return new ExecutionResult(
+                    false,
+                    "Action Link Expired",
+                    "This emergency action link (Ticket #" + HtmlUtils.htmlEscape(ticketId) + ") has expired. Please trigger a new security alert if assistance is still required.",
                     ticketId, null
             );
         }
@@ -157,12 +196,14 @@ public class EmergencyActionService {
             return new ExecutionResult(
                     false,
                     "User Account Not Found",
-                    "The target administrator account associated with Ticket #" + ticketId + " no longer exists in the database.",
+                    "The target administrator account associated with Ticket #" + HtmlUtils.htmlEscape(ticketId) + " no longer exists in the database.",
                     ticketId, null
             );
         }
 
         String adminName = user.getFullName() != null && !user.getFullName().isBlank() ? user.getFullName().trim() : user.getUsername();
+        String safeAdminName = HtmlUtils.htmlEscape(adminName == null ? "" : adminName);
+        String safeUsername = HtmlUtils.htmlEscape(user.getUsername() == null ? "" : user.getUsername());
 
         if ("UNLOCK".equalsIgnoreCase(actionType)) {
             // Option A: Unlock administrator account and clear failure counters
@@ -191,7 +232,7 @@ public class EmergencyActionService {
             return new ExecutionResult(
                     true,
                     "Administrator Account Successfully Unlocked",
-                    "Administrator <strong>" + adminName + "</strong> (" + user.getUsername() + ") has been unlocked in PostgreSQL. " +
+                    "Administrator <strong>" + safeAdminName + "</strong> (" + safeUsername + ") has been unlocked in PostgreSQL. " +
                     "The administrator retains their existing password and can sign in immediately on the Desktop workstation.",
                     ticketId, "Status: ACTIVE & UNLOCKED"
             );
@@ -203,9 +244,12 @@ public class EmergencyActionService {
             String nowUtc = BusinessClock.nowUtcText();
 
             jdbc.update(
-                    "UPDATE users SET password = ?, locked = 0, failed_attempts = 0, mfa_failed_attempts = 0, lock_reason = 'NONE', last_password_reset_utc = ?, force_password_change = 1 WHERE id = ?",
+                    "UPDATE users SET password = ?, locked = 0, failed_attempts = 0, mfa_failed_attempts = 0, lock_reason = 'NONE', last_password_reset_utc = ?, force_password_change = 1, auth_version = COALESCE(auth_version, 0) + 1 WHERE id = ?",
                     passwordHash, nowUtc, userId
             );
+            if (tokenService != null) {
+                tokenService.revokeUser(userId);
+            }
             jdbc.update("DELETE FROM login_throttle WHERE throttle_key LIKE ?", "%|" + user.getUsername().toLowerCase(java.util.Locale.ROOT));
             jdbc.update(
                     "UPDATE emergency_security_action SET used = TRUE, used_at = CURRENT_TIMESTAMP WHERE id = ?",
@@ -232,18 +276,46 @@ public class EmergencyActionService {
             return new ExecutionResult(
                     true,
                     "Password Reset & Account Unlocked",
-                    "Administrator <strong>" + adminName + "</strong> (" + user.getUsername() + ") has been unlocked and assigned a secure temporary password. " +
+                    "Administrator <strong>" + safeAdminName + "</strong> (" + safeUsername + ") has been unlocked and assigned a secure temporary password. " +
                     "Mandatory password change has been enforced on first login. The temporary credentials have been dispatched directly to the administrator's registered email.",
-                    ticketId, "Temporary Password Dispatched to " + user.getEmail()
+                    ticketId, "Temporary Password Dispatched to " + (user.getEmail() == null ? "" : user.getEmail())
             );
         }
 
         return new ExecutionResult(
                 false,
                 "Unknown Action Type",
-                "Unrecognized emergency action type: " + actionType,
+                "Unrecognized emergency action type: " + HtmlUtils.htmlEscape(actionType == null ? "" : actionType),
                 ticketId, null
         );
+    }
+
+    private static boolean isExpired(Object rawExpiresAt) {
+        if (rawExpiresAt == null) return false;
+        Instant expires = switch (rawExpiresAt) {
+            case java.util.Date dt -> dt.toInstant();
+            case OffsetDateTime odt -> odt.toInstant();
+            case Instant inst -> inst;
+            case LocalDateTime ldt -> ldt.toInstant(ZoneOffset.UTC);
+            default -> {
+                String text = String.valueOf(rawExpiresAt).trim();
+                if (text.isEmpty()) yield null;
+                try {
+                    yield Instant.parse(text);
+                } catch (Exception ignored) {
+                    try {
+                        yield OffsetDateTime.parse(text).toInstant();
+                    } catch (Exception ignored2) {
+                        try {
+                            yield LocalDateTime.parse(text.replace(' ', 'T')).toInstant(ZoneOffset.UTC);
+                        } catch (Exception ignored3) {
+                            yield null;
+                        }
+                    }
+                }
+            }
+        };
+        return expires != null && Instant.now().isAfter(expires);
     }
 
     private void notifyAdminUnlocked(UserEntity user, String ticketId) {

@@ -414,7 +414,11 @@ public class GstComplianceService {
         for (SalesHeaderEntity s : sales) {
             if (s.getDocumentStatus() != null) {
                 String st = s.getDocumentStatus().toUpperCase();
-                if (st.contains("CANCEL") || st.contains("DELETE")) continue;
+                if (st.contains("CANCEL") || st.contains("DELETE") || st.contains("DRAFT") || st.contains("VOID") || st.contains("REJECT")) continue;
+            }
+            if (s.getApprovalStatus() != null) {
+                String ap = s.getApprovalStatus().toUpperCase();
+                if (ap.equals("PENDING") || ap.equals("REJECTED")) continue;
             }
 
             if (filterMonth != null && filterYear != null && s.getInvoiceDate() != null) {
@@ -438,9 +442,9 @@ public class GstComplianceService {
                 if ("IGST".equalsIgnoreCase(s.getGstType()) || "INTER_STATE".equalsIgnoreCase(s.getGstType())) {
                     outwardIgst = outwardIgst.add(tax);
                 } else {
-                    BigDecimal split = tax.divide(BigDecimal.valueOf(2), 4, RoundingMode.HALF_UP);
-                    outwardCgst = outwardCgst.add(split);
-                    outwardSgst = outwardSgst.add(split);
+                    BigDecimal half = tax.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
+                    outwardCgst = outwardCgst.add(half);
+                    outwardSgst = outwardSgst.add(tax.subtract(half));
                 }
             }
         }
@@ -579,7 +583,11 @@ public class GstComplianceService {
             for (PurchaseHeaderEntity p : allPurchases) {
                 if (p.getDocumentStatus() != null) {
                     String st = p.getDocumentStatus().toUpperCase();
-                    if (st.contains("CANCEL") || st.contains("DELETE")) continue;
+                    if (st.contains("CANCEL") || st.contains("DELETE") || st.contains("DRAFT") || st.contains("VOID") || st.contains("REJECT")) continue;
+                }
+                if (p.getApprovalStatus() != null) {
+                    String ap = p.getApprovalStatus().toUpperCase();
+                    if (ap.equals("PENDING") || ap.equals("REJECTED")) continue;
                 }
                 if (filterMonth != null && filterYear != null && p.getInvoiceDate() != null) {
                     try {
@@ -652,10 +660,16 @@ public class GstComplianceService {
             throw new IllegalStateException("No GST ITC cross-utilization balance available for period " + normPeriod + ".");
         }
 
-        // Adjust any 1-paise rounding residual deterministically on CGST/IGST output
+        // Adjust any 1-paise rounding residual deterministically on an active non-zero output tax head
         BigDecimal residual = totalItcUsed.subtract(totalOutCleared).setScale(2, RoundingMode.HALF_UP);
         if (residual.compareTo(BigDecimal.ZERO) != 0) {
-            outCgstCleared = outCgstCleared.add(residual);
+            if (outCgstCleared.compareTo(BigDecimal.ZERO) > 0) {
+                outCgstCleared = outCgstCleared.add(residual);
+            } else if (outIgstCleared.compareTo(BigDecimal.ZERO) > 0) {
+                outIgstCleared = outIgstCleared.add(residual);
+            } else {
+                outSgstCleared = outSgstCleared.add(residual);
+            }
             totalOutCleared = outIgstCleared.add(outCgstCleared).add(outSgstCleared);
         }
 

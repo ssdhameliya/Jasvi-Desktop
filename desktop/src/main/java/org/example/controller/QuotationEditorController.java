@@ -205,8 +205,24 @@ public final class QuotationEditorController implements ScreenLifecycle {
         if (masters == null) return;
         List<CustomerChoice> customers = (masters.customers() == null ? List.<Party>of() : masters.customers())
             .stream().filter(Objects::nonNull).map(CustomerChoice::new).toList();
+        CustomerChoice currentSelection = cmbCustomer.getValue();
         updatingCustomerSearch = true;
-        try { cmbCustomer.getItems().setAll(customers); }
+        try {
+            cmbCustomer.getItems().setAll(customers);
+            if (currentSelection != null) {
+                CustomerChoice match = customers.stream()
+                        .filter(c -> c.id == currentSelection.id)
+                        .findFirst()
+                        .orElse(currentSelection);
+                if (!cmbCustomer.getItems().contains(match)) {
+                    cmbCustomer.getItems().add(0, match);
+                }
+                cmbCustomer.setValue(match);
+                if (cmbCustomer.getEditor() != null) {
+                    cmbCustomer.getEditor().setText(match.display());
+                }
+            }
+        }
         finally { updatingCustomerSearch = false; }
         cmbCustomer.setDisable(false);
         cmbCustomer.setPromptText(customers.isEmpty() ? "No active Customers available" : "Search customer...");
@@ -341,7 +357,7 @@ public final class QuotationEditorController implements ScreenLifecycle {
         cmbCustomer.showingProperty().addListener((o,a,showing)->{if(showing&&cmbCustomer.getItems().isEmpty())searchQuotationCustomers("");});
     }
     private void searchQuotationCustomers(String text){String query=safe(text).trim();UiTaskExecutor.submitLatest("qeditor-customer-search",()->partyService.search("CUSTOMER",query,30),rows->{if(cmbCustomer.getEditor().isFocused()&&!safe(cmbCustomer.getEditor().getText()).equalsIgnoreCase(query))return;CustomerChoice selected=cmbCustomer.getValue();List<CustomerChoice> choices=new ArrayList<>();if(rows!=null)for(Party p:rows)choices.add(new CustomerChoice(p));if(selected!=null&&choices.stream().noneMatch(c->c.id==selected.id))choices.add(0,selected);updatingCustomerSearch=true;try{cmbCustomer.getItems().setAll(choices);if(selected!=null)cmbCustomer.getItems().stream().filter(c->c.id==selected.id).findFirst().ifPresent(cmbCustomer::setValue);}finally{updatingCustomerSearch=false;}if(!choices.isEmpty()&&cmbCustomer.getEditor().isFocused()){if(cmbCustomer.isShowing()){cmbCustomer.hide();cmbCustomer.show();}else{cmbCustomer.show();}}},failure->System.err.println("Quotation customer search: "+message(failure)));}
-    private void selectQuotationCustomer(int customerId,String customerName){CustomerChoice local=cmbCustomer.getItems().stream().filter(c->c.id==customerId).findFirst().orElse(null);if(local!=null){cmbCustomer.setValue(local);return;}UiTaskExecutor.submitLatest("qeditor-customer-selected",()->partyService.search("CUSTOMER",safe(customerName),30),rows->{CustomerChoice match=(rows==null?List.<Party>of():rows).stream().filter(p->p.getId()==customerId).findFirst().map(CustomerChoice::new).orElse(null);if(match!=null){cmbCustomer.getItems().add(0,match);cmbCustomer.setValue(match);}},failure->System.err.println("Quotation selected customer: "+message(failure)));}
+    private void selectQuotationCustomer(int customerId,String customerName){CustomerChoice local=cmbCustomer.getItems().stream().filter(c->c.id==customerId).findFirst().orElse(null);if(local!=null){cmbCustomer.setValue(local);if(cmbCustomer.getEditor()!=null)cmbCustomer.getEditor().setText(local.display());return;}UiTaskExecutor.submitLatest("qeditor-customer-selected",()->partyService.search("CUSTOMER",safe(customerName),30),rows->{CustomerChoice match=(rows==null?List.<Party>of():rows).stream().filter(p->p.getId()==customerId).findFirst().map(CustomerChoice::new).orElse(null);if(match!=null){if(!cmbCustomer.getItems().contains(match))cmbCustomer.getItems().add(0,match);cmbCustomer.setValue(match);if(cmbCustomer.getEditor()!=null)cmbCustomer.getEditor().setText(match.display());}},failure->System.err.println("Quotation selected customer: "+message(failure)));}
 
     private void loadEditorBootstrapAsync(){
         Integer requestedId=quotationId;
@@ -462,7 +478,7 @@ public final class QuotationEditorController implements ScreenLifecycle {
     private Exception asException(Throwable failure){return failure instanceof Exception e?e:new RuntimeException(failure);}
     private void error(Exception e){new OwnedAlert(Alert.AlertType.ERROR,e.getMessage()==null?"Quotation operation failed.":e.getMessage()).showAndWait();}
 
-    private static final class CustomerChoice{final int id;final String code,name,gstin;final boolean enquiryOnly;CustomerChoice(Party p){id=p.getId();code=safe(p.getPartyCode());name=safe(p.getName());gstin=safe(p.getGstin());enquiryOnly=p.isEnquiryOnly();}CustomerChoice(QuotationApiClient.CustomerChoiceDto p){id=p.id();code=safe(p.code());name=safe(p.name());gstin=safe(p.gstin());enquiryOnly=p.enquiryOnly();}String display(){String base=code.isBlank()?name:code+" - "+name;return enquiryOnly?base+" [ENQUIRY • NO GSTIN]":base;}@Override public String toString(){return display();}}
+    private static final class CustomerChoice{final int id;final String code,name,gstin;final boolean enquiryOnly;CustomerChoice(Party p){id=p.getId();code=safe(p.getPartyCode());name=safe(p.getName());gstin=safe(p.getGstin());enquiryOnly=p.isEnquiryOnly();}CustomerChoice(QuotationApiClient.CustomerChoiceDto p){id=p.id();code=safe(p.code());name=safe(p.name());gstin=safe(p.gstin());enquiryOnly=p.enquiryOnly();}String display(){String base=code.isBlank()?name:code+" - "+name;return enquiryOnly?base+" [ENQUIRY • NO GSTIN]":base;}@Override public String toString(){return display();}@Override public boolean equals(Object o){if(this==o)return true;if(o instanceof CustomerChoice c)return this.id==c.id;return false;}@Override public int hashCode(){return Integer.hashCode(id);}}
     private static final class ItemChoice{final String code,description,remarks,category,hsn,unit;final double rate,gst,discount;ItemChoice(QuotationApiClient.ItemChoiceDto i){this(i.code(),i.description(),i.remarks(),i.category(),i.hsn(),i.unit(),i.rate(),i.gst(),i.discount());}ItemChoice(String code,String description,String remarks,String category,String hsn,String unit,double rate,double gst,double discount){this.code=safe(code);this.description=safe(description);this.remarks=safe(remarks);this.category=safe(category);this.hsn=safe(hsn);this.unit=safe(unit);this.rate=rate;this.gst=gst;this.discount=discount;}@Override public String toString(){String title=code+(description.isBlank()?"":" - "+description);String meta=String.join(" | ",List.of(category.isBlank()?"Category: -":"Category: "+category,hsn.isBlank()?"HSN: -":"HSN: "+hsn,unit.isBlank()?"Unit: -":"Unit: "+unit,"GST: "+format(gst)+"%"));return title+" | "+meta;}}
     public static final class LineRow{final StringProperty code=new SimpleStringProperty(),description=new SimpleStringProperty(),category=new SimpleStringProperty(),hsn=new SimpleStringProperty(),unit=new SimpleStringProperty();final DoubleProperty quantity=new SimpleDoubleProperty(),rate=new SimpleDoubleProperty(),gst=new SimpleDoubleProperty(),discount=new SimpleDoubleProperty(),discountAmount=new SimpleDoubleProperty(),gstAmount=new SimpleDoubleProperty(),total=new SimpleDoubleProperty();LineRow(QuotationApiClient.LineDto l){this(l.code(),l.description(),l.category(),l.hsn(),l.unit(),l.quantity(),l.rate(),l.gst(),l.discount());}LineRow(String c,String d,String cat,String h,String u,double q,double r,double g,double disc){code.set(c);description.set(d);category.set(cat);hsn.set(h);unit.set(u);quantity.set(q);rate.set(r);gst.set(g);discount.set(disc);var res=org.example.shared.DocumentCalculationEngine.line(q,r,disc,g);discountAmount.set(res.discountAmount());gstAmount.set(res.taxAmount());total.set(res.totalAmount());}}
 

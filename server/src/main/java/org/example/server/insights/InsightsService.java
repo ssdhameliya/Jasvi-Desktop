@@ -288,7 +288,8 @@ public class InsightsService {
 
  private static final List<String> NOTIFICATION_CATEGORY_KEYS = List.of(
    "sales","purchases","quotations","returns","payments","inventory","banking","reports",
-   "reminders","communication","approval","imports","backup","update","security","system"
+   "reminders","communication","approval","imports","backup","update","security","system",
+   "gst","eway","tally","ledger","crm","barcode","licensing","sync"
  );
  private static final String NOTIFICATION_CATEGORY_KEY_SQL = """
    CASE UPPER(COALESCE(NULLIF(TRIM(n.category),''),'SYSTEM'))
@@ -297,6 +298,9 @@ public class InsightsService {
      WHEN 'BANKING' THEN 'banking' WHEN 'REPORTS' THEN 'reports' WHEN 'REMINDERS' THEN 'reminders'
      WHEN 'COMMUNICATION' THEN 'communication' WHEN 'APPROVAL' THEN 'approval' WHEN 'IMPORTS' THEN 'imports'
      WHEN 'BACKUP' THEN 'backup' WHEN 'UPDATE' THEN 'update' WHEN 'SECURITY' THEN 'security'
+     WHEN 'GST' THEN 'gst' WHEN 'EWAY' THEN 'eway' WHEN 'TALLY' THEN 'tally'
+     WHEN 'LEDGER' THEN 'ledger' WHEN 'CRM' THEN 'crm' WHEN 'BARCODE' THEN 'barcode'
+     WHEN 'LICENSING' THEN 'licensing' WHEN 'SYNC' THEN 'sync'
      ELSE 'system'
    END
    """;

@@ -69,9 +69,12 @@ public class SecurityConfig {
                                 "/api/auth/password-reset/request", "/api/auth/password-reset/complete",
                                 "/payment-status", "/payment-status/**", "/api/public/showcase/**", "/api/public/enquiry-view", "/api/public/enquiry-view/**", "/public/enquiry-view", "/public/enquiry-view/**", "/public/payment-status", "/public/payment-status/**", "/public/**", "/api/public/payment-status", "/api/public/payment-status/**", "/api/license/status", "/api/license/upi-payload",
                                 "/api/license/upi-qr-image", "/api/license/activate", "/api/license/catalog",
-                                "/api/license/self-register", "/api/license/check-lead", "/api/license/super/kick-client",
+                                "/api/license/self-register", "/api/license/check-lead", "/api/license/cloud-refresh",
+                                "/api/license/heartbeat", "/api/license/super/kick-client",
                                 "/api/security/emergency/action", "/api/security/emergency/status", "/api/auth/account-status")
                         .permitAll()
+                        .requestMatchers("/api/license/super/**").hasAuthority("ROLE_SUPER_ADMIN")
+                        .requestMatchers("/api/remote-access/**").hasAnyAuthority("ROLE_SUPER_ADMIN", "ROLE_ADMIN")
                         .requestMatchers(HttpMethod.GET,
                                 "/api/authority/resources/BUSINESS_ASSET/application.markImagePath",
                                 "/api/authority/resources/BUSINESS_ASSET/application.brandImagePath",
@@ -83,11 +86,13 @@ public class SecurityConfig {
                                 "/api/authority/resources/BUSINESS_ASSET/invoice.header.logo")
                         .permitAll()
                         .requestMatchers("/api/auth/effective-permissions", "/api/auth/session",
-                                "/api/admin/diagnostics/**", "/api/admin/showcase/**", "/api/sync/v1/**", "/api/chat/**")
+                                "/api/admin/showcase/**", "/api/sync/v1/**", "/api/chat/**")
                         .authenticated()
+                        .requestMatchers("/api/admin/diagnostics/**")
+                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_SUPER_ADMIN", "SYSTEM.VIEW")
                         .requestMatchers(HttpMethod.GET, "/api/admin/users/**", "/api/admin/roles",
-                                "/api/admin/permissions")
-                        .hasAnyAuthority("ROLE_ADMIN", "USERS.VIEW")
+                                "/api/admin/permissions", "/api/admin/permissions/set")
+                        .hasAnyAuthority("ROLE_ADMIN", "USERS.VIEW", "USERS.MANAGE_PERMISSIONS")
                         .requestMatchers(HttpMethod.GET, "/api/admin/registration-role", "/api/admin/registrations/**")
                         .hasAnyAuthority("ROLE_ADMIN", "USERS.MANAGE_ROLES")
                         .requestMatchers(HttpMethod.PUT, "/api/admin/registration-role")
@@ -242,7 +247,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.DELETE, "/api/authority/resources/EXCEL_TEMPLATE/**")
                         .hasAnyAuthority("ROLE_ADMIN", "DOCUMENT_STUDIO.EDIT", "DOCUMENT_STUDIO.MANAGE_TEMPLATES")
                         .requestMatchers(HttpMethod.POST, "/api/authority/backups/recovery-package")
-                        .hasAuthority("ROLE_ADMIN")
+                        .hasAnyAuthority("ROLE_ADMIN", "BACKUP.EXPORT")
                         .requestMatchers(HttpMethod.GET, "/api/authority/backups/**")
                         .hasAnyAuthority("ROLE_ADMIN", "BACKUP.VIEW")
                         .requestMatchers(HttpMethod.POST, "/api/authority/backups")
@@ -253,12 +258,17 @@ public class SecurityConfig {
                         .hasAnyAuthority("ROLE_ADMIN", "BACKUP.VIEW")
                         .requestMatchers(HttpMethod.POST, "/api/authority/backups/*/restore/stage",
                                 "/api/authority/backups/restore/stage")
-                        .hasAnyAuthority("ROLE_ADMIN", "BACKUP.EDIT")
+                        .hasAnyAuthority("ROLE_ADMIN", "BACKUP.RESTORE", "BACKUP.EDIT")
                         .requestMatchers(HttpMethod.DELETE, "/api/authority/backups/**")
                         .hasAnyAuthority("ROLE_ADMIN", "BACKUP.DELETE")
                         .requestMatchers(HttpMethod.GET, "/api/support/backup/**")
                         .hasAnyAuthority("ROLE_ADMIN", "BACKUP.VIEW")
-                        .requestMatchers("/api/support/backup/**").hasAnyAuthority("ROLE_ADMIN", "BACKUP.EDIT")
+                        .requestMatchers("/api/support/backup/**").hasAnyAuthority("ROLE_ADMIN", "BACKUP.RESTORE", "BACKUP.EDIT")
+                        .requestMatchers(HttpMethod.POST, "/api/support/executive-briefing/trigger")
+                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_SUPER_ADMIN", "SETTINGS.EDIT")
+                        .requestMatchers(HttpMethod.PUT, "/api/support/payments/*/email-status",
+                                "/api/support/payments/*/whatsapp-status")
+                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_SUPER_ADMIN", "SALES.VIEW", "SALES.EDIT", "PURCHASE.VIEW", "PURCHASE.EDIT")
                         .requestMatchers(HttpMethod.GET, "/api/support/settings", "/api/support/settings/**")
                         .authenticated()
                         .requestMatchers(HttpMethod.PUT, "/api/support/settings", "/api/support/settings/**")

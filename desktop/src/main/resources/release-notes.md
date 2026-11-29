@@ -1,3 +1,20 @@
+# What's New in DSE ERP v11.0.89
+
+### Skip GSTIN iOS Toggle Switch, Vibrant Eye-Focusing Theme Badges & Quotation Conversion Fix
+- **Skip GSTIN iOS Toggle Switch for Unregistered Parties (`PartyDialog.fxml`, `PartyDialogController.java`, `light-theme.css`, `dark-theme.css`)**:
+  - Maintained default mandatory GSTIN requirement (`Skip GSTIN: OFF`) with 15-character statutory format and checksum validation for both Customers and Suppliers.
+  - Added an eye-catching, high-contrast iOS / iPhone-style toggle switch (`Skip GSTIN: ON (Unregistered)`) in Card 1 (Statutory Taxation & Fast-Track Identity). When toggled ON, statutory GSTIN validation is cleanly bypassed for that record, enabling immediate creation/update of retail customers, unregistered dealers, and overseas vendors without blocking.
+  - Unregistered Customers created with Skip GSTIN are full commercial profiles (`enquiry_only = false`), eligible for Quotations and Orders.
+  - Existing records without GSTIN automatically initialize with Skip GSTIN = ON to prevent save blocking.
+  - Re-engineered JavaFX multi-layer background CSS architecture for `.check-box.ios-toggle-switch` so that the white circle knob is always visible (left when OFF, right when ON) across both Light and Dark themes with zero theme leakage.
+- **Missing GSTIN Toolbar Filter Pill Parity (`Suppliers.fxml`, `Customer.fxml`, `PartyMasterController.java`)**:
+  - Added the matching `Enquiry / Missing GSTIN` filter pill to the `Suppliers Master` toolbar, establishing 100% parity with `Customers Master`.
+- **Enquiry-to-Quotation Customer Dropdown Race Condition Fix (`QuotationEditorController.java`, `EnquiriesController.java`)**:
+  - Implemented `equals(Object)` and `hashCode()` on `CustomerChoice` record to ensure JavaFX selection tracking survives asynchronous master loading.
+  - In `applyQuotationMasters()`, preserved `currentSelection`, re-matched against loaded customer list, and synchronized `cmbCustomer.getEditor().setText(match.display())`.
+  - In `selectQuotationCustomer()`, ensured both `setValue` and `getEditor().setText` are synchronized so the selected customer is never cleared upon opening the Quotation Editor.
+  - In `EnquiriesController.java` (`showCustomerResolutionDialog`), added active customer fallback if candidate list is empty, and added `cellFactory` and `buttonCell` to guarantee reliable display.
+
 # What's New in DSE ERP v11.0.88
 
 ### Website Enquiry Visitor WhatsApp, Auto-Customer Enquiry Flag & Full-Customer Quotation Gate

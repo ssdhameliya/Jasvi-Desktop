@@ -337,13 +337,14 @@ public class FinancialStatementsService {
         BigDecimal grossSales = queryScalar("""
                 SELECT COALESCE(SUM(total_amount - COALESCE(gst_amount, 0)), 0)
                 FROM sales_header
-                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID')
+                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID', 'DRAFT')
+                  AND UPPER(COALESCE(approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
                   AND dse_safe_date(invoice_date) BETWEEN ? AND ?
                 """, start, end);
         BigDecimal salesReturns = queryScalar("""
                 SELECT COALESCE(SUM(taxable_amount), 0)
                 FROM credit_note_header
-                WHERE UPPER(COALESCE(status, '')) <> 'CANCELLED'
+                WHERE UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'DELETED', 'VOID')
                   AND note_date BETWEEN ? AND ?
                 """, start, end);
         BigDecimal netSales = grossSales.subtract(salesReturns).max(BigDecimal.ZERO);
@@ -351,13 +352,14 @@ public class FinancialStatementsService {
         BigDecimal grossPurchases = queryScalar("""
                 SELECT COALESCE(SUM(total_amount - COALESCE(gst_amount, 0)), 0)
                 FROM purchase_header
-                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID')
+                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID', 'DRAFT')
+                  AND UPPER(COALESCE(approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
                   AND dse_safe_date(invoice_date) BETWEEN ? AND ?
                 """, start, end);
         BigDecimal purchaseReturns = queryScalar("""
                 SELECT COALESCE(SUM(taxable_amount), 0)
                 FROM debit_note_header
-                WHERE UPPER(COALESCE(status, '')) <> 'CANCELLED'
+                WHERE UPPER(COALESCE(status, '')) NOT IN ('CANCELLED', 'DELETED', 'VOID')
                   AND note_date BETWEEN ? AND ?
                 """, start, end);
         BigDecimal netPurchases = grossPurchases.subtract(purchaseReturns).max(BigDecimal.ZERO);
@@ -467,13 +469,15 @@ public class FinancialStatementsService {
         BigDecimal debtors = queryScalar("""
                 SELECT COALESCE(SUM(total_amount - COALESCE(paid_amount, 0)), 0)
                 FROM sales_header
-                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID')
+                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID', 'DRAFT')
+                  AND UPPER(COALESCE(approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
                   AND (total_amount - COALESCE(paid_amount, 0)) > 0.01
                 """);
         BigDecimal creditors = queryScalar("""
                 SELECT COALESCE(SUM(total_amount - COALESCE(paid_amount, 0)), 0)
                 FROM purchase_header
-                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID')
+                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID', 'DRAFT')
+                  AND UPPER(COALESCE(approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
                   AND (total_amount - COALESCE(paid_amount, 0)) > 0.01
                 """);
 
@@ -642,11 +646,11 @@ public class FinancialStatementsService {
             prevGross = p.grossProfit();
             prevNet = p.netProfit();
         } else {
-            BigDecimal gSales = queryScalar("SELECT COALESCE(SUM(total_amount - COALESCE(gst_amount, 0)), 0) FROM sales_header WHERE UPPER(COALESCE(document_status,'')) NOT IN ('CANCELLED','DELETED','REJECTED','VOID') AND dse_safe_date(invoice_date) BETWEEN ? AND ?", priorStart, priorEnd);
-            BigDecimal sRet = queryScalar("SELECT COALESCE(SUM(taxable_amount), 0) FROM credit_note_header WHERE UPPER(COALESCE(status,'')) <> 'CANCELLED' AND note_date BETWEEN ? AND ?", priorStart, priorEnd);
+            BigDecimal gSales = queryScalar("SELECT COALESCE(SUM(total_amount - COALESCE(gst_amount, 0)), 0) FROM sales_header WHERE UPPER(COALESCE(document_status,'')) NOT IN ('CANCELLED','DELETED','REJECTED','VOID','DRAFT') AND UPPER(COALESCE(approval_status,'APPROVED')) NOT IN ('PENDING','REJECTED') AND dse_safe_date(invoice_date) BETWEEN ? AND ?", priorStart, priorEnd);
+            BigDecimal sRet = queryScalar("SELECT COALESCE(SUM(taxable_amount), 0) FROM credit_note_header WHERE UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','DELETED','VOID') AND note_date BETWEEN ? AND ?", priorStart, priorEnd);
             prevSales = gSales.subtract(sRet).max(BigDecimal.ZERO);
-            BigDecimal gPur = queryScalar("SELECT COALESCE(SUM(total_amount - COALESCE(gst_amount, 0)), 0) FROM purchase_header WHERE UPPER(COALESCE(document_status,'')) NOT IN ('CANCELLED','DELETED','REJECTED','VOID') AND dse_safe_date(invoice_date) BETWEEN ? AND ?", priorStart, priorEnd);
-            BigDecimal pRet = queryScalar("SELECT COALESCE(SUM(taxable_amount), 0) FROM debit_note_header WHERE UPPER(COALESCE(status,'')) <> 'CANCELLED' AND note_date BETWEEN ? AND ?", priorStart, priorEnd);
+            BigDecimal gPur = queryScalar("SELECT COALESCE(SUM(total_amount - COALESCE(gst_amount, 0)), 0) FROM purchase_header WHERE UPPER(COALESCE(document_status,'')) NOT IN ('CANCELLED','DELETED','REJECTED','VOID','DRAFT') AND UPPER(COALESCE(approval_status,'APPROVED')) NOT IN ('PENDING','REJECTED') AND dse_safe_date(invoice_date) BETWEEN ? AND ?", priorStart, priorEnd);
+            BigDecimal pRet = queryScalar("SELECT COALESCE(SUM(taxable_amount), 0) FROM debit_note_header WHERE UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','DELETED','VOID') AND note_date BETWEEN ? AND ?", priorStart, priorEnd);
             prevCogs = gPur.subtract(pRet).max(BigDecimal.ZERO);
             prevGross = prevSales.subtract(prevCogs);
             BigDecimal exp = queryScalar("SELECT COALESCE(SUM(amount), 0) FROM finance_register WHERE UPPER(COALESCE(voucher_type,'')) = 'EXPENSE' AND dse_safe_date(voucher_date) BETWEEN ? AND ?", priorStart, priorEnd);
@@ -693,7 +697,8 @@ public class FinancialStatementsService {
                            s.total_amount, s.gst_amount, s.subtotal, s.payment_status
                     FROM sales_header s
                     LEFT JOIN party_master p ON p.id = s.customer_id
-                    WHERE UPPER(COALESCE(s.document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID')
+                    WHERE UPPER(COALESCE(s.document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID', 'DRAFT')
+                      AND UPPER(COALESCE(s.approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
                       AND dse_safe_date(s.invoice_date) BETWEEN ? AND ?
                     ORDER BY dse_safe_date(s.invoice_date) DESC, s.id DESC
                     """, start, end);
@@ -922,10 +927,10 @@ public class FinancialStatementsService {
     }
 
     private BigDecimal computeNetGstPosition() {
-        BigDecimal outSales = queryScalar("SELECT COALESCE(SUM(COALESCE(gst_amount, 0)), 0) FROM sales_header WHERE UPPER(COALESCE(document_status,'')) NOT IN ('CANCELLED','DELETED','REJECTED','VOID')");
-        BigDecimal outCn = queryScalar("SELECT COALESCE(SUM(COALESCE(cgst_amount,0)+COALESCE(sgst_amount,0)+COALESCE(igst_amount,0)), 0) FROM credit_note_header WHERE UPPER(COALESCE(status,'')) <> 'CANCELLED'");
-        BigDecimal inPur = queryScalar("SELECT COALESCE(SUM(COALESCE(gst_amount, 0)), 0) FROM purchase_header WHERE UPPER(COALESCE(document_status,'')) NOT IN ('CANCELLED','DELETED','REJECTED','VOID')");
-        BigDecimal inDn = queryScalar("SELECT COALESCE(SUM(COALESCE(cgst_amount,0)+COALESCE(sgst_amount,0)+COALESCE(igst_amount,0)), 0) FROM debit_note_header WHERE UPPER(COALESCE(status,'')) <> 'CANCELLED'");
+        BigDecimal outSales = queryScalar("SELECT COALESCE(SUM(COALESCE(gst_amount, 0)), 0) FROM sales_header WHERE UPPER(COALESCE(document_status,'')) NOT IN ('CANCELLED','DELETED','REJECTED','VOID','DRAFT') AND UPPER(COALESCE(approval_status,'APPROVED')) NOT IN ('PENDING','REJECTED')");
+        BigDecimal outCn = queryScalar("SELECT COALESCE(SUM(COALESCE(cgst_amount,0)+COALESCE(sgst_amount,0)+COALESCE(igst_amount,0)), 0) FROM credit_note_header WHERE UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','DELETED','VOID')");
+        BigDecimal inPur = queryScalar("SELECT COALESCE(SUM(COALESCE(gst_amount, 0)), 0) FROM purchase_header WHERE UPPER(COALESCE(document_status,'')) NOT IN ('CANCELLED','DELETED','REJECTED','VOID','DRAFT') AND UPPER(COALESCE(approval_status,'APPROVED')) NOT IN ('PENDING','REJECTED')");
+        BigDecimal inDn = queryScalar("SELECT COALESCE(SUM(COALESCE(cgst_amount,0)+COALESCE(sgst_amount,0)+COALESCE(igst_amount,0)), 0) FROM debit_note_header WHERE UPPER(COALESCE(status,'')) NOT IN ('CANCELLED','DELETED','VOID')");
         return outSales.subtract(outCn).subtract(inPur.subtract(inDn)).setScale(2, RoundingMode.HALF_UP);
     }
 

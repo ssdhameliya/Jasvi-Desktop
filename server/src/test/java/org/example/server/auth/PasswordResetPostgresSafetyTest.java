@@ -76,6 +76,7 @@ class PasswordResetPostgresSafetyTest {
         SmtpMailService mail = mock(SmtpMailService.class);
         TotpService totp = mock(TotpService.class);
         RegistrationCaptchaService captcha = mock(RegistrationCaptchaService.class);
+        when(captcha.verify("chal-cap", "10")).thenReturn(true);
 
         AuthService rawService = new AuthService(users, roles, passwords, tokens, rawOtp, mail, db, totp, captcha);
         rawService.setTransactionManager(txManager);
@@ -93,8 +94,12 @@ class PasswordResetPostgresSafetyTest {
             return null;
         }).when(mail).sendOtp(eq("owner@jasvi.example"), anyString(), anyString());
 
-        AuthDtos.ChallengeResponse response = proxiedService.requestPasswordReset(
+        AuthDtos.ChallengeResponse bypassAttempt = proxiedService.requestPasswordReset(
                 new AuthDtos.PasswordResetOtpRequest("superadmin", null, null));
+        assertFalse(bypassAttempt.success(), "Blank CAPTCHA fields must be rejected on public password reset");
+
+        AuthDtos.ChallengeResponse response = proxiedService.requestPasswordReset(
+                new AuthDtos.PasswordResetOtpRequest("superadmin", "chal-cap", "10"));
 
         assertTrue(response.success(), "Password reset OTP request must succeed cleanly");
         assertNotNull(response.challengeId());
