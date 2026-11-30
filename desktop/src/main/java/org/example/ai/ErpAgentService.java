@@ -346,7 +346,7 @@ public final class ErpAgentService {
         String fix = row.actionableGuidance();
 
         if (combined.contains("password") || combined.contains("encrypted")) {
-            cause = "The selected bank statement spreadsheet is password-protected/encrypted by your issuing bank.";
+            cause = "The selected bank statement file (.xlsx/.xls/.pdf) is password-protected/encrypted by your issuing bank.";
             fix = "Enter the statement password when prompted (common passwords: Date of Birth in DDMMYYYY, PAN in capital letters, or Account Number).";
         } else if (combined.contains("invalid date format") || (combined.contains("error rows") && combined.contains("bank statement")) || combined.contains("preflight errors")) {
             cause = "The bank statement contains transaction dates formatted with 2-digit years (e.g. '03/04/26') or bank divider rows.";

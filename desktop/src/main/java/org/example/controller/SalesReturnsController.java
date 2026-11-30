@@ -347,7 +347,9 @@ public class SalesReturnsController implements ScreenLifecycle {
             String recipient = partyEmail(row.no());
             Path pdf = ManagedInvoicePdfService.refund(row.no(), true);
             MessageTemplateService.FormattedMessage msg = MessageTemplateService.formatSalesReturnEmail(row.no(), row.customer(), row.date(), row.amount());
-            String sigImg = MessageTemplateService.getSignatureImagePath();
+            String sigImg = MessageTemplateService.isAttachSignatureToEmail()
+                    ? MessageTemplateService.getSignatureImagePath()
+                    : null;
             Path sigPath = (sigImg != null && !sigImg.isBlank()) ? Path.of(sigImg) : null;
             return new EmailTransmissionDialog.EmailDraft(
                     "Transmit Sales Return via Email",

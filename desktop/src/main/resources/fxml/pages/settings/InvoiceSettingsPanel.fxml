@@ -96,7 +96,7 @@
 
                                     <Label text="Public URL for HTML View" styleClass="settings-form-label"/>
 
-                                    <TextField fx:id="txtPublicPortalUrl" promptText="https://api.jasviindustries.in or http://127.0.0.1:58080" styleClass="approved-input"/>
+                                    <TextField fx:id="txtPublicPortalUrl" promptText="https://api.jasviindustries.in (PROD) or https://api-uat.jasviindustries.in (UAT)" styleClass="approved-input"/>
 
                                 </VBox>
 

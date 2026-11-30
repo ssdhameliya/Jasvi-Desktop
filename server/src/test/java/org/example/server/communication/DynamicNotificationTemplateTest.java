@@ -126,6 +126,34 @@ class DynamicNotificationTemplateTest {
         assertDoesNotThrow(() -> support.setSetting("whatsapp.template.rogue_alert.body", "Alert {MachineId}"));
     }
 
+    @Test
+    void serverTemplatesHonorSignatureOnOffToggles() {
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+        when(jdbc.query(anyString(), any(BiFunction.class), any()))
+                .thenAnswer(inv -> {
+                    Object[] args = inv.getArguments();
+                    String key = args.length >= 3 && args[2] != null ? args[2].toString() : "";
+                    return switch (key) {
+                        case "company.name" -> List.of("Jasvi Industries");
+                        case "email.signature" -> List.of("Regards,\nBipin Patel");
+                        case "email.signature.attachToEmail" -> List.of("false");
+                        case "email.signature.attachToWhatsapp" -> List.of("true");
+                        case "whatsapp.template.aging_collection.body" -> List.of("Hi {PartyName}\n{Signature}");
+                        case "email.template.aging_collection.body" -> List.of("Hi {PartyName}\n{Signature}");
+                        default -> List.of();
+                    };
+                });
+
+        ServerNotificationTemplateService service = new ServerNotificationTemplateService(jdbc);
+        var emailOff = service.renderEmail("aging_collection",
+                Map.of("PartyName", "Zenith", "Signature", "Regards,\nBipin Patel"),
+                ServerNotificationTemplateService.CardStyle.standardBlue("DUE", "Reminder", "Footer"));
+        assertFalse(emailOff.body().contains("Bipin Patel"), "Email signature must be omitted when attachToEmail=false");
+
+        String waOn = service.renderWhatsapp("aging_collection", Map.of("PartyName", "Zenith"));
+        assertTrue(waOn.contains("Bipin Patel"), "WhatsApp signature must be included when attachToWhatsapp=true");
+    }
+
     private static void setUser(int id, String username, String role) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(new AuthenticatedUser(id, username, role), "N/A", List.of())

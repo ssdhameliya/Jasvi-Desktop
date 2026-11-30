@@ -383,7 +383,8 @@ public final class PaymentConfirmationPromptHelper {
             }
 
             String sigPathStr = MessageTemplateService.isAttachSignatureToEmail() ? MessageTemplateService.getSignatureImagePath() : null;
-            Path sigPath = (sigPathStr != null && !sigPathStr.isBlank()) ? Path.of(sigPathStr) : null;
+            Path sigPath = (sigPathStr != null && !sigPathStr.isBlank()) ? Path.of(sigPathStr)
+                    : (MessageTemplateService.isAttachSignatureToEmail() ? MessageTemplateService.getOrCreateSignatureImagePath() : null);
 
             Path pdf = null;
             try {
@@ -535,7 +536,8 @@ public final class PaymentConfirmationPromptHelper {
             }
 
             String sigPathStr = MessageTemplateService.isAttachSignatureToEmail() ? MessageTemplateService.getSignatureImagePath() : null;
-            Path sigPath = (sigPathStr != null && !sigPathStr.isBlank()) ? Path.of(sigPathStr) : MessageTemplateService.getOrCreateSignatureImagePath();
+            Path sigPath = (sigPathStr != null && !sigPathStr.isBlank()) ? Path.of(sigPathStr)
+                    : (MessageTemplateService.isAttachSignatureToEmail() ? MessageTemplateService.getOrCreateSignatureImagePath() : null);
 
             Path pdf = null;
             try {
@@ -661,11 +663,14 @@ public final class PaymentConfirmationPromptHelper {
                     + "Reference / UTR: *" + referenceNo + "*\n"
                     + "Settlement Date: *" + dateText + "*\n"
                     + "Remaining Balance: *₹ " + String.format(Locale.of("en", "IN"), "%,.2f", remainingBalance) + "*\n\n"
-                    + (statusUrl != null && !statusUrl.isBlank() ? "🔗 *Live Status Tracking:*\n" + statusUrl + "\n\n" : "")
-                    + "Regards,\n*" + ConfigManager.get("company.name", "JASVI INDUSTRIES") + "*";
+                    + (statusUrl != null && !statusUrl.isBlank() ? "🔗 *Live Status Tracking:*\n" + statusUrl.trim() + "\n\n" : "")
+                    + (MessageTemplateService.isAttachSignatureToWhatsapp()
+                        ? "Regards,\n*" + ConfigManager.get("company.name", "JASVI INDUSTRIES") + "*"
+                        : "").stripTrailing();
 
             String sigPathStr = MessageTemplateService.isAttachSignatureToEmail() ? MessageTemplateService.getSignatureImagePath() : null;
-            Path sigPath = (sigPathStr != null && !sigPathStr.isBlank()) ? Path.of(sigPathStr) : MessageTemplateService.getOrCreateSignatureImagePath();
+            Path sigPath = (sigPathStr != null && !sigPathStr.isBlank()) ? Path.of(sigPathStr)
+                    : (MessageTemplateService.isAttachSignatureToEmail() ? MessageTemplateService.getOrCreateSignatureImagePath() : null);
 
             Path pdf = null;
             Integer returnId = null;

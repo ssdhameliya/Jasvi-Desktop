@@ -648,6 +648,36 @@ public final class NotificationTemplateCatalog {
 
                             {CompanyContactLine}"""
             ),
+            new TemplateSpec(
+                    "feedback_client_ack", "Website Feedback Visitor Acknowledgement", Category.SYSTEM_AUTOMATION, true, true, true, false,
+                    List.of("{CompanyName}", "{CompanyAddress}", "{CompanyPhone}", "{CompanyEmail}", "{CompanyWebsite}", "{CompanyContactLine}", "{ClientName}", "{EnquiryNo}", "{FeedbackNo}", "{Rating}", "{Message}", "{Signature}"),
+                    "Thank you for your feedback • {CompanyName} (Ref {EnquiryNo})",
+                    """
+                            Dear {ClientName},
+
+                            Thank you for taking a moment to share your valuable feedback with {CompanyName}!
+
+                            • Feedback Reference: {EnquiryNo}
+                            • Rating Submitted: {Rating}
+                            • Feedback Summary: {Message}
+
+                            Your insights help us continually improve our engineering quality and customer experience.
+
+                            {CompanyContactLine}
+
+                            {Signature}""",
+                    """
+                            Dear {ClientName},
+                            Thank you for sharing your valuable feedback with *{CompanyName}*! 🙏
+
+                            • *Feedback Ref:* {EnquiryNo}
+                            • *Rating:* {Rating}
+                            • *Comments:* {Message}
+
+                            We truly appreciate your support and look forward to serving you again.
+
+                            {CompanyContactLine}"""
+            ),
 
             // 5. Platform Licensing (Super Admin only)
             new TemplateSpec(
@@ -958,6 +988,7 @@ public final class NotificationTemplateCatalog {
 
         // Website Enquiries & Client Feedback
         tokens.put("EnquiryNo", "ENQ/28-11-2026/0001");
+        tokens.put("FeedbackNo", "FBK/28-11-2026/0001");
         tokens.put("EnquiryType", "Website Quote / Contact Enquiry");
         tokens.put("ClientName", "Ramesh Patel");
         tokens.put("ClientCompany", "Apex Flow Systems");

@@ -1,3 +1,21 @@
+# What's New in DSE ERP v11.0.90
+
+### Dedicated Feedback Reference (`FBK/`), Feedback Templates, Inline Signature Images & High-Contrast iOS Toggles
+- **Dedicated Client Feedback Reference Sequence (`MasterDataService.java`, `EnquiryService.java`, `CommunicationCenterController.java`)**:
+  - Separated website feedback submissions from RFQ enquiries by introducing `REF_FEEDBACK` (`FBK/DD-MM-YYYY/XXXX`) in Master Data Reference Formats, eliminating `ENQ/...` numbering on client feedback entries while preserving independent sequence counters.
+- **Dedicated Feedback Visitor Acknowledgement Template (`NotificationTemplateCatalog.java`, `EnquiryNotificationDispatcher.java`, `MessageTemplateService.java`)**:
+  - Registered `feedback_client_ack` (*Website Feedback Visitor Acknowledgement*, 28 total user-customizable templates in **Settings → Notification Templates**) for both HTML/Plain-Text Email and WAHA WhatsApp, populating rating (`{Rating}`), feedback reference (`{FeedbackNo}` / `{EnquiryNo}`), comments (`{Message}`), company details, and text signature (`email.signature`).
+- **Inline Email Signature Image Attachment (`EnquiryNotificationDispatcher.java`)**:
+  - Connected `EnquiryNotificationDispatcher` to Settings-managed `email.signature.image` (from PostgreSQL `server_resource` `BUSINESS_ASSET` or configured file path, governed by `email.signature.attachToEmail`) and embedded `cid:signatureImage` directly inside enquiry and feedback acknowledgement cards above the company footer.
+- **High-Contrast iPhone Toggle Switch Refinement (`light-theme.css`, `dark-theme.css`)**:
+  - Increased switch geometry (`46x24px` pill track) and boosted border/text weight on `.skip-gstin-pill`, `.enquiry-switch-pill`, and `.enquiry-active-pill` across Light and Dark themes for clear visual focus in both Customer/Supplier Master screens and modals.
+- **Responsive Telemetry Popup Toolbars & Zero Status Truncation (`ClientRegistryController.java`, `UiArchitectureContractTest.java`)**:
+  - Removed hardcoded `setMinWidth(1320)` and converted the single-row `HBox` toolbars in `showUserTelemetryDialog` and `showUserDailyWorkBreakdownDialog` into width-bound wrapping `FlowPane` groups inside `applyWideWorkspace90(...)` sizing so **Refresh Telemetry** and action buttons never clip off the right edge on smaller or DPI-scaled displays.
+  - Increased `colActiveStatus` minimum width (`155px`), removed competing resize-policy overrides, and unified `applyToggleRoleStyle(...)` so `"Online • Cloud"` badges and `User Summary` toggle buttons never clip or lose text contrast.
+- **Universal Bank Statement PDF Decryption, SBI Multi-Line Header & Column Mapper (`PdfTableExtractor.java`, `UniversalBankStatementParser.java`, `BankStatementColumnMappingDialog.java`)**:
+  - Upgraded PDF decryption (`BouncyCastleProvider` registration, raw/trimmed password fallback, bank-specific hints, strict error separation) and expanded header/preamble extraction for 1–3 stacked lines (`Ref No/ Cheque No`), SBI `Statement From` / `Account Number` / `Branch Name`, and `"Page no. X"` footers.
+  - Added interactive **Map Columns** workflow with reusable per-bank/signature profiles saved via Settings so any bank template works uniformly.
+
 # What's New in DSE ERP v11.0.89
 
 ### Skip GSTIN iOS Toggle Switch, Vibrant Eye-Focusing Theme Badges & Quotation Conversion Fix

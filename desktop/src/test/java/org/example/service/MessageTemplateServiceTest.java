@@ -244,4 +244,75 @@ class MessageTemplateServiceTest {
         assertTrue(overrideHtmlRendered.body().contains("<!DOCTYPE html>"));
         assertTrue(overrideHtmlRendered.body().contains("Bharat Steels"));
     }
+
+    @Test
+    void sanitizePublicPortalUrlStripsEndpointPathAndPreferCloudHostForMobileLinks() {
+        assertEquals("https://api-uat.jasviindustries.in",
+                MessageTemplateService.sanitizePublicPortalUrl("https://api-uat.jasviindustries.in/payment-status"));
+        assertEquals("https://api.jasviindustries.in",
+                MessageTemplateService.sanitizePublicPortalUrl("https://api.jasviindustries.in/public/payment-status?inv=X"));
+
+        ConfigManager.setWithoutSaving("company.publicPortalUrl", "http://127.0.0.1:58080");
+        try {
+            ConfigManager.applyRuntimeApiBaseUrl("https://api-uat.jasviindustries.in");
+            String url = MessageTemplateService.buildPublicPaymentStatusUrl("INV-2026-0099", 2500.0);
+            assertTrue(url.startsWith("https://api-uat.jasviindustries.in/payment-status?"),
+                    "Cloud UAT mode must override leftover 127.0.0.1 portal URL for mobile access: " + url);
+            assertFalse(url.contains("/payment-status/payment-status"), "URL must never double /payment-status");
+        } finally {
+            ConfigManager.clearRuntimeApiBaseUrl();
+        }
+    }
+
+    @Test
+    void signatureToggleControlsBothEmailAndWhatsappImagesAndSignatureText() throws Exception {
+        java.nio.file.Path fakeStamp = tempDir.resolve("custom-stamp.png");
+        java.nio.file.Files.write(fakeStamp, new byte[]{1, 2, 3, 4});
+        ConfigManager.setWithoutSaving("company.name", "Jasvi Industries");
+        ConfigManager.setWithoutSaving("email.signature", "Regards,\nTeam Jasvi");
+        ConfigManager.setWithoutSaving("email.signature.image", fakeStamp.toAbsolutePath().toString());
+        ConfigManager.setWithoutSaving("whatsapp.template.payment.body", "Paid *{DocumentNo}*\n\n{Signature}");
+
+        // Signature OFF -> image null and {Signature} blank for BOTH channels
+        ConfigManager.setWithoutSaving("email.signature.attachToEmail", "false");
+        ConfigManager.setWithoutSaving("email.signature.attachToWhatsapp", "false");
+        assertNull(MessageTemplateService.getOrCreateSignatureImagePath());
+        assertEquals("", MessageTemplateService.getSignatureImageBase64());
+        var emailOff = MessageTemplateService.formatPaymentReceiptEmail(
+                "Acme", "RCP-10", java.time.LocalDate.of(2026, 11, 29),
+                1000.0, 1000.0, 0.0, "UTR1", "29 Nov 2026", "NEFT");
+        assertFalse(emailOff.body().contains("Team Jasvi"));
+        String waOff = MessageTemplateService.formatPaymentReceiptWhatsapp(
+                "Acme", "RCP-10", java.time.LocalDate.of(2026, 11, 29),
+                1000.0, 1000.0, 0.0, "UTR1", "29 Nov 2026", "NEFT");
+        assertFalse(waOff.contains("Team Jasvi"));
+
+        // Signature ON -> image restored and {Signature} populated
+        ConfigManager.setWithoutSaving("email.signature.attachToEmail", "true");
+        ConfigManager.setWithoutSaving("email.signature.attachToWhatsapp", "true");
+        assertNotNull(MessageTemplateService.getOrCreateSignatureImagePath());
+        var emailOn = MessageTemplateService.formatPaymentReceiptEmail(
+                "Acme", "RCP-10", java.time.LocalDate.of(2026, 11, 29),
+                1000.0, 1000.0, 0.0, "UTR1", "29 Nov 2026", "NEFT");
+        assertTrue(emailOn.body().contains("Team Jasvi"));
+        String waOn = MessageTemplateService.formatPaymentReceiptWhatsapp(
+                "Acme", "RCP-10", java.time.LocalDate.of(2026, 11, 29),
+                1000.0, 1000.0, 0.0, "UTR1", "29 Nov 2026", "NEFT");
+        assertTrue(waOn.contains("Team Jasvi"));
+    }
+
+    @Test
+    void whatsappBrowserPreviewRendersFormattingAndClickableLinksAndWarnsOnLocalhost() {
+        String cloudHtml = MessageTemplateService.formatWhatsappPreviewHtml(
+                "Payment Receipt",
+                "Hello *Acme*, status:\nhttps://api-uat.jasviindustries.in/payment-status?inv=1&token=abc");
+        assertTrue(cloudHtml.contains("<strong>Acme</strong>"));
+        assertTrue(cloudHtml.contains("<a href=\"https://api-uat.jasviindustries.in/payment-status?inv=1&amp;token=abc\""));
+        assertFalse(cloudHtml.contains("Mobile Link Warning"));
+
+        String localHtml = MessageTemplateService.formatWhatsappPreviewHtml(
+                "Payment Receipt",
+                "Status:\nhttp://127.0.0.1:58080/payment-status?inv=1&token=abc");
+        assertTrue(localHtml.contains("Mobile Link Warning"));
+    }
 }

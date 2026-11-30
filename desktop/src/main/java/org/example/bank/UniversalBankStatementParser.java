@@ -84,6 +84,85 @@ public final class UniversalBankStatementParser {
             List<BankStatementApiClient.ImportRow> rows) {
     }
 
+    public enum ColumnRole {
+        IGNORE("Ignore"),
+        SL_NO("Sl. No."),
+        DATE("Transaction Date *"),
+        VALUE_DATE("Value Date"),
+        DESC("Description / Narration *"),
+        REF("Reference / UTR / Chq No."),
+        DEBIT("Debit (Dr)"),
+        CREDIT("Credit (Cr)"),
+        AMOUNT("Amount (Single Col)"),
+        DIRECTION("Dr / Cr Indicator"),
+        BALANCE("Balance");
+
+        private final String displayLabel;
+
+        ColumnRole(String displayLabel) {
+            this.displayLabel = displayLabel;
+        }
+
+        @Override
+        public String toString() {
+            return displayLabel;
+        }
+    }
+
+    public record ColumnMapping(int headerRowIndex, Map<Integer, ColumnRole> roleByColumnIndex) {
+        public String headerSignature(List<String> headers) {
+            if (headers == null || headers.isEmpty()) return "";
+            return headers.stream()
+                    .map(h -> h == null ? "" : h.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", ""))
+                    .filter(s -> !s.isBlank())
+                    .reduce((a, b) -> a + "_" + b)
+                    .orElse("");
+        }
+
+        public String serialize() {
+            StringBuilder sb = new StringBuilder();
+            sb.append(headerRowIndex);
+            if (roleByColumnIndex != null && !roleByColumnIndex.isEmpty()) {
+                sb.append('|');
+                roleByColumnIndex.entrySet().stream()
+                        .sorted(Map.Entry.comparingByKey())
+                        .forEach(e -> sb.append(e.getKey()).append(':').append(e.getValue().name()).append(','));
+            }
+            return sb.toString();
+        }
+
+        public static ColumnMapping deserialize(String raw) {
+            if (raw == null || raw.isBlank()) return null;
+            try {
+                String[] parts = raw.trim().split("\\|", 2);
+                int rowIdx = Integer.parseInt(parts[0].trim());
+                Map<Integer, ColumnRole> map = new LinkedHashMap<>();
+                if (parts.length == 2 && !parts[1].isBlank()) {
+                    for (String token : parts[1].split(",")) {
+                        if (token.isBlank() || !token.contains(":")) continue;
+                        String[] kv = token.split(":", 2);
+                        map.put(Integer.parseInt(kv[0].trim()), ColumnRole.valueOf(kv[1].trim()));
+                    }
+                }
+                return map.isEmpty() ? null : new ColumnMapping(rowIdx, Map.copyOf(map));
+            } catch (Exception ignored) {
+                return null;
+            }
+        }
+    }
+
+    public record PreviewCandidateRow(int rowIndex, List<String> cells) {}
+
+    public record SheetPreview(
+            int headerRowIndex,
+            List<String> headers,
+            List<List<String>> sampleRows,
+            List<PreviewCandidateRow> candidateRows,
+            Map<Integer, ColumnRole> detectedRoles,
+            String detectedBank,
+            String headerSignature) {
+    }
+
     public ParsedStatement parse(Path file) throws IOException {
         return parse(file, null);
     }
@@ -217,13 +296,18 @@ public final class UniversalBankStatementParser {
     }
 
     public AuditParseResult parseWithAudit(Path file) throws IOException {
-        return parseWithAudit(file, null);
+        return parseWithAudit(file, null, null);
     }
 
     public AuditParseResult parseWithAudit(Path file, String password) throws IOException {
-        try (Workbook wb = ImportWorkbookBridge.openWorkbook(file, password)) {
+        return parseWithAudit(file, password, null);
+    }
+
+    public AuditParseResult parseWithAudit(Path file, String password, ColumnMapping customMapping) throws IOException {
+        boolean allowRawGrid = customMapping != null;
+        try (Workbook wb = ImportWorkbookBridge.openWorkbook(file, password, allowRawGrid)) {
             Sheet sheet = wb.getSheetAt(0);
-            return parseSheet(sheet, file);
+            return parseSheet(sheet, file, customMapping);
         } catch (IllegalArgumentException e) {
             throw e;
         } catch (org.apache.poi.EncryptedDocumentException e) {
@@ -240,7 +324,89 @@ public final class UniversalBankStatementParser {
         }
     }
 
-    private AuditParseResult parseSheet(Sheet sheet, Path file) throws Exception {
+    /**
+     * Inspects any statement sheet (.xlsx, .xls, .csv, .pdf) even if column headers are non-standard,
+     * returning candidate header rows, sample cell previews, auto-detected roles, and header signature
+     * for universal user column mapping.
+     */
+    public SheetPreview inspectSheet(Path file, String password) throws IOException {
+        try (Workbook wb = ImportWorkbookBridge.openWorkbook(file, password, true)) {
+            Sheet sheet = wb.getSheetAt(0);
+            int maxScan = Math.min(120, sheet.getLastRowNum());
+            String detectedBank = "Primary Bank";
+            int detectedHeaderRow = -1;
+            Map<Integer, ColumnRole> detectedRoles = new LinkedHashMap<>();
+            List<PreviewCandidateRow> candidateRows = new ArrayList<>();
+
+            for (int r = 0; r <= maxScan; r++) {
+                Row row = sheet.getRow(r);
+                if (row == null) continue;
+                List<String> cells = readRowCells(row);
+                if (cells.stream().allMatch(String::isBlank)) continue;
+
+                for (String cVal : cells) {
+                    if ("Primary Bank".equals(detectedBank) && !cVal.isBlank()) {
+                        detectedBank = detectBankName(cVal, detectedBank);
+                    }
+                }
+                if (cells.size() >= 3) {
+                    candidateRows.add(new PreviewCandidateRow(r, cells));
+                }
+                if (detectedHeaderRow < 0) {
+                    Map<Integer, ColumnRole> roles = detectRowRoles(row);
+                    if (hasMinimumRequiredRoles(roles)) {
+                        detectedHeaderRow = r;
+                        detectedRoles = roles;
+                    }
+                }
+            }
+
+            if (detectedHeaderRow < 0 && !candidateRows.isEmpty()) {
+                PreviewCandidateRow best = candidateRows.stream()
+                        .max(Comparator.comparingInt(c -> (int) c.cells().stream().filter(s -> !s.isBlank()).count()))
+                        .orElse(candidateRows.getFirst());
+                detectedHeaderRow = best.rowIndex();
+                Row row = sheet.getRow(detectedHeaderRow);
+                if (row != null) detectedRoles = detectRowRoles(row);
+            }
+
+            List<String> headers = List.of();
+            List<List<String>> samples = new ArrayList<>();
+            if (detectedHeaderRow >= 0 && sheet.getRow(detectedHeaderRow) != null) {
+                headers = readRowCells(sheet.getRow(detectedHeaderRow));
+                for (int r = detectedHeaderRow + 1; r <= Math.min(sheet.getLastRowNum(), detectedHeaderRow + 5); r++) {
+                    Row sampleRow = sheet.getRow(r);
+                    if (sampleRow == null) continue;
+                    List<String> rowCells = readRowCells(sampleRow);
+                    if (!rowCells.stream().allMatch(String::isBlank)) {
+                        samples.add(rowCells);
+                        if (samples.size() >= 3) break;
+                    }
+                }
+            }
+
+            String signature = new ColumnMapping(Math.max(0, detectedHeaderRow), detectedRoles).headerSignature(headers);
+            return new SheetPreview(
+                    Math.max(0, detectedHeaderRow),
+                    headers,
+                    samples,
+                    candidateRows,
+                    detectedRoles,
+                    detectedBank,
+                    signature);
+        } catch (org.apache.poi.EncryptedDocumentException | IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            Throwable cause = e;
+            while (cause != null) {
+                if (cause instanceof org.apache.poi.EncryptedDocumentException ede) throw ede;
+                cause = cause.getCause();
+            }
+            throw new IOException("Failed to inspect bank statement columns: " + e.getMessage(), e);
+        }
+    }
+
+    private AuditParseResult parseSheet(Sheet sheet, Path file, ColumnMapping customMapping) throws Exception {
         String fileName = file.getFileName().toString();
         int headerRowIdx = -1;
         int dateCol = -1, valDateCol = -1, descCol = -1, refCol = -1, drCol = -1, crCol = -1, amtCol = -1, dirCol = -1,
@@ -264,38 +430,44 @@ public final class UniversalBankStatementParser {
             for (int c = 0; c < row.getLastCellNum(); c++) {
                 String cellVal = cellStr(row.getCell(c)).trim();
                 if (cellVal.isBlank()) continue;
-                String lower = cellVal.toLowerCase(Locale.ROOT);
 
-                if (detectedBank.equals("Primary Bank")) {
-                    if (lower.contains("hdfc")) detectedBank = "HDFC Bank";
-                    else if (lower.contains("kotak")) detectedBank = "Kotak Mahindra Bank";
-                    else if (lower.contains("icici")) detectedBank = "ICICI Bank";
-                    else if (lower.contains("axis")) detectedBank = "Axis Bank";
-                    else if (lower.contains("state bank") || lower.contains("sbin")) detectedBank = "State Bank of India";
-                    else if (lower.contains("canara")) detectedBank = "Canara Bank";
-                    else if (lower.contains("bank of baroda") || lower.contains("barb0")) detectedBank = "Bank of Baroda";
-                    else if (lower.contains("punjab national") || lower.contains("punb0")) detectedBank = "Punjab National Bank";
+                if ("Primary Bank".equals(detectedBank)) {
+                    detectedBank = detectBankName(cellVal, detectedBank);
                 }
 
                 if (account.isBlank()) {
-                    var m = java.util.regex.Pattern.compile("(?i)(?:account|a/c|ac)\\s*(?:no\\.?|number)?\\s*[:\\-]?\\s*([0-9A-Za-z*X]{6,25})").matcher(cellVal);
+                    var m = java.util.regex.Pattern.compile(
+                            "(?i)(?:account|a/c|ac)\\s*(?:no\\.?|number)?(?:\\s*[:\\-]\\s*|\\s+)((?=[0-9A-Za-z*X]*\\d{4,})[0-9A-Za-z*X]{6,25})")
+                            .matcher(cellVal);
                     if (m.find()) {
                         account = m.group(1).trim();
                     }
                 }
 
+                if (periodFrom.isBlank() || periodTo.isBlank()) {
+                    var pm = java.util.regex.Pattern.compile("(?i)(?:statement\\s*from|period)\\s*[:\\-]?\\s*(?:from\\s+)?([0-9A-Za-z\\-/]{6,15})\\s+to\\s+([0-9A-Za-z\\-/]{6,15})").matcher(cellVal);
+                    if (pm.find()) {
+                        String pf = normalizeIsoDate(pm.group(1));
+                        String pt = normalizeIsoDate(pm.group(2));
+                        if (pf != null) periodFrom = pf;
+                        if (pt != null) periodTo = pt;
+                    }
+                }
+
                 if (c + 1 < row.getLastCellNum()) {
-                    String k = cellVal;
+                    String k = cellVal.replaceAll("[:\\s]+$", "").trim();
+                    String kLower = k.toLowerCase(Locale.ROOT);
                     String v = cellStr(row.getCell(c + 1)).trim();
-                    if (account.isBlank() && (k.equalsIgnoreCase("Account No.") || k.equalsIgnoreCase("Account Number") || k.toLowerCase().contains("account no"))) {
+                    if (account.isBlank() && (kLower.equals("account no.") || kLower.equals("account no")
+                            || kLower.equals("account number") || kLower.contains("account no") || kLower.contains("account number"))) {
                         String digits = v.replaceAll("[^0-9A-Za-z]", "").trim();
                         if (!digits.isBlank()) account = digits;
-                    } else if (k.equalsIgnoreCase("Currency")) {
+                    } else if (kLower.equals("currency")) {
                         if (!v.isBlank()) currency = v;
-                    } else if (k.equalsIgnoreCase("Branch")) {
+                    } else if (kLower.equals("branch") || kLower.equals("branch name")) {
                         if (!v.isBlank()) branch = v;
-                    } else if (k.equalsIgnoreCase("Period")) {
-                        String[] p = v.replace("From ", "").split(" To ");
+                    } else if (kLower.equals("period") || kLower.equals("statement period") || kLower.equals("statement from")) {
+                        String[] p = v.replaceFirst("(?i)^from\\s+", "").split("(?i)\\s+to\\s+");
                         if (p.length == 2) {
                             String pf = normalizeIsoDate(p[0]);
                             String pt = normalizeIsoDate(p[1]);
@@ -314,49 +486,45 @@ public final class UniversalBankStatementParser {
                 }
             }
 
-            int d = -1, vd = -1, de = -1, rf = -1, dr = -1, cr = -1, am = -1, di = -1, bl = -1, sl = -1;
-            for (int j = 0; j < row.getLastCellNum(); j++) {
-                String h = cellStr(row.getCell(j)).toLowerCase(Locale.ROOT).trim();
-                if (h.isBlank())
-                    continue;
-                if (h.equals("sl. no.") || h.equals("sr. no.") || h.equals("s.no") || h.equals("serial no"))
-                    sl = j;
-                else if (h.contains("value") && h.contains("date"))
-                    vd = j;
-                else if (h.contains("date") || h.contains("txn date") || h.contains("trans date")) {
-                    if (d < 0)
-                        d = j;
-                } else if (h.contains("narrat") || h.contains("desc") || h.contains("partic") || h.contains("remark"))
-                    de = j;
-                else if (h.contains("ref") || h.contains("chq") || h.contains("cheque") || h.contains("utr"))
-                    rf = j;
-                else if (h.contains("debit") || h.contains("withdrawal") || h.equals("dr"))
-                    dr = j;
-                else if (h.contains("credit") || h.contains("deposit") || h.equals("cr"))
-                    cr = j;
-                else if (h.contains("amount"))
-                    am = j;
-                else if (h.contains("direction") || h.equals("dr/cr") || h.equals("dr / cr") || h.equals("type"))
-                    di = j;
-                else if (h.contains("balance") || h.contains("closing"))
-                    bl = j;
-            }
-            if (d >= 0 && (de >= 0 || rf >= 0) && (dr >= 0 || cr >= 0 || am >= 0)) {
-                headerRowIdx = r;
-                dateCol = d;
-                valDateCol = vd >= 0 ? vd : d;
-                descCol = de;
-                refCol = rf;
-                drCol = dr;
-                crCol = cr;
-                amtCol = am;
-                dirCol = di;
-                balCol = bl;
-                slCol = sl;
-                if (sl >= 0 && am >= 0 && di >= 0) {
-                    detectedBank = "Kotak Mahindra Bank";
+            if (customMapping != null && customMapping.headerRowIndex() == r && customMapping.roleByColumnIndex() != null) {
+                Map<Integer, ColumnRole> customRoles = customMapping.roleByColumnIndex();
+                if (hasMinimumRequiredRoles(customRoles)) {
+                    headerRowIdx = r;
+                    dateCol = findFirstCol(customRoles, ColumnRole.DATE);
+                    valDateCol = findFirstCol(customRoles, ColumnRole.VALUE_DATE);
+                    if (valDateCol < 0) valDateCol = dateCol;
+                    descCol = findFirstCol(customRoles, ColumnRole.DESC);
+                    refCol = findFirstCol(customRoles, ColumnRole.REF);
+                    drCol = findFirstCol(customRoles, ColumnRole.DEBIT);
+                    crCol = findFirstCol(customRoles, ColumnRole.CREDIT);
+                    amtCol = findFirstCol(customRoles, ColumnRole.AMOUNT);
+                    dirCol = findFirstCol(customRoles, ColumnRole.DIRECTION);
+                    balCol = findFirstCol(customRoles, ColumnRole.BALANCE);
+                    slCol = findFirstCol(customRoles, ColumnRole.SL_NO);
+                    break;
                 }
-                break;
+            }
+
+            if (customMapping == null) {
+                Map<Integer, ColumnRole> detected = detectRowRoles(row);
+                if (hasMinimumRequiredRoles(detected)) {
+                    headerRowIdx = r;
+                    dateCol = findFirstCol(detected, ColumnRole.DATE);
+                    valDateCol = findFirstCol(detected, ColumnRole.VALUE_DATE);
+                    if (valDateCol < 0) valDateCol = dateCol;
+                    descCol = findFirstCol(detected, ColumnRole.DESC);
+                    refCol = findFirstCol(detected, ColumnRole.REF);
+                    drCol = findFirstCol(detected, ColumnRole.DEBIT);
+                    crCol = findFirstCol(detected, ColumnRole.CREDIT);
+                    amtCol = findFirstCol(detected, ColumnRole.AMOUNT);
+                    dirCol = findFirstCol(detected, ColumnRole.DIRECTION);
+                    balCol = findFirstCol(detected, ColumnRole.BALANCE);
+                    slCol = findFirstCol(detected, ColumnRole.SL_NO);
+                    if (slCol >= 0 && amtCol >= 0 && dirCol >= 0) {
+                        detectedBank = "Kotak Mahindra Bank";
+                    }
+                    break;
+                }
             }
         }
 
@@ -551,6 +719,100 @@ public final class UniversalBankStatementParser {
         }
         DataFormatter df = new DataFormatter();
         return df.formatCellValue(cell).trim();
+    }
+
+    public static boolean hasMinimumRequiredRoles(Map<Integer, ColumnRole> roles) {
+        if (roles == null || roles.isEmpty()) return false;
+        boolean hasDate = roles.containsValue(ColumnRole.DATE);
+        boolean hasDescOrRef = roles.containsValue(ColumnRole.DESC) || roles.containsValue(ColumnRole.REF);
+        boolean hasAmt = roles.containsValue(ColumnRole.DEBIT)
+                || roles.containsValue(ColumnRole.CREDIT)
+                || roles.containsValue(ColumnRole.AMOUNT);
+        return hasDate && hasDescOrRef && hasAmt;
+    }
+
+    private static int findFirstCol(Map<Integer, ColumnRole> roles, ColumnRole target) {
+        for (Map.Entry<Integer, ColumnRole> entry : roles.entrySet()) {
+            if (entry.getValue() == target) return entry.getKey();
+        }
+        return -1;
+    }
+
+    private static List<String> readRowCells(Row row) {
+        if (row == null || row.getLastCellNum() <= 0) return List.of();
+        int count = row.getLastCellNum();
+        List<String> cells = new ArrayList<>(count);
+        for (int c = 0; c < count; c++) {
+            cells.add(cellStr(row.getCell(c)));
+        }
+        return cells;
+    }
+
+    private static Map<Integer, ColumnRole> detectRowRoles(Row row) {
+        Map<Integer, ColumnRole> roles = new LinkedHashMap<>();
+        if (row == null || row.getLastCellNum() <= 0) return roles;
+        boolean dateAssigned = false;
+        for (int j = 0; j < row.getLastCellNum(); j++) {
+            String raw = cellStr(row.getCell(j));
+            ColumnRole role = classifyColumnRole(raw);
+            if (role == ColumnRole.DATE) {
+                if (dateAssigned) continue;
+                dateAssigned = true;
+            }
+            if (role != ColumnRole.IGNORE) {
+                roles.put(j, role);
+            }
+        }
+        return roles;
+    }
+
+    public static ColumnRole classifyColumnRole(String rawHeader) {
+        if (rawHeader == null || rawHeader.isBlank()) return ColumnRole.IGNORE;
+        String h = rawHeader.toLowerCase(Locale.ROOT).trim();
+        if (h.equals("sl. no.") || h.equals("sl no") || h.equals("sl.no") || h.equals("sr. no.")
+                || h.equals("sr no") || h.equals("s.no") || h.equals("serial no")) {
+            return ColumnRole.SL_NO;
+        }
+        if (h.contains("value") && h.contains("date")) return ColumnRole.VALUE_DATE;
+        if (h.contains("date") || h.contains("txn date") || h.contains("trans date") || h.contains("post date")) {
+            return ColumnRole.DATE;
+        }
+        if (h.contains("narrat") || h.contains("desc") || h.contains("partic") || h.contains("remark") || h.contains("detail")) {
+            return ColumnRole.DESC;
+        }
+        if (h.contains("ref") || h.contains("chq") || h.contains("cheque") || h.contains("utr")) {
+            return ColumnRole.REF;
+        }
+        if (h.contains("debit") || h.contains("withdrawal") || h.equals("dr") || h.equals("dr.")) {
+            return ColumnRole.DEBIT;
+        }
+        if (h.contains("credit") || h.contains("deposit") || h.equals("cr") || h.equals("cr.")) {
+            return ColumnRole.CREDIT;
+        }
+        if (h.contains("direction") || h.equals("dr/cr") || h.equals("dr / cr") || h.equals("cr/dr") || h.equals("type")) {
+            return ColumnRole.DIRECTION;
+        }
+        if (h.contains("amount") || h.equals("amt") || h.equals("amt.")) {
+            return ColumnRole.AMOUNT;
+        }
+        if (h.contains("balance") || h.contains("closing")) {
+            return ColumnRole.BALANCE;
+        }
+        return ColumnRole.IGNORE;
+    }
+
+    private static String detectBankName(String cellVal, String current) {
+        if (cellVal == null || cellVal.isBlank()) return current;
+        String lower = cellVal.toLowerCase(Locale.ROOT);
+        if (lower.contains("hdfc")) return "HDFC Bank";
+        if (lower.contains("kotak")) return "Kotak Mahindra Bank";
+        if (lower.contains("icici")) return "ICICI Bank";
+        if (lower.contains("axis")) return "Axis Bank";
+        if (lower.contains("state bank") || lower.contains("sbin")) return "State Bank of India";
+        if (lower.contains("canara")) return "Canara Bank";
+        if (lower.contains("bank of baroda") || lower.contains("barb0")) return "Bank of Baroda";
+        if (lower.contains("punjab national") || lower.contains("punb0")) return "Punjab National Bank";
+        return current;
     }
 
     private static String escapeCsvValue(String v) {

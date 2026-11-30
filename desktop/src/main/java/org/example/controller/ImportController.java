@@ -28,6 +28,7 @@ import org.example.importing.ImportTemplateService;
 import org.example.importing.ImportResultReportService;
 import org.example.importing.ImportResultPolicy;
 import org.example.importing.ImportPreviewService;
+import org.example.importing.ImportWorkbookBridge;
 import org.example.importing.PurchaseReconImportCoordinator;
 import org.example.importing.BankStatementImportCoordinator;
 import org.example.shared.RuntimeContract;
@@ -159,6 +160,7 @@ public class ImportController implements ScreenLifecycle {
         new LinkedHashMap<>();
 
     private File selectedFile;
+    private volatile String selectedFilePassword;
 
     private SpreadsheetLayoutDetector.Layout selectedLayout;
 
@@ -490,9 +492,38 @@ public class ImportController implements ScreenLifecycle {
        FILE INSPECTION AND MAPPING
        ========================================================= */
 
-    private List<String> readHeaders(File file) {
-        ImportPreviewService.Inspection inspection = importPreviewService.inspect(
-            file, cmbImportModule.getValue(), getDomainFieldsForModule());
+    @FunctionalInterface
+    private interface PasswordOperation<T> {
+        T run(String password) throws Exception;
+    }
+
+    private <T> T executeWithPasswordRetry(File file, PasswordOperation<T> op) throws Exception {
+        String candidate = selectedFilePassword;
+        boolean retry = false;
+        while (true) {
+            try {
+                T result = op.run(candidate);
+                selectedFilePassword = candidate;
+                return result;
+            } catch (Exception ex) {
+                if (!ImportWorkbookBridge.isEncryptedException(ex)) {
+                    throw ex;
+                }
+                Optional<String> entered = AppDialogService.promptFilePassword(
+                    btnChooseFile, file != null ? file.getName() : "selected file", retry);
+                if (entered.isEmpty()) {
+                    throw new IllegalArgumentException(
+                        "Password required to open '" + (file != null ? file.getName() : "file") + "'.");
+                }
+                candidate = entered.get();
+                retry = true;
+            }
+        }
+    }
+
+    private List<String> readHeaders(File file) throws Exception {
+        ImportPreviewService.Inspection inspection = executeWithPasswordRetry(file, pw ->
+            importPreviewService.inspect(file, cmbImportModule.getValue(), getDomainFieldsForModule(), pw));
         selectedLayout = inspection.layout();
         return inspection.headers();
     }
@@ -1060,8 +1091,9 @@ public class ImportController implements ScreenLifecycle {
 
     private void loadPreviewRows() {
         try {
-            ImportPreviewService.Preview preview = importPreviewService.preview(
-                selectedFile, cmbImportModule.getValue(), collectCurrentMapping(), getMappedFieldsInDomainOrder());
+            ImportPreviewService.Preview preview = executeWithPasswordRetry(selectedFile, pw ->
+                importPreviewService.preview(
+                    selectedFile, cmbImportModule.getValue(), collectCurrentMapping(), getMappedFieldsInDomainOrder(), pw));
             allPreviewRows.clear();
             allPreviewRows.addAll(preview.rows());
             currentPreviewPage = 1;
@@ -1094,12 +1126,14 @@ public class ImportController implements ScreenLifecycle {
         FileChooser chooser = new FileChooser();
 
         boolean bankStatement = "Bank Statement".equals(cmbImportModule.getValue());
-        chooser.setTitle(bankStatement ? "Select Bank Statement CSV" : "Select Excel File");
+        chooser.setTitle(bankStatement ? "Select Bank Statement (.xlsx, .xls, .csv, .pdf)" : "Select Excel File");
 
         chooser
             .getExtensionFilters()
             .add(
-                new FileChooser.ExtensionFilter("Supported Data Files (*.xlsx, *.xls, *.csv)", "*.xlsx", "*.xls", "*.csv")
+                bankStatement
+                    ? new FileChooser.ExtensionFilter("Bank Statement Files (*.xlsx, *.xls, *.csv, *.pdf)", "*.xlsx", "*.xls", "*.csv", "*.pdf")
+                    : new FileChooser.ExtensionFilter("Supported Data Files (*.xlsx, *.xls, *.csv)", "*.xlsx", "*.xls", "*.csv")
             );
 
         File file =
@@ -1197,9 +1231,12 @@ public class ImportController implements ScreenLifecycle {
 
             } else {
 
+                boolean bankStatement = cmbImportModule != null && "Bank Statement".equals(cmbImportModule.getValue());
                 showWarning(
                     "Unsupported file",
-                    "Please choose a supported spreadsheet or CSV file (.xlsx, .xls, or .csv)."
+                    bankStatement
+                        ? "Please choose a supported Bank Statement file (.xlsx, .xls, .csv, or .pdf)."
+                        : "Please choose a supported spreadsheet or CSV file (.xlsx, .xls, or .csv)."
                 );
             }
         }
@@ -1217,22 +1254,27 @@ public class ImportController implements ScreenLifecycle {
                 .getName()
                 .toLowerCase(Locale.ROOT);
 
-        return name.endsWith(".xlsx") || name.endsWith(".xls") || name.endsWith(".csv");
+        boolean bankStatement = cmbImportModule != null && "Bank Statement".equals(cmbImportModule.getValue());
+        return name.endsWith(".xlsx") || name.endsWith(".xls") || name.endsWith(".csv") || (bankStatement && name.endsWith(".pdf"));
     }
 
     private void selectFile(File file) {
 
         if (!isSupportedImportFile(file)) {
 
+            boolean bankStatement = cmbImportModule != null && "Bank Statement".equals(cmbImportModule.getValue());
             showWarning(
                 "Unsupported file",
-                "Please choose a supported spreadsheet or CSV file (.xlsx, .xls, or .csv)."
+                bankStatement
+                    ? "Please choose a supported Bank Statement file (.xlsx, .xls, .csv, or .pdf)."
+                    : "Please choose a supported spreadsheet or CSV file (.xlsx, .xls, or .csv)."
             );
 
             return;
         }
 
         List<String> headers;
+        selectedFilePassword = null;
 
         try {
 
@@ -1240,6 +1282,7 @@ public class ImportController implements ScreenLifecycle {
 
         } catch (Exception exception) {
 
+            selectedFilePassword = null;
             showWarning(
                 "Workbook cannot be read",
                 safeMessage(exception)
@@ -1705,7 +1748,7 @@ public class ImportController implements ScreenLifecycle {
             }
         }
 
-        return switch (module) {
+        return executeWithPasswordRetry(selectedFile, password -> switch (module) {
 
             case "Customers/CRM" ->
                 importService.importCustomers(
@@ -1713,7 +1756,8 @@ public class ImportController implements ScreenLifecycle {
                     mapping,
                     dryRun,
                     importMode,
-                    this::updateImportProgress
+                    this::updateImportProgress,
+                    password
                 );
 
             case "Suppliers/HRM" ->
@@ -1722,7 +1766,8 @@ public class ImportController implements ScreenLifecycle {
                     mapping,
                     dryRun,
                     importMode,
-                    this::updateImportProgress
+                    this::updateImportProgress,
+                    password
                 );
 
             case "Sales" ->
@@ -1731,7 +1776,8 @@ public class ImportController implements ScreenLifecycle {
                     mapping,
                     dryRun,
                     importMode,
-                    this::updateImportProgress
+                    this::updateImportProgress,
+                    password
                 );
 
             case "Purchases" ->
@@ -1740,7 +1786,8 @@ public class ImportController implements ScreenLifecycle {
                     mapping,
                     dryRun,
                     importMode,
-                    this::updateImportProgress
+                    this::updateImportProgress,
+                    password
                 );
 
             case "Master Categories and Values" ->
@@ -1749,12 +1796,13 @@ public class ImportController implements ScreenLifecycle {
                     mapping,
                     dryRun,
                     importMode,
-                    this::updateImportProgress
+                    this::updateImportProgress,
+                    password
                 );
 
-            case "Purchase Recon" -> importPurchaseRecon(dryRun, mapping);
+            case "Purchase Recon" -> importPurchaseRecon(dryRun, mapping, password);
 
-            case "Bank Statement" -> importBankStatement(dryRun);
+            case "Bank Statement" -> importBankStatement(dryRun, password);
 
             default ->
                 importService.importItems(
@@ -1762,18 +1810,19 @@ public class ImportController implements ScreenLifecycle {
                     mapping,
                     dryRun,
                     importMode,
-                    this::updateImportProgress
+                    this::updateImportProgress,
+                    password
                 );
-        };
+        });
     }
 
-    private ImportService.ImportResult importPurchaseRecon(boolean dryRun, Map<String,String> mapping) throws Exception {
+    private ImportService.ImportResult importPurchaseRecon(boolean dryRun, Map<String,String> mapping, String password) throws Exception {
         return purchaseReconImportCoordinator.execute(
-            selectedFile.toPath(), mapping, txtImportNote == null ? "" : txtImportNote.getText(), dryRun);
+            selectedFile.toPath(), mapping, txtImportNote == null ? "" : txtImportNote.getText(), dryRun, password);
     }
 
-    private ImportService.ImportResult importBankStatement(boolean dryRun) throws Exception {
-        return bankStatementImportCoordinator.execute(selectedFile.toPath(), dryRun, this::updateImportProgress);
+    private ImportService.ImportResult importBankStatement(boolean dryRun, String password) throws Exception {
+        return bankStatementImportCoordinator.execute(selectedFile.toPath(), dryRun, this::updateImportProgress, password);
     }
 
     private Map<String, String> collectCurrentMapping() {
@@ -1997,7 +2046,7 @@ public class ImportController implements ScreenLifecycle {
     }
 
     @FXML private void startAnotherImport() {
-        importCompleted = false; completedModule = null; selectedFile = null; selectedLayout = null; currentHeaders = List.of();
+        importCompleted = false; completedModule = null; selectedFile = null; selectedFilePassword = null; selectedLayout = null; currentHeaders = List.of();
         preflightPassed = false; lastPreflightResult = null; mappingControls.clear(); mappingStatusLabels.clear(); requiredStatusLabels.clear();
         lblChosenFile.setText("No file selected");
         lblChosenFile.getStyleClass().setAll("selected-file", "badge", "badge-pill", "status-warning");

@@ -175,6 +175,21 @@ class UiArchitectureContractTest {
                 "SettingsController must dispatch test briefings with target cadence");
     }
 
+    @Test
+    void clientRegistryTelemetryDialogsUseWrappingFlowToolbarsInsteadOfFixedOverflowWidths() throws Exception {
+        Path controllerPath = Path.of("src/main/java/org/example/controller/ClientRegistryController.java");
+        String source = Files.readString(controllerPath);
+        assertFalse(source.contains("setMinWidth(1320)"),
+                "Telemetry dialogs must not hardcode setMinWidth(1320) which overflows narrower screens");
+        assertTrue(source.contains("createWrappingTelemetryStrip"),
+                "Telemetry dialogs must wrap filter/action buttons via responsive FlowPane strips");
+        assertTrue(source.contains("PopupTableWorkspace.applyWideWorkspace90(dialog, tableClients)")
+                        && source.contains("PopupTableWorkspace.applyWideWorkspace90(breakdownDialog, tableClients)"),
+                "Telemetry and session breakdown dialogs must use adaptive 90% workspace sizing");
+        assertTrue(source.contains("colActiveStatus.setMinWidth(155)"),
+                "Status badge column must allocate >=155px so Online • Cloud never clips");
+    }
+
     private static org.w3c.dom.Document parse(Path path) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

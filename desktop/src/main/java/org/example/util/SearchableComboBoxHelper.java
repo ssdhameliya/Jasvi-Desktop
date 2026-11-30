@@ -81,10 +81,12 @@ public final class SearchableComboBoxHelper {
 
         comboBox.setEditable(true);
 
-        // Ensure string converter matches the display extractor (never keep JavaFX's built-in "(T) string" default converter)
+        // Ensure string converter matches the display extractor and safely resolves non-blank strings on Tab/focus loss
         StringConverter<T> existingConverter = comboBox.getConverter();
         if (isJavaFxDefaultConverter(existingConverter) || textExtractor != null) {
             comboBox.setConverter(createDefaultConverter(comboBox, textExtractor));
+        } else {
+            comboBox.setConverter(wrapConverterWithLookupFallback(comboBox, existingConverter, masterList));
         }
 
         // Keep editor text synchronized when value is changed via popup selection or programmatically
@@ -410,6 +412,43 @@ public final class SearchableComboBoxHelper {
                 for (T item : comboBox.getItems()) {
                     if (item != null && getDisplayString(comboBox, item, extractor, false).equalsIgnoreCase(trimmed)) {
                         return item;
+                    }
+                }
+                return comboBox.getValue();
+            }
+        };
+    }
+
+    private static <T> StringConverter<T> wrapConverterWithLookupFallback(
+            ComboBox<T> comboBox,
+            StringConverter<T> delegate,
+            ObservableList<T> masterList) {
+        return new StringConverter<>() {
+            @Override
+            public String toString(T object) {
+                return delegate.toString(object);
+            }
+
+            @Override
+            public T fromString(String string) {
+                if (string == null || string.isBlank()) return null;
+                T resolved = delegate.fromString(string);
+                if (resolved != null) return resolved;
+                String trimmed = string.trim();
+                for (T item : masterList) {
+                    if (item != null) {
+                        String display = delegate.toString(item);
+                        if (display != null && display.trim().equalsIgnoreCase(trimmed)) {
+                            return item;
+                        }
+                    }
+                }
+                for (T item : comboBox.getItems()) {
+                    if (item != null) {
+                        String display = delegate.toString(item);
+                        if (display != null && display.trim().equalsIgnoreCase(trimmed)) {
+                            return item;
+                        }
                     }
                 }
                 return comboBox.getValue();

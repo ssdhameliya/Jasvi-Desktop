@@ -84,11 +84,13 @@ class EnquiryPipelineContractTest {
 
         String master = Files.readString(Path.of("src/main/java/org/example/server/master/MasterDataService.java"));
         assertTrue(master.contains("ensureReferenceFormat(\"REF_ENQUIRY\""));
+        assertTrue(master.contains("ensureReferenceFormat(\"REF_FEEDBACK\""));
         assertTrue(master.contains("QTS_WEB"));
 
         String service = Files.readString(Path.of("src/main/java/org/example/server/enquiry/EnquiryService.java"));
         assertTrue(service.contains("operations.nextConfiguredReference"));
         assertTrue(service.contains("REF_ENQUIRY"));
+        assertTrue(service.contains("REF_FEEDBACK"));
         assertTrue(service.contains("\"/fxml/pages/EnquiriesList.fxml\""));
 
         String dispatcher = Files.readString(Path.of("src/main/java/org/example/server/enquiry/EnquiryNotificationDispatcher.java"));
@@ -112,6 +114,9 @@ class EnquiryPipelineContractTest {
         assertTrue(service.contains("ENQUIRY_CUSTOMER_CREATED"));
         assertTrue(dispatcher.contains("CLIENT_WHATSAPP_SENT"));
         assertTrue(dispatcher.contains("enquiry_client_ack"));
+        assertTrue(dispatcher.contains("feedback_client_ack"));
+        assertTrue(dispatcher.contains("email.signature"));
+        assertTrue(dispatcher.contains("email.signature.image"));
     }
 
     @Test
@@ -120,5 +125,32 @@ class EnquiryPipelineContractTest {
         assertTrue(spec.supportsWhatsapp(), "enquiry_client_ack must support WhatsApp acknowledgements");
         assertNotNull(spec.defaultWhatsappBody());
         assertTrue(spec.defaultWhatsappBody().contains("{EnquiryNo}"));
+
+        var fbSpec = org.example.shared.communication.NotificationTemplateCatalog.byKey("feedback_client_ack").orElseThrow();
+        assertTrue(fbSpec.supportsWhatsapp(), "feedback_client_ack must support WhatsApp acknowledgements");
+        assertTrue(fbSpec.supportsEmail(), "feedback_client_ack must support Email acknowledgements");
+        assertTrue(fbSpec.defaultEmailBody().contains("{Signature}"));
+    }
+
+    @Test
+    void feedbackAckEmailUsesDedicatedFeedbackTemplateAndSupportsInlineSignatureImage() {
+        EnquiryNotificationDispatcher dispatcher = new EnquiryNotificationDispatcher(
+                null, null, null, "PROD",
+                "http://localhost:58080", "https://api-uat.jasviindustries.in", "https://api.jasviindustries.in");
+        var event = new EnquiryDtos.EnquirySubmittedEvent(
+                202L, "FBK/29-11-2026/0001", "FEEDBACK", "Meera Shah", "Precision Valves",
+                "meera@example.com", "+91 9876543210", "", "",
+                "", "", "", "", "Excellent valve finish and timely dispatch!", 5, "feedback", false, "token-fbk");
+        var company = new EnquiryNotificationDispatcher.CompanySettingsInfo(
+                "Custom Engineering Pvt Ltd", "Plot 99, GIDC Vadodara", "+91 9000012345",
+                "sales@customeng.example", "https://customeng.example",
+                "Plot 99, GIDC Vadodara • +91 9000012345 • sales@customeng.example", "Regards,\nCustom Engineering");
+        var tokens = dispatcher.buildTemplateTokens(event, company);
+
+        var ackEmail = dispatcher.renderClientAckEmail(event, company, tokens, true);
+        assertTrue(ackEmail.subject().contains("feedback"), "Subject should address feedback, not enquiry");
+        assertTrue(ackEmail.body().contains("FBK/29-11-2026/0001"));
+        assertTrue(ackEmail.body().contains("Feedback Acknowledgement"));
+        assertTrue(ackEmail.body().contains("cid:signatureImage"), "Inline signature CID image should be embedded inside card");
     }
 }

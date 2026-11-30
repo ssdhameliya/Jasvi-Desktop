@@ -1300,14 +1300,14 @@ public class ClientRegistryController implements ScreenLifecycle {
             dialog.getDialogPane().getButtonTypes().addAll(btnSave, ButtonType.CANCEL);
         }
 
-        VBox rootBox = new VBox(8);
+        VBox rootBox = new VBox(10);
         rootBox.setPadding(new Insets(4, 6, 4, 6));
-        rootBox.setMinHeight(Region.USE_PREF_SIZE);
 
         GridPane grid = new GridPane();
         grid.setHgap(12);
         grid.setVgap(8);
         grid.setMinHeight(Region.USE_PREF_SIZE);
+        applyBalancedSixColumnFormGrid(grid);
 
         TextField txtCode = new TextField(hasSeed ? String.valueOf(plan.getOrDefault("tier_code", "")) : "");
         txtCode.setPromptText("e.g. GOLD, PLATINUM, DIAMOND");
@@ -1374,11 +1374,11 @@ public class ClientRegistryController implements ScreenLifecycle {
             chkActivePlan.setDisable(true);
             moduleSection.setDisable(true);
         }
+        VBox.setVgrow(moduleSection, Priority.ALWAYS);
         rootBox.getChildren().addAll(grid, new Separator(), moduleSection);
 
         dialog.getDialogPane().setContent(rootBox);
-        dialog.getDialogPane().getStyleClass().add("dse-dialog-auto-height");
-        PopupTableWorkspace.prepareDialog(dialog, 1240);
+        PopupTableWorkspace.applyWideWorkspace90(dialog, tablePlans);
         dialog.setResultConverter(b -> {
             if (b == btnSave) {
                 java.util.Map<String, Object> req = new java.util.HashMap<>();
@@ -1740,20 +1740,15 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         ButtonType btnSave = new ButtonType(isEdit ? "Update & Re-Sign License" : "Issue License", ButtonBar.ButtonData.OK_DONE);
         dialog.getDialogPane().getButtonTypes().addAll(btnSave, ButtonType.CANCEL);
-        dialog.setOnShown(ev -> {
-            if (dialog.getDialogPane().getScene() != null && dialog.getDialogPane().getScene().getWindow() instanceof javafx.stage.Stage stage) {
-                WindowUtilsFx.fitDialogToOwnerScreen(stage, tableClients);
-            }
-        });
 
-        VBox rootBox = new VBox(8);
+        VBox rootBox = new VBox(10);
         rootBox.setPadding(new Insets(4, 6, 4, 6));
-        rootBox.setMinHeight(Region.USE_PREF_SIZE);
 
         GridPane grid = new GridPane();
         grid.setHgap(12);
         grid.setVgap(8);
         grid.setMinHeight(Region.USE_PREF_SIZE);
+        applyBalancedSixColumnFormGrid(grid);
 
         TextField txtComp = new TextField(isEdit ? String.valueOf(existingClient.getOrDefault("company_name", "")) : "");
         txtComp.setPromptText("e.g. Surat Silk Mills Pvt Ltd");
@@ -1952,10 +1947,10 @@ public class ClientRegistryController implements ScreenLifecycle {
         GridPane.setHgrow(txtDays, Priority.ALWAYS);
         GridPane.setHgrow(txtRemoteUrl, Priority.ALWAYS);
 
+        VBox.setVgrow(moduleSection, Priority.ALWAYS);
         rootBox.getChildren().addAll(grid, new Separator(), moduleSection);
         dialog.getDialogPane().setContent(rootBox);
-        dialog.getDialogPane().getStyleClass().add("dse-dialog-auto-height");
-        PopupTableWorkspace.prepareDialog(dialog, 1240);
+        PopupTableWorkspace.applyWideWorkspace90(dialog, tableClients);
         dialog.setResultConverter(btn -> {
             if (btn == btnSave) {
                 java.util.Map<String, Object> reqMap = new java.util.HashMap<>();
@@ -2012,7 +2007,7 @@ public class ClientRegistryController implements ScreenLifecycle {
         });
     }
 
-    private VBox buildIosModuleTogglePanel(java.util.Map<String, CheckBox> moduleToggles, java.util.Collection<String> initialSelected) {
+    VBox buildIosModuleTogglePanel(java.util.Map<String, CheckBox> moduleToggles, java.util.Collection<String> initialSelected) {
         var allModules = org.example.shared.PermissionCatalog.subscriptionModules();
         java.util.Set<String> activeInitial = org.example.shared.PermissionCatalog.expandFeatureTokens(initialSelected);
 
@@ -2121,10 +2116,36 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         updateCounts.run();
 
+        ScrollPane moduleScroll = new ScrollPane(categoriesBox);
+        moduleScroll.setFitToWidth(true);
+        moduleScroll.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
+        moduleScroll.setVbarPolicy(ScrollPane.ScrollBarPolicy.AS_NEEDED);
+        moduleScroll.getStyleClass().addAll("edge-to-edge", "dse-dialog-scroll");
+        moduleScroll.setMinHeight(120);
+        moduleScroll.setPrefViewportHeight(380);
+        VBox.setVgrow(moduleScroll, Priority.ALWAYS);
+
         headerRow.setMinHeight(Region.USE_PREF_SIZE);
-        VBox wrapper = new VBox(6, headerRow, categoriesBox);
-        wrapper.setMinHeight(Region.USE_PREF_SIZE);
+        VBox wrapper = new VBox(8, headerRow, moduleScroll);
+        wrapper.setMinHeight(160);
+        VBox.setVgrow(wrapper, Priority.ALWAYS);
         return wrapper;
+    }
+
+    static void applyBalancedSixColumnFormGrid(GridPane grid) {
+        grid.getColumnConstraints().clear();
+        for (int i = 0; i < 6; i++) {
+            ColumnConstraints cc = new ColumnConstraints();
+            if (i % 2 == 0) {
+                cc.setHgrow(Priority.NEVER);
+                cc.setMinWidth(Region.USE_PREF_SIZE);
+            } else {
+                cc.setHgrow(Priority.ALWAYS);
+                cc.setMinWidth(175);
+                cc.setPrefWidth(240);
+            }
+            grid.getColumnConstraints().add(cc);
+        }
     }
 
     private void handleRenewClient(Map<String, Object> item, int days) {
@@ -2522,41 +2543,37 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         VBox rootBox = new VBox(12);
         rootBox.setPadding(new Insets(10, 14, 10, 14));
-        rootBox.setMinWidth(1320);
-        rootBox.setPrefWidth(1440);
-        rootBox.setMinHeight(520);
-        rootBox.setPrefHeight(680);
+        rootBox.setMinWidth(0);
+        rootBox.setMinHeight(460);
 
         // Telemetry Table
         TableView<Map<String, Object>> tableUsers = new TableView<>();
         tableUsers.setPrefHeight(440);
-        tableUsers.setMinHeight(280);
+        tableUsers.setMinHeight(260);
         VBox.setVgrow(tableUsers, Priority.ALWAYS);
         tableUsers.getStyleClass().addAll("approved-table", "clients-directory-table");
-        tableUsers.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
 
-        // Row 1: Enterprise Identity & Session Metrics Strip
-        HBox heroBar = new HBox(12);
-        heroBar.setAlignment(Pos.CENTER_LEFT);
-        heroBar.getStyleClass().addAll("approved-card", "clients-search-strip");
+        // Row 1: Enterprise Identity & Session Metrics Strip (Responsive Wrapping FlowPane)
+        FlowPane heroBar = createWrappingTelemetryStrip(rootBox);
         heroBar.setPadding(new Insets(10, 14, 10, 14));
 
         Label lblComp = new Label(company);
         lblComp.getStyleClass().addAll("header-title", "metric-label");
+        lblComp.setMinWidth(Region.USE_PREF_SIZE);
 
         Label lblMach = new Label("Terminal ID: " + rawMachine);
         lblMach.getStyleClass().addAll("metric-label", "code-label");
+        lblMach.setMinWidth(Region.USE_PREF_SIZE);
 
         Label lblPlan = new Label("Plan: " + tier + (isPurchased ? " • Purchased" : " • Trial"));
         lblPlan.getStyleClass().addAll("status-badge", isPurchased ? "status-positive" : "status-warning");
-
-        Region heroSpacer = new Region();
-        HBox.setHgrow(heroSpacer, Priority.ALWAYS);
+        lblPlan.setMinWidth(Region.USE_PREF_SIZE);
 
         int maxSeatsVal = Math.max(1, parseIntVal(client.get("max_users"), 5));
         int initialActiveSeats = parseIntVal(client.get("active_users_count"), 0);
         Label lblSeats = new Label(initialActiveSeats + " / " + maxSeatsVal + " Workstation Seats Active");
         lblSeats.getStyleClass().addAll("status-badge", initialActiveSeats > 0 ? "status-positive" : "status-neutral");
+        lblSeats.setMinWidth(Region.USE_PREF_SIZE);
 
         String rawRemoteUrl = String.valueOf(client.getOrDefault("remote_url", ""));
         boolean hasRemoteTunnel = rawRemoteUrl != null && !rawRemoteUrl.isBlank() && !"null".equalsIgnoreCase(rawRemoteUrl.trim());
@@ -2564,6 +2581,7 @@ public class ClientRegistryController implements ScreenLifecycle {
         Label lblConnectionChannel = new Label(isCloudGateway ? "Cloud Gateway" : "Local Workstation");
         lblConnectionChannel.setGraphic(IconFactory.compactIcon(isCloudGateway ? "cloud" : "hardware", 12));
         lblConnectionChannel.getStyleClass().addAll("status-badge", isCloudGateway ? "status-info" : "status-positive");
+        lblConnectionChannel.setMinWidth(Region.USE_PREF_SIZE);
         if (isCloudGateway) {
             Tooltip.install(lblConnectionChannel, new Tooltip("Connected via Central Cloud Gateway" + (hasRemoteTunnel ? ": " + rawRemoteUrl.trim() : "")));
         } else {
@@ -2571,15 +2589,14 @@ public class ClientRegistryController implements ScreenLifecycle {
                     + (hasRemoteTunnel ? "\nRemote Access Gateway: " + rawRemoteUrl.trim() : "")));
         }
 
-        heroBar.getChildren().addAll(lblComp, new Separator(javafx.geometry.Orientation.VERTICAL),
-                lblMach, new Separator(javafx.geometry.Orientation.VERTICAL),
-                lblConnectionChannel, heroSpacer, lblPlan, lblSeats);
+        HBox heroBadgesGroup = new HBox(8, lblPlan, lblSeats);
+        heroBadgesGroup.setAlignment(Pos.CENTER_LEFT);
+        heroBadgesGroup.setMinWidth(Region.USE_PREF_SIZE);
 
-        // Row 2: Dedicated Filter & Action Toolbar (Single-Row Zero-Truncation Layout)
-        HBox filterCard = new HBox(8);
-        filterCard.setAlignment(Pos.CENTER_LEFT);
-        filterCard.getStyleClass().addAll("approved-card", "clients-search-strip");
-        filterCard.setPadding(new Insets(8, 12, 8, 12));
+        heroBar.getChildren().addAll(lblComp, lblMach, lblConnectionChannel, heroBadgesGroup);
+
+        // Row 2: Dedicated Filter & Action Toolbar (Responsive Wrapping FlowPane — Zero Button Clipping)
+        FlowPane filterCard = createWrappingTelemetryStrip(rootBox);
 
         Label lblFromPrompt = new Label("From:");
         lblFromPrompt.getStyleClass().addAll("form-field-caption", "inspection-card-caption");
@@ -2626,16 +2643,7 @@ public class ClientRegistryController implements ScreenLifecycle {
         List<Button> presetButtons = List.of(btnToday, btnYesterday, btnThisWeek, btnThisMonth);
         java.util.function.Consumer<Button> highlightPreset = activeBtn -> {
             for (Button b : presetButtons) {
-                b.getStyleClass().removeAll(
-                        "approved-primary-button", "approved-secondary-button",
-                        "erp-button-primary", "erp-button-secondary",
-                        "erp-button-purple", "approved-purple-button"
-                );
-                if (b == activeBtn) {
-                    b.getStyleClass().addAll("approved-primary-button", "erp-button-primary");
-                } else {
-                    b.getStyleClass().addAll("approved-secondary-button", "erp-button-secondary");
-                }
+                applyToggleRoleStyle(b, b == activeBtn);
             }
         };
 
@@ -2643,37 +2651,22 @@ public class ClientRegistryController implements ScreenLifecycle {
         Button btnDailyView = new Button("Day-Wise");
         btnDailyView.setGraphic(IconFactory.compactIcon("check", 13));
         btnDailyView.setMinWidth(Region.USE_PREF_SIZE);
-        btnDailyView.getStyleClass().addAll("approved-button", "approved-primary-button");
+        applyToggleRoleStyle(btnDailyView, true);
         Tooltip.install(btnDailyView, new Tooltip("📅 Day-Wise View: Showing individual login/logout sessions per user for each active day."));
 
         Button btnSummaryView = new Button("User Summary");
         btnSummaryView.setGraphic(IconFactory.compactIcon("users", 13));
         btnSummaryView.setMinWidth(Region.USE_PREF_SIZE);
-        btnSummaryView.getStyleClass().addAll("approved-button", "approved-secondary-button");
+        applyToggleRoleStyle(btnSummaryView, false);
         Tooltip.install(btnSummaryView, new Tooltip("👥 Consolidated User Summary: Aggregating all work hours, total sessions, and active days into 1 row per user."));
 
         java.util.function.Consumer<String> updateViewToggle = mode -> {
             boolean isDaily = "DAILY".equalsIgnoreCase(mode);
             viewModeHolder[0] = isDaily ? "DAILY" : "SUMMARY";
-            btnDailyView.getStyleClass().removeAll(
-                    "approved-primary-button", "approved-secondary-button",
-                    "erp-button-primary", "erp-button-secondary"
-            );
-            btnSummaryView.getStyleClass().removeAll(
-                    "approved-primary-button", "approved-secondary-button",
-                    "erp-button-primary", "erp-button-secondary"
-            );
-            if (isDaily) {
-                btnDailyView.getStyleClass().addAll("approved-primary-button", "erp-button-primary");
-                btnDailyView.setGraphic(IconFactory.compactIcon("check", 13));
-                btnSummaryView.getStyleClass().addAll("approved-secondary-button", "erp-button-secondary");
-                btnSummaryView.setGraphic(IconFactory.compactIcon("users", 13));
-            } else {
-                btnSummaryView.getStyleClass().addAll("approved-primary-button", "erp-button-primary");
-                btnSummaryView.setGraphic(IconFactory.compactIcon("check", 13));
-                btnDailyView.getStyleClass().addAll("approved-secondary-button", "erp-button-secondary");
-                btnDailyView.setGraphic(IconFactory.compactIcon("calendar", 13));
-            }
+            applyToggleRoleStyle(btnDailyView, isDaily);
+            btnDailyView.setGraphic(IconFactory.compactIcon(isDaily ? "check" : "calendar", 13));
+            applyToggleRoleStyle(btnSummaryView, !isDaily);
+            btnSummaryView.setGraphic(IconFactory.compactIcon(isDaily ? "users" : "check", 13));
         };
 
         Runnable syncPresetFromDates = () -> {
@@ -2719,31 +2712,34 @@ public class ClientRegistryController implements ScreenLifecycle {
         lblViewModePrompt.getProperties().put("erp.label.icon.skip", true);
         lblViewModePrompt.setMinWidth(Region.USE_PREF_SIZE);
 
-        HBox viewToggleGroup = new HBox(4, btnDailyView, btnSummaryView);
-        viewToggleGroup.setAlignment(Pos.CENTER_LEFT);
+        HBox dateRangeGroup = new HBox(6, lblFromPrompt, dpFrom, lblToPrompt, dpTo);
+        dateRangeGroup.setAlignment(Pos.CENTER_LEFT);
+        dateRangeGroup.setMinWidth(Region.USE_PREF_SIZE);
 
-        Region filterSpacer = new Region();
-        HBox.setHgrow(filterSpacer, Priority.ALWAYS);
+        HBox presetsGroup = new HBox(6, btnToday, btnYesterday, btnThisWeek, btnThisMonth);
+        presetsGroup.setAlignment(Pos.CENTER_LEFT);
+        presetsGroup.setMinWidth(Region.USE_PREF_SIZE);
+
+        HBox viewToggleGroup = new HBox(6, lblViewModePrompt, btnDailyView, btnSummaryView);
+        viewToggleGroup.setAlignment(Pos.CENTER_LEFT);
+        viewToggleGroup.setMinWidth(Region.USE_PREF_SIZE);
 
         Button btnMonthlyArchive = new Button("Monthly Archive");
         btnMonthlyArchive.setGraphic(IconFactory.compactIcon("calendar", 12));
         btnMonthlyArchive.setMinWidth(Region.USE_PREF_SIZE);
-        btnMonthlyArchive.getStyleClass().addAll("approved-button", "approved-secondary-button");
+        applyToggleRoleStyle(btnMonthlyArchive, false);
         btnMonthlyArchive.setOnAction(e -> showMonthlyArchiveDialog(company, rawMachine));
 
         Button btnRefreshUsers = new Button("Refresh Telemetry");
         btnRefreshUsers.setGraphic(IconFactory.compactIcon("refresh", 12));
         btnRefreshUsers.setMinWidth(Region.USE_PREF_SIZE);
-        btnRefreshUsers.getStyleClass().addAll("approved-button", "approved-secondary-button");
+        btnRefreshUsers.getStyleClass().addAll("approved-button", "approved-emerald-button", "erp-button-role-emerald");
 
-        filterCard.getChildren().addAll(
-                lblFromPrompt, dpFrom, lblToPrompt, dpTo,
-                new Separator(javafx.geometry.Orientation.VERTICAL),
-                btnToday, btnYesterday, btnThisWeek, btnThisMonth,
-                new Separator(javafx.geometry.Orientation.VERTICAL),
-                lblViewModePrompt, viewToggleGroup,
-                filterSpacer, btnMonthlyArchive, btnRefreshUsers
-        );
+        HBox actionsGroup = new HBox(8, btnMonthlyArchive, btnRefreshUsers);
+        actionsGroup.setAlignment(Pos.CENTER_LEFT);
+        actionsGroup.setMinWidth(Region.USE_PREF_SIZE);
+
+        filterCard.getChildren().addAll(dateRangeGroup, presetsGroup, viewToggleGroup, actionsGroup);
 
         TableColumn<Map<String, Object>, String> colWorkDate = new TableColumn<>("Work Date");
         colWorkDate.setCellValueFactory(c -> {
@@ -2784,6 +2780,7 @@ public class ClientRegistryController implements ScreenLifecycle {
                     Label badge = new Label("Active Now");
                     badge.setGraphic(IconFactory.compactIcon("online", 10));
                     badge.getStyleClass().addAll("status-badge", "status-positive");
+                    badge.setMinWidth(Region.USE_PREF_SIZE);
                     setGraphic(badge);
                     setText(null);
                 } else {
@@ -2855,7 +2852,7 @@ public class ClientRegistryController implements ScreenLifecycle {
             boolean userIsCloud = "SHARED".equalsIgnoreCase(depMode) || "CLOUD".equalsIgnoreCase(depMode) || isCloudGateway;
             return new SimpleStringProperty(userIsCloud ? "ONLINE_CLOUD" : "ONLINE_LOCAL");
         });
-        colActiveStatus.setMinWidth(120);
+        colActiveStatus.setMinWidth(155);
         colActiveStatus.setCellFactory(col -> new TableCell<>() {
             @Override
             protected void updateItem(String s, boolean empty) {
@@ -2884,6 +2881,7 @@ public class ClientRegistryController implements ScreenLifecycle {
                 Label badge = new Label(text);
                 badge.setGraphic(IconFactory.compactIcon(semantic, 11));
                 badge.getStyleClass().addAll("status-badge", styleClass);
+                badge.setMinWidth(Region.USE_PREF_SIZE);
                 setGraphic(badge);
                 setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
                 setAlignment(Pos.CENTER);
@@ -3054,7 +3052,7 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         rootBox.getChildren().addAll(heroBar, filterCard, tableUsers);
         dialog.getDialogPane().setContent(rootBox);
-        PopupTableWorkspace.prepareDialog(dialog, 1440);
+        PopupTableWorkspace.applyWideWorkspace90(dialog, tableClients);
         Platform.runLater(syncPresetFromDates);
         dialog.showAndWait();
     }
@@ -3223,21 +3221,19 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         VBox root = new VBox(12);
         root.setPadding(new Insets(10, 14, 10, 14));
-        root.setMinWidth(1320);
-        root.setPrefWidth(1440);
-        root.setMinHeight(520);
-        root.setPrefHeight(680);
+        root.setMinWidth(0);
+        root.setMinHeight(460);
 
-        HBox summaryBar = new HBox(12);
-        summaryBar.setAlignment(Pos.CENTER_LEFT);
-        summaryBar.getStyleClass().addAll("approved-card", "clients-search-strip");
+        FlowPane summaryBar = createWrappingTelemetryStrip(root);
         summaryBar.setPadding(new Insets(10, 14, 10, 14));
 
         Label lblUser = new Label("User: " + username);
         lblUser.getStyleClass().addAll("header-title", "metric-label");
+        lblUser.setMinWidth(Region.USE_PREF_SIZE);
 
         Label lblRole = new Label("Role: " + roleCode);
         lblRole.getStyleClass().addAll("status-badge", "status-neutral");
+        lblRole.setMinWidth(Region.USE_PREF_SIZE);
 
         boolean startSelectedDay = clickedWorkDate != null && !fullFrom.equals(fullTo);
         LocalDate initialFrom = startSelectedDay ? clickedWorkDate : (clickedWorkDate != null ? clickedWorkDate : fullFrom);
@@ -3247,6 +3243,7 @@ public class ClientRegistryController implements ScreenLifecycle {
                 ? BusinessClock.formatDate(initialFrom)
                 : BusinessClock.formatDate(initialFrom) + " → " + BusinessClock.formatDate(initialTo)));
         lblRange.getStyleClass().addAll("metric-label", "code-label");
+        lblRange.setMinWidth(Region.USE_PREF_SIZE);
 
         Button btnSelectedDay = new Button(clickedWorkDate != null ? "Selected Day" : "Active Day");
         btnSelectedDay.setGraphic(IconFactory.compactIcon("calendar", 12));
@@ -3262,24 +3259,26 @@ public class ClientRegistryController implements ScreenLifecycle {
         btnFullPeriod.setVisible(showScopeButtons);
         btnFullPeriod.setManaged(showScopeButtons);
 
-        Region spacer = new Region();
-        HBox.setHgrow(spacer, Priority.ALWAYS);
-
         long initialRangeSec = parseLongVal(userRow.get("total_seconds_today"), 0L);
         Label lblTotalBadge = new Label("Total Work: " + formatWorkDuration(initialRangeSec));
         lblTotalBadge.getStyleClass().addAll("status-badge", "status-positive");
+        lblTotalBadge.setMinWidth(Region.USE_PREF_SIZE);
 
-        summaryBar.getChildren().addAll(
-                lblUser, lblRole, new Separator(javafx.geometry.Orientation.VERTICAL),
-                lblRange, btnSelectedDay, btnFullPeriod, spacer, lblTotalBadge
-        );
+        HBox userIdentityGroup = new HBox(8, lblUser, lblRole);
+        userIdentityGroup.setAlignment(Pos.CENTER_LEFT);
+        userIdentityGroup.setMinWidth(Region.USE_PREF_SIZE);
+
+        HBox scopeGroup = new HBox(8, lblRange, btnSelectedDay, btnFullPeriod);
+        scopeGroup.setAlignment(Pos.CENTER_LEFT);
+        scopeGroup.setMinWidth(Region.USE_PREF_SIZE);
+
+        summaryBar.getChildren().addAll(userIdentityGroup, scopeGroup, lblTotalBadge);
 
         TableView<Map<String, Object>> tableDaily = new TableView<>();
         tableDaily.setPrefHeight(440);
-        tableDaily.setMinHeight(280);
+        tableDaily.setMinHeight(260);
         VBox.setVgrow(tableDaily, Priority.ALWAYS);
         tableDaily.getStyleClass().addAll("approved-table", "clients-directory-table");
-        tableDaily.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
 
         TableColumn<Map<String, Object>, String> colSessionNo = new TableColumn<>("Session #");
         colSessionNo.setCellValueFactory(c -> new SimpleStringProperty("Session " + parseIntVal(c.getValue().get("session_number"), 1)));
@@ -3340,7 +3339,7 @@ public class ClientRegistryController implements ScreenLifecycle {
             boolean active = Boolean.TRUE.equals(c.getValue().get("is_active_now"));
             return new SimpleStringProperty(active ? "ONLINE" : "LOGGED_OUT");
         });
-        colDayStatus.setMinWidth(105);
+        colDayStatus.setMinWidth(140);
         colDayStatus.setCellFactory(col -> new TableCell<>() {
             @Override
             protected void updateItem(String s, boolean empty) {
@@ -3354,6 +3353,7 @@ public class ClientRegistryController implements ScreenLifecycle {
                 Label badge = new Label(on ? "Active Now" : "Logged Out");
                 badge.setGraphic(IconFactory.compactIcon(on ? "online" : "check", 11));
                 badge.getStyleClass().addAll("status-badge", on ? "status-positive" : "status-neutral");
+                badge.setMinWidth(Region.USE_PREF_SIZE);
                 setGraphic(badge);
                 setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
                 setAlignment(Pos.CENTER);
@@ -3368,15 +3368,8 @@ public class ClientRegistryController implements ScreenLifecycle {
                     ? BusinessClock.formatDate(loadFrom)
                     : BusinessClock.formatDate(loadFrom) + " → " + BusinessClock.formatDate(loadTo)));
             boolean isDayMode = clickedWorkDate != null && loadFrom.equals(clickedWorkDate) && loadTo.equals(clickedWorkDate);
-            btnSelectedDay.getStyleClass().removeAll("approved-primary-button", "approved-secondary-button", "erp-button-primary", "erp-button-secondary");
-            btnFullPeriod.getStyleClass().removeAll("approved-primary-button", "approved-secondary-button", "erp-button-primary", "erp-button-secondary");
-            if (isDayMode) {
-                btnSelectedDay.getStyleClass().addAll("approved-button", "approved-primary-button", "erp-button-primary");
-                btnFullPeriod.getStyleClass().addAll("approved-button", "approved-secondary-button", "erp-button-secondary");
-            } else {
-                btnSelectedDay.getStyleClass().addAll("approved-button", "approved-secondary-button", "erp-button-secondary");
-                btnFullPeriod.getStyleClass().addAll("approved-button", "approved-primary-button", "erp-button-primary");
-            }
+            applyToggleRoleStyle(btnSelectedDay, isDayMode);
+            applyToggleRoleStyle(btnFullPeriod, !isDayMode);
 
             Thread.ofVirtual().start(() -> {
                 try {
@@ -3418,8 +3411,40 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         root.getChildren().addAll(summaryBar, tableDaily);
         breakdownDialog.getDialogPane().setContent(root);
-        PopupTableWorkspace.prepareDialog(breakdownDialog, 1440);
+        PopupTableWorkspace.applyWideWorkspace90(breakdownDialog, tableClients);
         breakdownDialog.showAndWait();
+    }
+
+    /** Creates a wrapping FlowPane strip bound to its container width so popup buttons never clip on narrower screens. */
+    private static FlowPane createWrappingTelemetryStrip(Region ownerContainer) {
+        FlowPane strip = new FlowPane(8, 8);
+        strip.setAlignment(Pos.CENTER_LEFT);
+        strip.setRowValignment(javafx.geometry.VPos.CENTER);
+        strip.getStyleClass().addAll("approved-card", "clients-search-strip");
+        strip.setPadding(new Insets(8, 12, 8, 12));
+        strip.setMinWidth(0);
+        strip.setMaxWidth(Double.MAX_VALUE);
+        strip.prefWrapLengthProperty().bind(javafx.beans.binding.Bindings.max(320.0, ownerContainer.widthProperty().subtract(28.0)));
+        return strip;
+    }
+
+    /** Applies consistent high-contrast Light/Dark primary or secondary toggle role styling to popup buttons. */
+    private static void applyToggleRoleStyle(Button button, boolean activePrimary) {
+        if (button == null) return;
+        button.getStyleClass().removeAll(
+                "approved-primary-button", "approved-secondary-button",
+                "erp-button-primary", "erp-button-secondary",
+                "erp-button-role-primary", "erp-button-role-secondary",
+                "erp-button-purple", "approved-purple-button"
+        );
+        if (!button.getStyleClass().contains("approved-button")) {
+            button.getStyleClass().add("approved-button");
+        }
+        if (activePrimary) {
+            button.getStyleClass().addAll("approved-primary-button", "erp-button-primary", "erp-button-role-primary");
+        } else {
+            button.getStyleClass().addAll("approved-secondary-button", "erp-button-secondary", "erp-button-role-secondary");
+        }
     }
 
     private String extractClockPortion(String formattedTimestamp) {

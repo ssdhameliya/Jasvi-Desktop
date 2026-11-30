@@ -111,11 +111,6 @@
                                 <SVGPath content="M4 11h6a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1zm10 0h6a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1zM4 21h6a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1zm10 0h6a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1z" styleClass="settings-button-icon"/>
                             </graphic>
                         </Button>
-                        <Button fx:id="btnTabShowcase" text="3D Showcase" onAction="#showShowcase" styleClass="settings-tab-btn,erp-semantic-cyan">
-                            <graphic>
-                                <SVGPath content="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" styleClass="settings-button-icon"/>
-                            </graphic>
-                        </Button>
                     </HBox>
                 </content>
             </ScrollPane>

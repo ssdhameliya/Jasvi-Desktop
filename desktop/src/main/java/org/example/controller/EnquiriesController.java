@@ -674,9 +674,27 @@ public final class EnquiriesController implements ScreenLifecycle {
                 return sb.toString();
             }
             @Override
-            public EnquiryApiClient.CustomerCandidate fromString(String s) { return null; }
+            public EnquiryApiClient.CustomerCandidate fromString(String s) {
+                if (s == null || s.isBlank()) return null;
+                String trimmed = s.trim();
+                String lower = trimmed.toLowerCase(Locale.ROOT);
+                for (EnquiryApiClient.CustomerCandidate c : cmbExisting.getItems()) {
+                    if (c == null) continue;
+                    String display = toString(c);
+                    if (display.equalsIgnoreCase(trimmed)) return c;
+                    if (c.code() != null && c.code().equalsIgnoreCase(trimmed)) return c;
+                    if (c.name() != null && c.name().equalsIgnoreCase(trimmed)) return c;
+                }
+                for (EnquiryApiClient.CustomerCandidate c : cmbExisting.getItems()) {
+                    if (c == null) continue;
+                    if (toString(c).toLowerCase(Locale.ROOT).contains(lower)) return c;
+                    if (c.phone() != null && c.phone().contains(trimmed)) return c;
+                }
+                return cmbExisting.getValue();
+            }
         };
         cmbExisting.setConverter(customerCandidateConverter);
+        SearchableComboBoxHelper.makeSearchable(cmbExisting, customerCandidateConverter::toString);
         cmbExisting.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(EnquiryApiClient.CustomerCandidate item, boolean empty) {

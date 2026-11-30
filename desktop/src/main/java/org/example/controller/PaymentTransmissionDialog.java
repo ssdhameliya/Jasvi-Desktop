@@ -336,7 +336,7 @@ public class PaymentTransmissionDialog {
                     }
                     if (!launched) {
                         try {
-                            new ProcessBuilder("cmd", "/c", "start", '\"' + url + '\"').start();
+                            new ProcessBuilder("cmd", "/c", "start", "\"\"", url).start();
                             launched = true;
                         } catch (Exception ignored) {}
                     }
@@ -627,7 +627,7 @@ public class PaymentTransmissionDialog {
                 if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
                     Desktop.getDesktop().browse(tempHtml.toUri());
                 } else {
-                    new ProcessBuilder("cmd", "/c", "start", '\"' + tempHtml.toFile().getAbsolutePath() + '\"').start();
+                    new ProcessBuilder("cmd", "/c", "start", "\"\"", tempHtml.toFile().getAbsolutePath()).start();
                 }
                 return Boolean.TRUE;
             }, ok -> {}, failure -> {
@@ -649,7 +649,7 @@ public class PaymentTransmissionDialog {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
                 Desktop.getDesktop().open(pdfFile);
             } else {
-                new ProcessBuilder("cmd", "/c", "start", '\"' + pdfFile.getAbsolutePath() + '\"').start();
+                new ProcessBuilder("cmd", "/c", "start", "\"\"", pdfFile.getAbsolutePath()).start();
             }
             return Boolean.TRUE;
         }, ok -> {}, failure -> {
@@ -672,7 +672,7 @@ public class PaymentTransmissionDialog {
             if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
                 Desktop.getDesktop().open(sigFile);
             } else {
-                new ProcessBuilder("cmd", "/c", "start", '\"' + sigFile.getAbsolutePath() + '\"').start();
+                new ProcessBuilder("cmd", "/c", "start", "\"\"", sigFile.getAbsolutePath()).start();
             }
             return Boolean.TRUE;
         }, ok -> {}, failure -> {

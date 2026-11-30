@@ -169,6 +169,11 @@ public class ServerNotificationTemplateService {
         TemplateSpec spec = NotificationTemplateCatalog.byKey(templateKey)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown notification template key: " + templateKey));
         Map<String, String> merged = mergeDefaultTokens(tokens);
+        if (!isEmailSignatureEnabled()) {
+            merged.put("Signature", "");
+        } else if (merged.getOrDefault("Signature", "").isBlank()) {
+            merged.put("Signature", companySignatureText());
+        }
 
         String subjectTemplate = setting(spec.emailSubjectSettingKey(), spec.defaultEmailSubject());
         String bodyTemplate = setting(spec.emailBodySettingKey(), spec.defaultEmailBody());
@@ -271,8 +276,35 @@ public class ServerNotificationTemplateService {
         TemplateSpec spec = NotificationTemplateCatalog.byKey(templateKey)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown notification template key: " + templateKey));
         Map<String, String> merged = mergeDefaultTokens(tokens);
+        if (!isWhatsappSignatureEnabled()) {
+            merged.put("Signature", "");
+        } else if (merged.getOrDefault("Signature", "").isBlank()) {
+            merged.put("Signature", companySignatureText());
+        }
         String bodyTemplate = setting(spec.whatsappBodySettingKey(), spec.defaultWhatsappBody());
         return TokenTemplateEngine.format(bodyTemplate, merged);
+    }
+
+    public boolean isEmailSignatureEnabled() {
+        return !"false".equalsIgnoreCase(setting("email.signature.attachToEmail", "true"));
+    }
+
+    public boolean isWhatsappSignatureEnabled() {
+        return "true".equalsIgnoreCase(setting("email.signature.attachToWhatsapp", "false"));
+    }
+
+    private String companySignatureText() {
+        String company = companyName();
+        String phone = setting("company.phone", "");
+        String email = setting("company.email", "");
+        String sig = setting("email.signature", setting("signature.text", ""));
+        if (sig == null || sig.isBlank()) {
+            sig = "Regards,\n" + company;
+        }
+        return sig.replace("{CompanyName}", company)
+                .replace("{CompanyPhone}", phone == null ? "" : phone)
+                .replace("{CompanyEmail}", email == null ? "" : email)
+                .trim();
     }
 
     private Map<String, String> mergeDefaultTokens(Map<String, String> incoming) {

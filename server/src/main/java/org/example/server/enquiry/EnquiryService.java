@@ -18,6 +18,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public class EnquiryService {
     private static final String REF_ENQUIRY_LOOKUP = "REF_ENQUIRY";
     private static final String REF_ENQUIRY_FALLBACK = "ENQ/DD-MM-YYYY/XXXX";
+    private static final String REF_FEEDBACK_LOOKUP = "REF_FEEDBACK";
+    private static final String REF_FEEDBACK_FALLBACK = "FBK/DD-MM-YYYY/XXXX";
     private static final Set<String> ALLOWED_STATUSES = Set.of("NEW", "IN_REVIEW", "QUOTED", "WON", "LOST", "SPAM");
     private static final Set<String> ALLOWED_PRIORITIES = Set.of("LOW", "NORMAL", "HIGH", "URGENT");
     private static final long RATE_WINDOW_MS = 10 * 60 * 1000L;
@@ -151,11 +153,18 @@ public class EnquiryService {
             String clientIp,
             String userAgent) {
 
-        // Dynamic Admin-managed Master Data REF_ENQUIRY lookup numbering (zero hardcoding)
+        // Dynamic Admin-managed Master Data lookup numbering (REF_FEEDBACK vs REF_ENQUIRY, zero hardcoding)
+        boolean isFeedback = "FEEDBACK".equalsIgnoreCase(enquiryType);
+        String refLookup = isFeedback ? REF_FEEDBACK_LOOKUP : REF_ENQUIRY_LOOKUP;
+        String refFallback = isFeedback ? REF_FEEDBACK_FALLBACK : REF_ENQUIRY_FALLBACK;
         String enquiryNo = operations.nextConfiguredReference(
-                REF_ENQUIRY_LOOKUP,
-                REF_ENQUIRY_FALLBACK,
-                () -> jdbc.query("SELECT enquiry_no FROM public_enquiries WHERE enquiry_no IS NOT NULL", (r, i) -> r.getString(1)));
+                refLookup,
+                refFallback,
+                () -> jdbc.query(
+                        isFeedback
+                                ? "SELECT enquiry_no FROM public_enquiries WHERE enquiry_no IS NOT NULL AND UPPER(COALESCE(enquiry_type, '')) = 'FEEDBACK'"
+                                : "SELECT enquiry_no FROM public_enquiries WHERE enquiry_no IS NOT NULL AND UPPER(COALESCE(enquiry_type, '')) <> 'FEEDBACK'",
+                        (r, i) -> r.getString(1)));
 
         String now = BusinessClock.nowUtcText();
         Long id = jdbc.queryForObject("""

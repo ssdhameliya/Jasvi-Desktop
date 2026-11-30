@@ -259,7 +259,9 @@ public class PurchaseReturnsController implements ScreenLifecycle {
             String recipient = partyEmail(row.no());
             Path pdf = ManagedInvoicePdfService.refund(row.no(), false);
             MessageTemplateService.FormattedMessage msg = MessageTemplateService.formatPurchaseReturnEmail(row.no(), row.supplier(), row.date(), row.total());
-            String sigImg = MessageTemplateService.getSignatureImagePath();
+            String sigImg = MessageTemplateService.isAttachSignatureToEmail()
+                    ? MessageTemplateService.getSignatureImagePath()
+                    : null;
             Path sigPath = (sigImg != null && !sigImg.isBlank()) ? Path.of(sigImg) : null;
             return new EmailTransmissionDialog.EmailDraft(
                     "Transmit Purchase Return via Email",

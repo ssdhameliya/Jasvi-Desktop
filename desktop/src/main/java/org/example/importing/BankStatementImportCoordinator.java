@@ -23,14 +23,18 @@ public final class BankStatementImportCoordinator {
     }
 
     public ImportService.ImportResult execute(Path file, boolean dryRun) throws Exception {
-        return execute(file, dryRun, null);
+        return execute(file, dryRun, null, null);
     }
 
     public ImportService.ImportResult execute(Path file, boolean dryRun, ImportService.ImportProgressCallback progress) throws Exception {
+        return execute(file, dryRun, progress, null);
+    }
+
+    public ImportService.ImportResult execute(Path file, boolean dryRun, ImportService.ImportProgressCallback progress, String password) throws Exception {
         if (progress != null) {
             progress.onProgress("Parsing Statement", "Validating statement transactions from file…", 1, 3);
         }
-        var auditResult = parser.parseWithAudit(file);
+        var auditResult = parser.parseWithAudit(file, password);
         if (auditResult.statement() == null) {
             throw new IllegalArgumentException("No valid bank statement transactions found. Errors encountered: " + auditResult.errorCount());
         }
