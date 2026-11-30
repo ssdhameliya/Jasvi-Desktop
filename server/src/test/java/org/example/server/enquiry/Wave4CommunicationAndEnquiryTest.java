@@ -132,4 +132,62 @@ class Wave4CommunicationAndEnquiryTest {
         assertFalse(enqCtrl.contains("will be implemented in a later update"),
                 "Dead pushFeedbackToWebsite placeholder dialog must be removed (Rule 17)");
     }
+
+    @Test
+    void whatsappServiceResolvesServerResourceSignatureAndHonorsToggle() {
+        WhatsappSenderChannelRepository repo = mock(WhatsappSenderChannelRepository.class);
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+        WahaApiClient waha = mock(WahaApiClient.class);
+        AuditService audit = mock(AuditService.class);
+        SupportService support = mock(SupportService.class);
+        PlatformTransactionManager txMgr = mock(PlatformTransactionManager.class);
+        when(txMgr.getTransaction(any())).thenAnswer(inv -> new SimpleTransactionStatus());
+        doNothing().when(txMgr).commit(any(TransactionStatus.class));
+
+        WhatsappSenderChannelEntity ch = new WhatsappSenderChannelEntity();
+        ch.setChannelCode("WHA_DEFAULT");
+        ch.setPhoneNumber("919999999999");
+        ch.setSessionName("session_default");
+        ch.setIsActive(true);
+        ch.setIsDefault(true);
+
+        when(repo.findAllByIsActiveTrueOrderByIsDefaultDescDisplayNameAsc()).thenReturn(List.of(ch));
+        when(jdbc.queryForList(anyString(), anyString())).thenAnswer(inv -> {
+            String sql = inv.getArgument(0, String.class);
+            String key = inv.getArgument(1, String.class);
+            if (sql.contains("FROM server_resource") && "sig_1".equals(key)) {
+                return List.of(Map.of(
+                        "file_name", "sig-stamp.png",
+                        "content_type", "image/png",
+                        "content", new byte[]{10, 20, 30}
+                ));
+            }
+            return switch (key) {
+                case "whatsapp.enabled", "whatsapp.waha.enabled", "email.signature.attachToWhatsapp" ->
+                        List.of(Map.of("setting_value", "true"));
+                case "whatsapp.waha.endpoint" -> List.of(Map.of("setting_value", "http://localhost:3000"));
+                case "whatsapp.waha.api_key" -> List.of(Map.of("setting_value", "secret"));
+                case "email.signature.image" -> List.of(Map.of("setting_value", "server-resource:sig_1"));
+                default -> List.of();
+            };
+        });
+        when(waha.sendText(anyString(), anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(new WahaDtos.SendResponse(true, "Sent", "msg-1", "session_default", "919876543210@c.us"));
+        when(waha.sendFile(anyString(), anyString(), anyString(), anyString(), anyString(), anyString(), any(), anyString()))
+                .thenReturn(new WahaDtos.SendResponse(true, "Sent", "msg-2", "session_default", "919876543210@c.us"));
+
+        BusinessWhatsappService svc = new BusinessWhatsappService(waha, repo, jdbc, null, support, audit, txMgr);
+        WahaDtos.SendResponse resp = svc.sendText(new WahaDtos.TextSendRequest("9876543210", "Hello test", null));
+        assertTrue(resp.success());
+        verify(waha, times(1)).sendText(anyString(), anyString(), eq("session_default"), anyString(), eq("Hello test"));
+        verify(waha, times(1)).sendFile(anyString(), anyString(), eq("session_default"), anyString(),
+                eq("sig-stamp.png"), eq("image/png"), any(byte[].class), eq("Authorized Signature"));
+
+        // Verify OFF omits signature image cleanly
+        when(jdbc.queryForList(anyString(), eq("email.signature.attachToWhatsapp")))
+                .thenReturn(List.of(Map.of("setting_value", "false")));
+        svc.sendText(new WahaDtos.TextSendRequest("9876543210", "Second msg", null));
+        verify(waha, times(1)).sendFile(anyString(), anyString(), eq("session_default"), anyString(),
+                eq("sig-stamp.png"), eq("image/png"), any(byte[].class), eq("Authorized Signature"));
+    }
 }

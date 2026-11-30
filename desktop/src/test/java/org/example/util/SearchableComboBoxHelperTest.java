@@ -175,4 +175,41 @@ class SearchableComboBoxHelperTest {
             throw new AssertionError(failure.get());
         }
     }
+
+    @Test
+    void customConverterWithNullFromStringRetainsValueOnTabAndBlur() throws Exception {
+        if (!javaFxAvailable) return;
+
+        CountDownLatch done = new CountDownLatch(1);
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+
+        Platform.runLater(() -> {
+            try {
+                record Candidate(String code, String name) {}
+                Candidate c1 = new Candidate("CUS/001", "Jasvi Creation");
+                ComboBox<Candidate> combo = new ComboBox<>();
+                combo.getItems().add(c1);
+                combo.setConverter(new javafx.util.StringConverter<>() {
+                    @Override public String toString(Candidate c) { return c == null ? "" : c.code() + " — " + c.name(); }
+                    @Override public Candidate fromString(String s) { return null; }
+                });
+                combo.setValue(c1);
+
+                SearchableComboBoxHelper.makeSearchable(combo);
+
+                assertEquals(c1, combo.getConverter().fromString("CUS/001 — Jasvi Creation"));
+                assertEquals(c1, combo.getConverter().fromString("Jasvi Creation"));
+                assertNull(combo.getConverter().fromString(""));
+            } catch (Throwable t) {
+                failure.set(t);
+            } finally {
+                done.countDown();
+            }
+        });
+
+        assertTrue(done.await(5, TimeUnit.SECONDS));
+        if (failure.get() != null) {
+            throw new AssertionError(failure.get());
+        }
+    }
 }

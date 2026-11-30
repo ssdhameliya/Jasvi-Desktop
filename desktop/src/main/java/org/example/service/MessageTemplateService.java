@@ -269,7 +269,8 @@ public final class MessageTemplateService {
         if (norm.contains("remittance")) return "purchase_remittance";
         if (norm.contains("refund")) return "refund_confirmation";
         if (norm.contains("payment") || norm.contains("receipt")) return "payment";
-        if (norm.contains("enquir") || norm.contains("feedback")) return "enquiry_client_ack";
+        if (norm.contains("feedback")) return "feedback_client_ack";
+        if (norm.contains("enquir")) return "enquiry_client_ack";
         if (norm.contains("quot")) return "quote";
         if (norm.contains("purchase") && norm.contains("return")) return "purchase_return";
         if (norm.contains("sales") && norm.contains("return")) return "sales_return";
@@ -333,15 +334,15 @@ public final class MessageTemplateService {
     }
 
     public static java.nio.file.Path getOrCreateSignatureImagePath() {
+        if (!isAttachSignatureToEmail()) {
+            return null;
+        }
         String existing = getSignatureImagePath();
         if (existing != null && !existing.isBlank()) {
             java.nio.file.Path p = java.nio.file.Path.of(existing);
             if (java.nio.file.Files.isRegularFile(p) && java.nio.file.Files.isReadable(p)) {
                 return p;
             }
-        }
-        if (!isAttachSignatureToEmail()) {
-            return null;
         }
         try {
             java.nio.file.Path folder = ConfigManager.getConfigurationFolder();
@@ -506,9 +507,12 @@ public final class MessageTemplateService {
         String company = BrandingService.companyName();
         merged.put("CompanyName", company);
         merged.put("AppName", company + " ERP");
-        merged.put("Signature", getSignature());
+        merged.put("Signature", isAttachSignatureToEmail() ? expandSignatureTokens(getSignature()) : "");
         if (tokens != null) {
             merged.putAll(tokens);
+            if (!isAttachSignatureToEmail()) {
+                merged.put("Signature", "");
+            }
         }
         String subjTpl = getEmailSubject(templateKey);
         String bodyTpl = getEmailBody(templateKey);
@@ -568,13 +572,16 @@ public final class MessageTemplateService {
             String signatureImageSrc
     ) {
         String company = BrandingService.companyName();
-        ExtractedSignature extracted = extractBodyAndSignature(plainBody, null);
+        boolean signatureAllowed = includeInlineSignatureImage || isAttachSignatureToEmail();
+        ExtractedSignature extracted = extractBodyAndSignature(plainBody, signatureAllowed ? null : "");
         String cleanPlain = TokenTemplateEngine.stripWhatsappMarkdown(extracted.bodyWithoutSignature());
         String rawImg = includeInlineSignatureImage
                 ? ((signatureImageSrc != null && !signatureImageSrc.isBlank()) ? signatureImageSrc.trim() : "cid:signatureImage")
                 : null;
         String address = ConfigManager.get("company.address", "").trim();
-        String sigHtml = TokenTemplateEngine.signatureBlockHtml(extracted.signatureText(), rawImg, address);
+        String sigHtml = signatureAllowed
+                ? TokenTemplateEngine.signatureBlockHtml(extracted.signatureText(), rawImg, address)
+                : "";
         List<String> sections = sigHtml.isBlank() ? List.of() : List.of(sigHtml);
         return TokenTemplateEngine.wrapInRichCardHtml(new RichCardSpec(
                 "#0284c7",
@@ -606,7 +613,7 @@ public final class MessageTemplateService {
         tokens.put("ValidityMinutes", "10");
         tokens.put("CompanyName", company);
         tokens.put("AppName", company + " ERP");
-        tokens.put("Signature", getSignature());
+        tokens.put("Signature", isAttachSignatureToEmail() ? expandSignatureTokens(getSignature()) : "");
 
         String bodyTpl = getEmailBody("auth_otp");
         if (TokenTemplateEngine.isHtmlContent(bodyTpl)) {
@@ -666,9 +673,12 @@ public final class MessageTemplateService {
         String company = BrandingService.companyName();
         merged.put("CompanyName", company);
         merged.put("AppName", company + " ERP");
-        merged.put("Signature", getSignature());
+        merged.put("Signature", isAttachSignatureToEmail() ? expandSignatureTokens(getSignature()) : "");
         if (tokens != null) {
             merged.putAll(tokens);
+            if (!isAttachSignatureToEmail()) {
+                merged.put("Signature", "");
+            }
         }
         String subjTpl = getEmailSubject(templateKey);
         String bodyTpl = getEmailBody(templateKey);
@@ -756,10 +766,78 @@ public final class MessageTemplateService {
         Map<String, String> merged = new LinkedHashMap<>();
         merged.put("CompanyName", BrandingService.companyName());
         merged.put("AppName", BrandingService.companyName() + " ERP");
+        merged.put("Signature", isAttachSignatureToWhatsapp() ? expandSignatureTokens(getSignature()) : "");
         if (tokens != null) {
             merged.putAll(tokens);
+            if (!isAttachSignatureToWhatsapp()) {
+                merged.put("Signature", "");
+            }
         }
         return format(getWhatsappBody(templateKey), merged);
+    }
+
+    public static String formatWhatsappPreviewHtml(String templateTitle, String rawFormattedMessage) {
+        String company = BrandingService.companyName();
+        String safeTitle = TokenTemplateEngine.escapeHtml(templateTitle == null || templateTitle.isBlank() ? "WhatsApp Notification" : templateTitle);
+        String msg = rawFormattedMessage == null ? "" : rawFormattedMessage.replace("\r\n", "\n");
+        boolean containsLocalhost = isLocalhostAddress(msg);
+        StringBuilder bodyHtml = new StringBuilder();
+        String[] lines = msg.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) bodyHtml.append("<br/>");
+            bodyHtml.append(formatWhatsappLineToHtml(lines[i]));
+        }
+        String localhostWarn = containsLocalhost
+                ? "<div style=\"background:#fef2f2; border:1px solid #fecaca; color:#991b1b; padding:10px 14px; border-radius:8px; font-size:12px; margin-bottom:12px;\">"
+                  + "<strong>&#9888; Mobile Link Warning:</strong> This preview contains a local loopback URL (<code>127.0.0.1</code> / <code>localhost</code>). "
+                  + "Mobile phones cannot open localhost and WhatsApp often renders IP URLs as plain text. Configure a public HTTPS URL (e.g. <code>https://api.jasviindustries.in</code>) "
+                  + "or connect Desktop to UAT/PROD."
+                  + "</div>"
+                : "";
+        return "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+                + "<title>WhatsApp Preview &bull; " + safeTitle + "</title></head>"
+                + "<body style=\"margin:0; padding:24px; background:#efeae2; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; color:#111b21;\">"
+                + "<div style=\"max-width:560px; margin:0 auto;\">"
+                + "<div style=\"background:#075e54; color:#ffffff; padding:14px 18px; border-radius:12px 12px 0 0; display:flex; justify-content:space-between; align-items:center;\">"
+                + "<div><div style=\"font-weight:700; font-size:15px;\">" + TokenTemplateEngine.escapeHtml(company) + "</div>"
+                + "<div style=\"font-size:11px; opacity:0.85;\">WhatsApp Dispatch Preview &bull; " + safeTitle + "</div></div>"
+                + "<span style=\"background:rgba(255,255,255,0.18); padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600;\">WAHA</span></div>"
+                + "<div style=\"background:#efeae2; border:1px solid #d1d5db; border-top:none; padding:18px; border-radius:0 0 12px 12px;\">"
+                + localhostWarn
+                + "<div style=\"background:#d9fdd3; border-radius:10px 0 10px 10px; padding:14px 16px; box-shadow:0 1px 2px rgba(0,0,0,0.08); font-size:14px; line-height:1.55; word-break:break-word;\">"
+                + bodyHtml
+                + "<div style=\"text-align:right; font-size:11px; color:#667781; margin-top:8px;\">Now &#10003;&#10003;</div>"
+                + "</div></div></div></body></html>";
+    }
+
+    private static String formatWhatsappLineToHtml(String line) {
+        if (line == null || line.isEmpty()) return "";
+        java.util.regex.Matcher urlMatcher = java.util.regex.Pattern.compile("(https?://[^\\s<>\"]+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(line);
+        StringBuilder out = new StringBuilder();
+        int last = 0;
+        while (urlMatcher.find()) {
+            out.append(formatWhatsappInlineStyledHtml(line.substring(last, urlMatcher.start())));
+            String url = urlMatcher.group(1);
+            String trailing = "";
+            while (url.length() > 8 && (url.endsWith(".") || url.endsWith(",") || url.endsWith(")"))) {
+                trailing = url.charAt(url.length() - 1) + trailing;
+                url = url.substring(0, url.length() - 1);
+            }
+            String escUrl = TokenTemplateEngine.escapeHtml(url);
+            out.append("<a href=\"").append(escUrl).append("\" target=\"_blank\" rel=\"noopener noreferrer\" style=\"color:#027eb5; text-decoration:underline; word-break:break-all;\">")
+               .append(escUrl).append("</a>").append(TokenTemplateEngine.escapeHtml(trailing));
+            last = urlMatcher.end();
+        }
+        out.append(formatWhatsappInlineStyledHtml(line.substring(last)));
+        return out.toString();
+    }
+
+    private static String formatWhatsappInlineStyledHtml(String segment) {
+        String html = TokenTemplateEngine.escapeHtml(segment == null ? "" : segment);
+        html = html.replaceAll("\\*([^*\\n]+)\\*", "<strong>$1</strong>");
+        html = html.replaceAll("_([^_\\n]+)_", "<em>$1</em>");
+        html = html.replaceAll("~([^~\\n]+)~", "<s>$1</s>");
+        return html;
     }
 
     public static FormattedMessage formatSalesEmail(Sales sale) {
@@ -898,6 +976,16 @@ public final class MessageTemplateService {
         return formatPurchaseReturnEmail(returnNo, partyName, parsed, amount);
     }
 
+    private static void applyChannelSignature(Map<String, String> tokens, boolean enabled, DocumentType type) {
+        if (tokens == null) return;
+        if (!enabled) {
+            tokens.put("Signature", "");
+            return;
+        }
+        String raw = type == null ? getSignature() : getSignature(type);
+        tokens.put("Signature", expandSignatureTokens(raw));
+    }
+
     public static String formatSalesWhatsapp(Sales sale) {
         String configured = ConfigManager.get("whatsapp.template.sale.body", "").trim();
         if (configured.isBlank()) {
@@ -909,8 +997,10 @@ public final class MessageTemplateService {
             sale.getInvoiceDate(),
             sale.getTotalAmount(),
             sale.getPaidAmount(),
-            sale.getBalanceAmount()
+            sale.getBalanceAmount(),
+            DocumentType.SALES_INVOICE
         );
+        applyChannelSignature(tokens, isAttachSignatureToWhatsapp(), DocumentType.SALES_INVOICE);
         return format(configured, tokens);
     }
 
@@ -922,6 +1012,7 @@ public final class MessageTemplateService {
             configured = defaultWhatsappBody(DocumentType.PAYMENT_RECEIPT);
         }
         Map<String, String> tokens = buildTokens(customerName, docNo, date, totalAmount, paidAmount, balanceAmount, DocumentType.PAYMENT_RECEIPT);
+        applyChannelSignature(tokens, isAttachSignatureToWhatsapp(), DocumentType.PAYMENT_RECEIPT);
         tokens.put("PaymentReference", refNo == null ? "" : refNo);
         tokens.put("PaymentDate", paymentDate == null ? "" : paymentDate);
         tokens.put("Narration", narration == null ? "" : narration);
@@ -936,6 +1027,7 @@ public final class MessageTemplateService {
             configured = defaultWhatsappBody(DocumentType.PURCHASE_REMITTANCE);
         }
         Map<String, String> tokens = buildTokens(supplierName, docNo, date, totalAmount, paidAmount, balanceAmount, DocumentType.PURCHASE_REMITTANCE);
+        applyChannelSignature(tokens, isAttachSignatureToWhatsapp(), DocumentType.PURCHASE_REMITTANCE);
         tokens.put("PaymentReference", refNo == null ? "" : refNo);
         tokens.put("PaymentDate", paymentDate == null ? "" : paymentDate);
         tokens.put("Narration", narration == null ? "" : narration);
@@ -953,8 +1045,10 @@ public final class MessageTemplateService {
             date,
             amount,
             0.0,
-            amount
+            amount,
+            DocumentType.QUOTATION
         );
+        applyChannelSignature(tokens, isAttachSignatureToWhatsapp(), DocumentType.QUOTATION);
         return format(configured, tokens);
     }
 
@@ -969,11 +1063,9 @@ public final class MessageTemplateService {
         String company = BrandingService.companyName();
         String phone = ConfigManager.get("company.phone", "").trim();
         String email = ConfigManager.get("company.email", "").trim();
-        String signature = type == null ? getSignature() : getSignature(type);
-        // Replace company tokens inside signature as well
-        signature = signature.replace("{CompanyName}", company)
-                             .replace("{CompanyPhone}", phone)
-                             .replace("{CompanyEmail}", email);
+        String signature = isAttachSignatureToEmail()
+                ? expandSignatureTokens(type == null ? getSignature() : getSignature(type))
+                : "";
 
         tokens.put("CustomerName", customerName == null || customerName.isBlank() ? "Customer" : customerName);
         tokens.put("PartyName", customerName == null || customerName.isBlank() ? "Customer" : customerName);
@@ -1064,19 +1156,32 @@ public final class MessageTemplateService {
     }
 
     public static String resolvePublicStatusBaseUrl() {
-        // Tier 1: Explicit setting configured by administrator/developer in Settings (or public.portal.url)
-        String configured = ConfigManager.get("company.publicPortalUrl", "").trim();
-        if (!configured.isBlank()) {
-            return sanitizePublicPortalUrl(configured);
-        }
-        String customPortal = ConfigManager.get("public.portal.url", "").trim();
-        if (!customPortal.isBlank()) {
-            return sanitizePublicPortalUrl(customPortal);
+        String apiBase = sanitizePublicPortalUrl(ConfigManager.getDataApiBaseUrl().trim());
+        String configured = sanitizePublicPortalUrl(ConfigManager.get("company.publicPortalUrl", "").trim());
+        String customPortal = sanitizePublicPortalUrl(ConfigManager.get("public.portal.url", "").trim());
+
+        // When connected to a public cloud API (UAT/PROD), never let a leftover localhost setting break mobile links
+        if (!apiBase.isBlank() && !isLocalhostAddress(apiBase)) {
+            if (!configured.isBlank() && !isLocalhostAddress(configured)) {
+                return configured;
+            }
+            if (!customPortal.isBlank() && !isLocalhostAddress(customPortal)) {
+                return customPortal;
+            }
+            return apiBase;
         }
 
-        // Tier 2: Connected Backend Server (Local: http://127.0.0.1:58080, UAT: https://api-uat.jasviindustries.in, PROD: https://api.jasviindustries.in)
-        String apiBase = ConfigManager.getDataApiBaseUrl().trim();
-        return apiBase.isBlank() ? "http://127.0.0.1:58080" : sanitizePublicPortalUrl(apiBase);
+        if (!configured.isBlank()) {
+            return configured;
+        }
+        if (!customPortal.isBlank()) {
+            return customPortal;
+        }
+        return apiBase.isBlank() ? "http://127.0.0.1:58080" : apiBase;
+    }
+
+    public static boolean isLocalhostPublicUrl(String url) {
+        return isLocalhostAddress(url);
     }
 
     private static boolean isLocalhostAddress(String url) {
@@ -1100,6 +1205,9 @@ public final class MessageTemplateService {
         if (url.toLowerCase(Locale.ROOT).contains("jasviinduestries.in")) {
             url = url.replaceAll("(?i)jasviinduestries\\.in", "jasviindustries.in");
         }
+        // Strip accidental /payment-status endpoint suffixes so /payment-status?inv=... never doubles
+        url = url.replaceFirst("(?i)(?:/api/public|/public)?/payment-status.*$", "");
+        url = url.replaceAll("/+$", "");
         return url;
     }
 
@@ -1470,7 +1578,7 @@ public final class MessageTemplateService {
 
         String preferredSig = (signatureTextOverride != null && !signatureTextOverride.isBlank())
                 ? signatureTextOverride
-                : resolveSignatureForProfile(null, resolvedDocTitle);
+                : (includeInlineSignatureImage || isAttachSignatureToEmail() ? resolveSignatureForProfile(null, resolvedDocTitle) : "");
         ExtractedSignature extracted = extractBodyAndSignature(plainBody, preferredSig);
         String safeBodyHtml = formatExecutiveBreakdownHtml(extracted.bodyWithoutSignature(), true);
 
@@ -1659,15 +1767,15 @@ public final class MessageTemplateService {
                     + "</td></tr></table>");
         }
 
+        boolean signatureAllowed = includeInlineSignatureImage || isAttachSignatureToEmail();
+        String sigText = signatureAllowed ? extracted.signatureText() : "";
         // Unified Executive Signature Block (Settings text with clickable contacts -> Banner/Stamp Image -> Office Address)
         String rawImgSrc = includeInlineSignatureImage
                 ? ((signatureImageSrc != null && !signatureImageSrc.isBlank()) ? signatureImageSrc.trim() : "cid:signatureImage")
                 : null;
-        String signatureBlock = TokenTemplateEngine.signatureBlockHtml(
-                extracted.signatureText(),
-                rawImgSrc,
-                address
-        );
+        String signatureBlock = signatureAllowed
+                ? TokenTemplateEngine.signatureBlockHtml(sigText, rawImgSrc, address)
+                : "";
         if (!signatureBlock.isBlank()) {
             sections.add(signatureBlock);
         }

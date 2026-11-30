@@ -121,7 +121,7 @@ import java.util.Properties;
  */
 public class SettingsController implements ScreenLifecycle {
     public enum Section {
-        COMPANY, PAYMENT, INVOICE, NOTIFICATIONS, EMAIL, WHATSAPP, SECURITY, WORKSPACE, SHORTCUTS, UPDATES, MODULES, SHOWCASE
+        COMPANY, PAYMENT, INVOICE, NOTIFICATIONS, EMAIL, WHATSAPP, SECURITY, WORKSPACE, SHORTCUTS, UPDATES, MODULES
     }
 
     private static volatile Section requestedSection = Section.COMPANY;
@@ -159,7 +159,7 @@ public class SettingsController implements ScreenLifecycle {
     @FXML private Label lblActiveDepartmentBadge;
     private boolean isUpdatingActivityUi = false;
     @FXML private Button btnTabCompany, btnTabPayment, btnTabInvoice, btnTabEmail, btnTabWhatsapp, btnTabNotifications,
-            btnTabSecurity, btnTabWorkspace, btnTabShortcuts, btnTabUpdates, btnTabModules, btnTabShowcase;
+            btnTabSecurity, btnTabWorkspace, btnTabShortcuts, btnTabUpdates, btnTabModules;
     @FXML private VBox panelSecurity, superAdminMfaBox;
     @FXML private TextField txtSessionTimeoutMinutes, txtSessionWarningMinutes;
     @FXML private ComboBox<String> cmbMfaPolicy;
@@ -655,12 +655,6 @@ public class SettingsController implements ScreenLifecycle {
     private VBox ensureSectionLoaded(Section section) {
         VBox cached = loadedPanels.get(section);
         if (cached != null) return cached;
-        if (section == Section.SHOWCASE) {
-            VBox panel = buildShowcaseStudioPanel();
-            loadedPanels.put(section, panel);
-            initializeLoadedSection(section);
-            return panel;
-        }
         String file = switch (section) {
             case COMPANY -> "CompanySettingsPanel.fxml";
             case PAYMENT -> "PaymentSettingsPanel.fxml";
@@ -683,6 +677,7 @@ public class SettingsController implements ScreenLifecycle {
             org.example.util.ProfessionalUiEnhancer.enhance(panel);
             loadedPanels.put(section, panel);
             initializeLoadedSection(section);
+            org.example.util.SettingsFieldImpactDecorator.attach(panel);
             return panel;
         } catch (Exception exception) {
             throw new IllegalStateException("Unable to load Settings section " + section + ": " + exception.getMessage(), exception);
@@ -693,7 +688,6 @@ public class SettingsController implements ScreenLifecycle {
 
     private void initializeLoadedSection(Section section) {
         switch (section) {
-            case SHOWCASE -> loadShowcaseData();
             case COMPANY -> {
                 populateLookupDropdown(cmbBusinessType, "BUSINESS_TYPE", List.of("Proprietorship","Partnership","Private Limited Company","Public Limited Company","Limited Liability Partnership","Trust","Society","Other"));
                 populateLookupDropdown(cmbIndustry, "INDUSTRY", List.of("Manufacturing","Trading","Retail","Wholesale","Construction","Engineering","Textile","Automotive","Information Technology","Professional Services","Logistics","Healthcare","Food & Beverage","Other"));
@@ -1171,7 +1165,6 @@ public class SettingsController implements ScreenLifecycle {
             case SHORTCUTS -> showShortcuts();
             case UPDATES -> showUpdates();
             case MODULES -> showModules();
-            case SHOWCASE -> showShowcase();
             case COMPANY -> showCompany();
         }
     }
@@ -1861,10 +1854,10 @@ private record AssetPreviewRequest(
     private void updateCategoryTabStyles() {
         Button[] tabButtons = {btnTabCompany, btnTabPayment, btnTabInvoice, btnTabEmail, btnTabWhatsapp,
                 btnTabNotifications, btnTabSecurity, btnTabWorkspace, btnTabShortcuts, btnTabUpdates,
-                btnTabModules, btnTabShowcase};
+                btnTabModules};
         Section[] sections = {Section.COMPANY, Section.PAYMENT, Section.INVOICE, Section.EMAIL, Section.WHATSAPP,
                 Section.NOTIFICATIONS, Section.SECURITY, Section.WORKSPACE, Section.SHORTCUTS, Section.UPDATES,
-                Section.MODULES, Section.SHOWCASE};
+                Section.MODULES};
         for (int i = 0; i < tabButtons.length; i++) {
             Button btn = tabButtons[i];
             if (btn == null) continue;
@@ -1905,7 +1898,6 @@ private record AssetPreviewRequest(
             case SHORTCUTS -> "Save Shortcuts";
             case UPDATES -> "Save Updates";
             case MODULES -> "Save Modules";
-            case SHOWCASE -> "Publish Showcase";
         };
         btnSaveSettings.setText(label);
         btnSaveSettings.setAccessibleText(label);
@@ -1951,7 +1943,6 @@ private record AssetPreviewRequest(
                 refreshUpdateSummary();
             }
             case MODULES -> loadModulesSettings();
-            case SHOWCASE -> loadShowcaseData();
             default -> {}
         }
     }
@@ -1971,7 +1962,6 @@ private record AssetPreviewRequest(
         refreshCloudTelemetry();
     }
     @FXML private void showModules() { selectSection(Section.MODULES, navModules, ensureSectionLoaded(Section.MODULES)); }
-    @FXML private void showShowcase() { selectSection(Section.SHOWCASE, null, ensureSectionLoaded(Section.SHOWCASE)); }
 
 
 
@@ -3215,7 +3205,6 @@ private record AssetPreviewRequest(
             case SHORTCUTS -> "Shortcut settings";
             case UPDATES -> "Update settings";
             case MODULES -> "Module activation settings";
-            case SHOWCASE -> "Website & 3D Showcase settings";
         };
     }
 
@@ -3247,7 +3236,6 @@ private record AssetPreviewRequest(
                 case SHORTCUTS -> saveShortcutSettings();
                 case UPDATES -> saveUpdateSettings();
                 case MODULES -> saveModulesSettings();
-                case SHOWCASE -> saveShowcaseSettings();
             }
             ConfigManager.save();
         } finally {
@@ -3509,7 +3497,16 @@ private record AssetPreviewRequest(
         putSetting("company.address", text(txtCompanyAddress));
         putSetting("company.state", text(txtCompanyState));
         putSetting("company.website", text(txtCompanyWebsite));
-        if (txtPublicPortalUrl != null) putSetting("company.publicPortalUrl", text(txtPublicPortalUrl));
+        if (txtPublicPortalUrl != null) {
+            String sanitizedUrl = MessageTemplateService.sanitizePublicPortalUrl(text(txtPublicPortalUrl));
+            putSetting("company.publicPortalUrl", sanitizedUrl);
+            if (!sanitizedUrl.equals(txtPublicPortalUrl.getText())) {
+                txtPublicPortalUrl.setText(sanitizedUrl);
+            }
+            if (txtBriefingPortalUrl != null) {
+                txtBriefingPortalUrl.setText(sanitizedUrl);
+            }
+        }
         putSetting("company.tagline", text(txtCompanyTagline));
         putSetting("company.shipAddress", text(txtShipAddress));
         putSetting("company.terms", text(txtInvoiceTerms));
@@ -4235,6 +4232,10 @@ private record AssetPreviewRequest(
     }
 
     private void saveAllDraftMessageTemplates() {
+        saveDraftTemplatesForChannel(null);
+    }
+
+    private void saveDraftTemplatesForChannel(Boolean whatsappOnlyFilter) {
         java.util.Set<String> allDocs = new java.util.HashSet<>(templateBodyDrafts.keySet());
         allDocs.addAll(templateSubjectDrafts.keySet());
         allDocs.addAll(List.of(
@@ -4253,6 +4254,9 @@ private record AssetPreviewRequest(
         ));
         for (String docOption : allDocs) {
             boolean isWhatsapp = docOption.contains("WhatsApp");
+            if (whatsappOnlyFilter != null && whatsappOnlyFilter.booleanValue() != isWhatsapp) {
+                continue;
+            }
             var matchedSpec = resolveSpecFromDraftKey(docOption);
             if (matchedSpec != null) {
                 if (!isWhatsapp) {
@@ -4765,8 +4769,10 @@ private record AssetPreviewRequest(
 
         Label lblCat = new Label("Category:");
         lblCat.getStyleClass().add("settings-form-label");
+        lblCat.setMinWidth(Region.USE_PREF_SIZE);
         ComboBox<String> cmbCategory = new ComboBox<>();
-        cmbCategory.setPrefWidth(230);
+        cmbCategory.setPrefWidth(215);
+        cmbCategory.setMinWidth(200);
         cmbCategory.getStyleClass().add("approved-combo");
         List<String> categoryNames = new java.util.ArrayList<>();
         categoryNames.add("All Categories");
@@ -4779,8 +4785,10 @@ private record AssetPreviewRequest(
 
         Label lblDoc = new Label("Template:");
         lblDoc.getStyleClass().add("settings-form-label");
+        lblDoc.setMinWidth(Region.USE_PREF_SIZE);
         ComboBox<org.example.shared.communication.NotificationTemplateCatalog.TemplateSpec> cmbStudioDoc = new ComboBox<>();
         cmbStudioDoc.setPrefWidth(320);
+        cmbStudioDoc.setMinWidth(280);
         cmbStudioDoc.getStyleClass().add("approved-combo");
         cmbStudioDoc.setConverter(new javafx.util.StringConverter<>() {
             @Override
@@ -4790,7 +4798,23 @@ private record AssetPreviewRequest(
 
             @Override
             public org.example.shared.communication.NotificationTemplateCatalog.TemplateSpec fromString(String s) {
-                return null;
+                if (s == null || s.isBlank()) {
+                    return cmbStudioDoc.getValue();
+                }
+                String trimmed = s.trim();
+                for (var candidate : cmbStudioDoc.getItems()) {
+                    if (candidate != null && candidate.displayName().equalsIgnoreCase(trimmed)) {
+                        return candidate;
+                    }
+                }
+                return cmbStudioDoc.getValue();
+            }
+        });
+        cmbStudioDoc.setButtonCell(new ListCell<>() {
+            @Override
+            protected void updateItem(org.example.shared.communication.NotificationTemplateCatalog.TemplateSpec item, boolean empty) {
+                super.updateItem(item, empty);
+                setText(empty || item == null ? "" : item.displayName());
             }
         });
         cmbStudioDoc.setItems(FXCollections.observableArrayList(availableSpecs));
@@ -4800,10 +4824,12 @@ private record AssetPreviewRequest(
 
         Label lblFormatOverride = new Label("Format:");
         lblFormatOverride.getStyleClass().add("settings-form-label");
+        lblFormatOverride.setMinWidth(Region.USE_PREF_SIZE);
         lblFormatOverride.setVisible(!isWa);
         lblFormatOverride.setManaged(!isWa);
         ComboBox<org.example.shared.communication.NotificationTemplateCatalog.EmailFormatMode> cmbTemplateFormat = new ComboBox<>();
-        cmbTemplateFormat.setPrefWidth(190);
+        cmbTemplateFormat.setPrefWidth(225);
+        cmbTemplateFormat.setMinWidth(220);
         cmbTemplateFormat.getStyleClass().add("approved-combo");
         cmbTemplateFormat.setConverter(emailFormatModeConverter(
                 cmbTemplateFormat,
@@ -4877,16 +4903,15 @@ private record AssetPreviewRequest(
         previewHeaderBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
         Label lblPreviewHeader = new Label(isWa ? "WhatsApp Live Preview:" : "Live Email Preview:");
         lblPreviewHeader.getStyleClass().add("section-title");
-        Label lblEffectiveMode = new Label();
+        lblPreviewHeader.setMinWidth(Region.USE_PREF_SIZE);
+        Label lblEffectiveMode = new Label(isWa ? "[Channel: WhatsApp Only]" : "[Mode: HTML Card]");
         lblEffectiveMode.getStyleClass().add("page-subtitle");
         Region previewSpacer = new Region();
         HBox.setHgrow(previewSpacer, Priority.ALWAYS);
 
-        Button btnPreviewBrowser = new Button("👁️ Preview Email in Browser");
+        Button btnPreviewBrowser = new Button(isWa ? "🌐 Preview WhatsApp in Browser" : "🌐 Preview Email in Browser");
         btnPreviewBrowser.getStyleClass().addAll("approved-button", "approved-secondary-button");
-        btnPreviewBrowser.setMinWidth(210);
-        btnPreviewBrowser.setVisible(!isWa);
-        btnPreviewBrowser.setManaged(!isWa);
+        btnPreviewBrowser.setMinWidth(Region.USE_PREF_SIZE);
         previewHeaderBox.getChildren().addAll(lblPreviewHeader, lblEffectiveMode, previewSpacer, btnPreviewBrowser);
 
         Label lblPreviewSubject = new Label();
@@ -4899,7 +4924,27 @@ private record AssetPreviewRequest(
         lblPreviewContent.setWrapText(true);
         lblPreviewContent.getStyleClass().add("settings-template-preview-text");
 
-        ScrollPane scrollPreview = new ScrollPane(lblPreviewContent);
+        VBox whatsappWarningBox = new VBox(4);
+        whatsappWarningBox.getStyleClass().add("whatsapp-preview-warning-banner");
+        Label lblWhatsappWarning = new Label();
+        lblWhatsappWarning.setWrapText(true);
+        lblWhatsappWarning.getStyleClass().add("whatsapp-preview-warning-text");
+        whatsappWarningBox.getChildren().add(lblWhatsappWarning);
+        whatsappWarningBox.setVisible(false);
+        whatsappWarningBox.setManaged(false);
+
+        javafx.scene.text.TextFlow waTextFlow = new javafx.scene.text.TextFlow();
+        waTextFlow.setLineSpacing(3.0);
+        Label lblWaBubbleMeta = new Label("Now ✓✓");
+        lblWaBubbleMeta.getStyleClass().add("whatsapp-preview-meta");
+        HBox waBubbleFooter = new HBox(lblWaBubbleMeta);
+        waBubbleFooter.setAlignment(javafx.geometry.Pos.CENTER_RIGHT);
+        VBox waBubbleCard = new VBox(8, waTextFlow, waBubbleFooter);
+        waBubbleCard.getStyleClass().add("whatsapp-preview-bubble");
+        VBox waCanvas = new VBox(10, whatsappWarningBox, waBubbleCard);
+        waCanvas.getStyleClass().add("whatsapp-preview-canvas");
+
+        ScrollPane scrollPreview = new ScrollPane(isWa ? waCanvas : lblPreviewContent);
         scrollPreview.setFitToWidth(true);
         scrollPreview.getStyleClass().add("approved-scroll");
         VBox.setVgrow(scrollPreview, Priority.ALWAYS);
@@ -4916,34 +4961,42 @@ private record AssetPreviewRequest(
         };
 
         btnPreviewBrowser.setOnAction(e -> {
-            try {
-                var spec = cmbStudioDoc.getValue();
-                if (spec == null) return;
-                String sig = txtEmailSignature != null && !txtEmailSignature.getText().isBlank()
-                        ? txtEmailSignature.getText().trim()
-                        : MessageTemplateService.getSignature();
-                Map<String, String> tokens = org.example.shared.communication.NotificationTemplateCatalog.sampleTokens(
-                        BrandingService.companyName(),
-                        BusinessClock.formatDate(LocalDate.now()),
-                        sig
-                );
-                String rawBody = txtBody.getText() == null ? "" : txtBody.getText();
-                boolean effectiveHtml = resolveEffectiveHtml.get();
+            var spec = cmbStudioDoc.getValue();
+            if (spec == null) return;
+            String rawSig = txtEmailSignature != null && !txtEmailSignature.getText().isBlank()
+                    ? txtEmailSignature.getText().trim()
+                    : MessageTemplateService.getSignature();
+            boolean sigEnabled = isWa ? MessageTemplateService.isAttachSignatureToWhatsapp() : MessageTemplateService.isAttachSignatureToEmail();
+            String sig = sigEnabled ? rawSig : "";
+            Map<String, String> tokens = new java.util.LinkedHashMap<>(org.example.shared.communication.NotificationTemplateCatalog.sampleTokens(
+                    BrandingService.companyName(),
+                    BusinessClock.formatDate(LocalDate.now()),
+                    sig
+            ));
+            tokens.put("StatusUrl", MessageTemplateService.buildPublicPaymentStatusUrl(tokens.getOrDefault("DocumentNo", "INV-2026-0042"), 125000.00));
+            String rawSubject = txtSubj.getText() == null ? "" : txtSubj.getText();
+            String rawBody = txtBody.getText() == null ? "" : txtBody.getText();
+            boolean effectiveHtml = resolveEffectiveHtml.get();
+            String ourBankName = ConfigManager.get("payment.bankName", ConfigManager.get("company.bank.name", "")).trim();
+            String ourAccNo = ConfigManager.get("payment.accountNumber", ConfigManager.get("company.bank.account", "")).trim();
+            String ourIfsc = ConfigManager.get("payment.ifsc", ConfigManager.get("company.bank.ifsc", "")).trim();
+
+            UiTaskExecutor.submitAction("open-template-browser-preview", () -> {
                 String html;
-                if (!effectiveHtml) {
-                    String resolvedSubj = MessageTemplateService.format(txtSubj.getText(), tokens);
+                if (isWa) {
+                    String resolvedWa = MessageTemplateService.format(rawBody, tokens);
+                    html = MessageTemplateService.formatWhatsappPreviewHtml(spec.displayName(), resolvedWa);
+                } else if (!effectiveHtml) {
+                    String resolvedSubj = MessageTemplateService.format(rawSubject, tokens);
                     String resolvedPlain = MessageTemplateService.format(rawBody, tokens);
                     html = MessageTemplateService.formatStandardPreviewHtml(resolvedSubj, resolvedPlain);
                 } else if (org.example.shared.communication.TokenTemplateEngine.isHtmlContent(rawBody)) {
                     html = org.example.shared.communication.TokenTemplateEngine.formatHtmlEscaped(rawBody, tokens, java.util.Set.of());
                 } else if (spec.category() == org.example.shared.communication.NotificationTemplateCatalog.Category.BUSINESS_DOCUMENTS) {
                     String body = MessageTemplateService.format(rawBody, tokens);
-                    String sigBase64 = MessageTemplateService.getSignatureImageBase64();
-                    String ourBankName = ConfigManager.get("payment.bankName", ConfigManager.get("company.bank.name", "")).trim();
-                    String ourAccNo = ConfigManager.get("payment.accountNumber", ConfigManager.get("company.bank.account", "")).trim();
-                    String ourIfsc = ConfigManager.get("payment.ifsc", ConfigManager.get("company.bank.ifsc", "")).trim();
+                    String sigBase64 = sigEnabled ? MessageTemplateService.getSignatureImageBase64() : "";
                     boolean hasBank = !ourBankName.isBlank() || !ourAccNo.isBlank() || !ourIfsc.isBlank();
-                    String statusUrl = MessageTemplateService.buildPublicPaymentStatusUrl(tokens.get("DocumentNo"), 125000.00);
+                    String statusUrl = tokens.get("StatusUrl");
                     var sampleCtx = new MessageTemplateService.RichEmailContext(
                             tokens.get("CustomerName"),
                             BusinessClock.formatDate(LocalDate.now()),
@@ -4970,14 +5023,14 @@ private record AssetPreviewRequest(
                             75000.00,
                             50000.00,
                             body,
-                            "payment".equals(spec.key()) || "purchase_remittance".equals(spec.key()) || "refund_confirmation".equals(spec.key()) ? hasBank : false,
+                            ("payment".equals(spec.key()) || "purchase_remittance".equals(spec.key()) || "refund_confirmation".equals(spec.key())) && hasBank,
                             ourBankName,
                             ourAccNo,
                             ourIfsc,
                             tokens.get("CustomerName"),
                             tokens.get("PaymentReference"),
                             statusUrl,
-                            sigBase64 != null && !sigBase64.isBlank(),
+                            sigEnabled && sigBase64 != null && !sigBase64.isBlank(),
                             sigBase64,
                             sampleCtx
                     );
@@ -4993,19 +5046,15 @@ private record AssetPreviewRequest(
                             tokens.getOrDefault("CustomerName", BrandingService.companyName())
                     );
                 }
-                Path tempHtml = Files.createTempFile("dse-email-preview-", ".html");
+                Path tempHtml = Files.createTempFile(isWa ? "dse-whatsapp-preview-" : "dse-email-preview-", ".html");
                 tempHtml.toFile().deleteOnExit();
                 Files.writeString(tempHtml, html, java.nio.charset.StandardCharsets.UTF_8);
-                if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
-                    Desktop.getDesktop().browse(tempHtml.toUri());
-                } else if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
-                    Desktop.getDesktop().open(tempHtml.toFile());
-                } else {
-                    new ProcessBuilder("cmd", "/c", "start", '\"' + tempHtml.toFile().getAbsolutePath() + '\"').start();
-                }
-            } catch (Exception ex) {
-                org.example.util.AppDialogService.error(panelHost, "Browser Preview Error", "Failed to open browser preview: " + ex.getMessage());
-            }
+                launchHtmlInSystemBrowser(tempHtml);
+                return Boolean.TRUE;
+            }, ok -> {}, failure -> {
+                org.example.util.AppDialogService.error(dialog, "Browser Preview Error",
+                        "Failed to open browser preview: " + failure.getMessage());
+            });
         });
 
         rightCol.getChildren().addAll(previewHeaderBox, lblPreviewSubject, scrollPreview);
@@ -5015,20 +5064,26 @@ private record AssetPreviewRequest(
         Runnable updatePreview = () -> {
             var spec = cmbStudioDoc.getValue();
             if (spec == null) return;
-            String sig = txtEmailSignature != null && !txtEmailSignature.getText().isBlank()
+            String rawSig = txtEmailSignature != null && !txtEmailSignature.getText().isBlank()
                     ? txtEmailSignature.getText().trim()
                     : MessageTemplateService.getSignature();
-            Map<String, String> tokens = org.example.shared.communication.NotificationTemplateCatalog.sampleTokens(
+            boolean sigEnabled = isWa ? MessageTemplateService.isAttachSignatureToWhatsapp() : MessageTemplateService.isAttachSignatureToEmail();
+            Map<String, String> tokens = new java.util.LinkedHashMap<>(org.example.shared.communication.NotificationTemplateCatalog.sampleTokens(
                     BrandingService.companyName(),
                     BusinessClock.formatDate(LocalDate.now()),
-                    sig
-            );
+                    sigEnabled ? rawSig : ""
+            ));
+            tokens.put("StatusUrl", MessageTemplateService.buildPublicPaymentStatusUrl(tokens.getOrDefault("DocumentNo", "INV-2026-0042"), 125000.00));
+            String resolved = MessageTemplateService.format(txtBody.getText(), tokens);
             if (!isWa) {
                 boolean effHtml = resolveEffectiveHtml.get();
-                lblEffectiveMode.setText(effHtml ? "[Mode: HTML Card]" : "[Mode: Standard Plain Text]");
+                lblEffectiveMode.setText(effHtml ? "[Mode: HTML Card • Email Only]" : "[Mode: Standard Plain Text • Email Only]");
                 lblPreviewSubject.setText("SUBJECT: " + MessageTemplateService.format(txtSubj.getText(), tokens));
+                lblPreviewContent.setText(resolved);
+            } else {
+                lblEffectiveMode.setText(sigEnabled ? "[WhatsApp Only • Signature ON]" : "[WhatsApp Only • Signature OFF]");
+                renderWhatsappRichPreviewFlow(waTextFlow, whatsappWarningBox, lblWhatsappWarning, resolved, dialog);
             }
-            lblPreviewContent.setText(MessageTemplateService.format(txtBody.getText(), tokens));
         };
 
         java.util.function.Consumer<org.example.shared.communication.NotificationTemplateCatalog.TemplateSpec> rebuildTokenButtons = spec -> {
@@ -5082,6 +5137,12 @@ private record AssetPreviewRequest(
             cmbStudioDoc.setItems(FXCollections.observableArrayList(filtered));
             if (!filtered.isEmpty()) {
                 cmbStudioDoc.setValue(filtered.getFirst());
+                if (cmbStudioDoc.getEditor() != null) {
+                    cmbStudioDoc.getEditor().setText(filtered.getFirst().displayName());
+                    cmbStudioDoc.getEditor().positionCaret(0);
+                }
+            } else if (cmbStudioDoc.getEditor() != null) {
+                cmbStudioDoc.getEditor().clear();
             }
         });
 
@@ -5140,7 +5201,7 @@ private record AssetPreviewRequest(
                 templateBodyDrafts.put(k, txtBody.getText());
             }
             saveActiveMessageTemplate();
-            saveAllDraftMessageTemplates();
+            saveDraftTemplatesForChannel(Boolean.valueOf(isWa));
             ConfigManager.save();
             dialog.close();
             Platform.runLater(() -> {
@@ -5155,7 +5216,135 @@ private record AssetPreviewRequest(
 
         content.getChildren().addAll(topRow, splitPane, bottomBar);
         pane.setContent(content);
+        Platform.runLater(() -> {
+            if (cmbStudioDoc.getValue() != null && cmbStudioDoc.getEditor() != null) {
+                cmbStudioDoc.getEditor().setText(cmbStudioDoc.getValue().displayName());
+                cmbStudioDoc.getEditor().positionCaret(0);
+            }
+        });
         dialog.showAndWait();
+    }
+
+    private void launchHtmlInSystemBrowser(Path tempHtml) throws Exception {
+        if (tempHtml == null) return;
+        Exception lastError = null;
+        if (Desktop.isDesktopSupported()) {
+            Desktop desktop = Desktop.getDesktop();
+            if (desktop.isSupported(Desktop.Action.BROWSE)) {
+                try {
+                    desktop.browse(tempHtml.toUri());
+                    return;
+                } catch (Exception ex) {
+                    lastError = ex;
+                }
+            }
+            if (desktop.isSupported(Desktop.Action.OPEN)) {
+                try {
+                    desktop.open(tempHtml.toFile());
+                    return;
+                } catch (Exception ex) {
+                    lastError = ex;
+                }
+            }
+        }
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (os.contains("win")) {
+            new ProcessBuilder("cmd", "/c", "start", "\"\"", tempHtml.toFile().getAbsolutePath()).start();
+            return;
+        }
+        if (os.contains("mac")) {
+            new ProcessBuilder("open", tempHtml.toFile().getAbsolutePath()).start();
+            return;
+        }
+        try {
+            new ProcessBuilder("xdg-open", tempHtml.toFile().getAbsolutePath()).start();
+            return;
+        } catch (Exception ex) {
+            if (lastError != null) throw lastError;
+            throw ex;
+        }
+    }
+
+    private void launchUrlInSystemBrowser(String url, Object ownerTarget) {
+        if (url == null || url.isBlank()) return;
+        UiTaskExecutor.submitAction("open-template-preview-url", () -> {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(java.net.URI.create(url));
+            } else {
+                new ProcessBuilder("cmd", "/c", "start", "\"\"", url).start();
+            }
+            return Boolean.TRUE;
+        }, ok -> {}, failure -> AppDialogService.error(ownerTarget, "Browser Launch Error",
+                "Failed to open URL in browser: " + failure.getMessage()));
+    }
+
+    private void renderWhatsappRichPreviewFlow(
+            javafx.scene.text.TextFlow textFlow,
+            VBox warningBox,
+            Label lblWarning,
+            String message,
+            Object ownerTarget
+    ) {
+        textFlow.getChildren().clear();
+        String normalized = message == null ? "" : message.replace("\r\n", "\n");
+        boolean hasLocalUrl = MessageTemplateService.isLocalhostPublicUrl(normalized);
+        warningBox.setVisible(hasLocalUrl);
+        warningBox.setManaged(hasLocalUrl);
+        if (hasLocalUrl) {
+            lblWarning.setText("⚠ Mobile Link Warning: Contains localhost (127.0.0.1) URL — phones cannot open localhost and WhatsApp shows IPs as plain text. Connect in UAT/PROD or configure Public URL (https://api.jasviindustries.in).");
+        }
+
+        java.util.regex.Matcher urlMatcher = java.util.regex.Pattern.compile("(https?://[^\\s]+)", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(normalized);
+        int last = 0;
+        while (urlMatcher.find()) {
+            appendWhatsappStyledSegments(textFlow, normalized.substring(last, urlMatcher.start()));
+            String matchedUrl = urlMatcher.group(1);
+            String trailing = "";
+            while (matchedUrl.length() > 8 && (matchedUrl.endsWith(".") || matchedUrl.endsWith(",") || matchedUrl.endsWith(")"))) {
+                trailing = matchedUrl.charAt(matchedUrl.length() - 1) + trailing;
+                matchedUrl = matchedUrl.substring(0, matchedUrl.length() - 1);
+            }
+            final String clickableUrl = matchedUrl;
+            javafx.scene.control.Hyperlink link = new javafx.scene.control.Hyperlink(clickableUrl);
+            link.getStyleClass().add("whatsapp-preview-link");
+            link.setOnAction(ev -> launchUrlInSystemBrowser(clickableUrl, ownerTarget));
+            textFlow.getChildren().add(link);
+            if (!trailing.isEmpty()) {
+                javafx.scene.text.Text tTrail = new javafx.scene.text.Text(trailing);
+                tTrail.getStyleClass().add("whatsapp-preview-text");
+                textFlow.getChildren().add(tTrail);
+            }
+            last = urlMatcher.end();
+        }
+        appendWhatsappStyledSegments(textFlow, normalized.substring(last));
+    }
+
+    private static void appendWhatsappStyledSegments(javafx.scene.text.TextFlow flow, String segment) {
+        if (segment == null || segment.isEmpty()) return;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(\\*[^*\\n]+\\*|_[^_\\n]+_|~[^~\\n]+~)")
+                .matcher(segment);
+        int last = 0;
+        while (m.find()) {
+            if (m.start() > last) {
+                javafx.scene.text.Text plain = new javafx.scene.text.Text(segment.substring(last, m.start()));
+                plain.getStyleClass().add("whatsapp-preview-text");
+                flow.getChildren().add(plain);
+            }
+            String token = m.group(1);
+            String inner = token.substring(1, token.length() - 1);
+            javafx.scene.text.Text styled = new javafx.scene.text.Text(inner);
+            if (token.startsWith("*")) styled.getStyleClass().add("whatsapp-preview-bold");
+            else if (token.startsWith("_")) styled.getStyleClass().add("whatsapp-preview-italic");
+            else styled.getStyleClass().add("whatsapp-preview-strike");
+            flow.getChildren().add(styled);
+            last = m.end();
+        }
+        if (last < segment.length()) {
+            javafx.scene.text.Text tail = new javafx.scene.text.Text(segment.substring(last));
+            tail.getStyleClass().add("whatsapp-preview-text");
+            flow.getChildren().add(tail);
+        }
     }
 
     @FXML private void resetCurrentTemplate() {
@@ -5295,7 +5484,6 @@ private record AssetPreviewRequest(
             case SHORTCUTS -> "SETTINGS_SHORTCUTS";
             case UPDATES -> "SETTINGS_UPDATES";
             case MODULES -> "SETTINGS_MODULES";
-            case SHOWCASE -> "SETTINGS_SHOWCASE";
         };
         org.example.util.ScreenGuidanceManager.showGuidance(btnSectionGuide != null ? btnSectionGuide : settingsPageHeader, key);
     }
@@ -5854,7 +6042,14 @@ private record AssetPreviewRequest(
             putSetting("module.briefing.period.custom_start", code);
         }
         if (txtBriefingPortalUrl != null) {
-            putSetting("company.publicPortalUrl", text(txtBriefingPortalUrl));
+            String sanitizedUrl = MessageTemplateService.sanitizePublicPortalUrl(text(txtBriefingPortalUrl));
+            putSetting("company.publicPortalUrl", sanitizedUrl);
+            if (!sanitizedUrl.equals(txtBriefingPortalUrl.getText())) {
+                txtBriefingPortalUrl.setText(sanitizedUrl);
+            }
+            if (txtPublicPortalUrl != null) {
+                txtPublicPortalUrl.setText(sanitizedUrl);
+            }
         }
         if (chkBatchSerialTracking != null) putSetting("module.inventory.batchSerialTracking", String.valueOf(chkBatchSerialTracking.isSelected()));
         if (chkCollectionsEnabled != null) putSetting("module.collections.enabled", String.valueOf(chkCollectionsEnabled.isSelected()));
@@ -5927,419 +6122,6 @@ private record AssetPreviewRequest(
     }
 
 
-    /* =========================================================
-       WEBSITE & 3D SHOWCASE STUDIO
-       ========================================================= */
-    private TextField txtShowcaseCompanyName;
-    private TextField txtShowcaseTagline;
-    private TextField txtShowcasePortalUrl;
-    private TextField txtShowcaseHeroBadge;
-    private TextField txtShowcaseHeroHeadline;
-    private TextArea txtShowcaseHeroLead;
-    private TextField txtShowcasePrimaryCtaLabel;
-    private TextField txtShowcasePrimaryCtaAnchor;
-    private TextField txtShowcaseSecondaryCtaLabel;
-    private TextField txtShowcaseSecondaryCtaAnchor;
-    private Label lblShowcaseServerUrl;
-    private VBox machineryContainer;
-    private final List<ShowcaseMachineRow> showcaseMachines = new ArrayList<>();
-
-    private static class ShowcaseMachineRow {
-        String id;
-        TextField txtTitle = new TextField();
-        TextField txtBadge = new TextField();
-        TextArea txtDesc = new TextArea();
-        TextField txtImage = new TextField();
-        TextField txtSpec1Key = new TextField();
-        TextField txtSpec1Val = new TextField();
-        TextField txtSpec2Key = new TextField();
-        TextField txtSpec2Val = new TextField();
-        CheckBox chkActive = new CheckBox("Active on Website");
-        VBox cardNode;
-    }
-
-    private VBox buildShowcaseStudioPanel() {
-        VBox root = new VBox(16);
-        root.setMaxWidth(Double.MAX_VALUE);
-        root.getStyleClass().addAll("settings-card", "settings-card-tall-compact");
-
-        // 1. Header Card with Quick Actions
-        VBox headerBox = new VBox(8);
-        HBox topRow = new HBox(12);
-        topRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-
-        VBox titleCol = new VBox(3);
-        HBox.setHgrow(titleCol, javafx.scene.layout.Priority.ALWAYS);
-        Label title = new Label("Website & 3D Showcase Studio");
-        title.getStyleClass().add("settings-section-title");
-        Label desc = new Label("Live 3D interactive machinery catalog, specifications, and website hero section.");
-        desc.setWrapText(true);
-        desc.getStyleClass().add("settings-section-description");
-        titleCol.getChildren().addAll(title, desc);
-
-        Button btnLaunchShowcase = new Button("Launch 3D Showcase (Browser)");
-        btnLaunchShowcase.setGraphic(org.example.util.IconFactory.compactIcon("showcase", 14));
-        btnLaunchShowcase.getStyleClass().addAll("approved-button", "approved-indigo-button");
-        btnLaunchShowcase.setOnAction(e -> openBrowserUrl("http://localhost:8089/index.html"));
-
-        Button btnOpenWebAdmin = new Button("Open Web Admin Studio");
-        btnOpenWebAdmin.setGraphic(org.example.util.IconFactory.compactIcon("admin", 14));
-        btnOpenWebAdmin.getStyleClass().addAll("approved-button", "approved-purple-button");
-        btnOpenWebAdmin.setOnAction(e -> openBrowserUrl("http://localhost:8089/admin/index.html#/settings"));
-
-        Button btnReload = new Button("Reload from Server");
-        btnReload.setGraphic(org.example.util.IconFactory.compactIcon("refresh", 14));
-        btnReload.getStyleClass().addAll("approved-button", "approved-teal-button");
-        btnReload.setOnAction(e -> loadShowcaseData());
-
-        Button btnPublish = new Button("Publish Showcase");
-        btnPublish.setGraphic(org.example.util.IconFactory.compactIcon("cloud-upload", 14));
-        btnPublish.getStyleClass().addAll("approved-button", "approved-primary-button");
-        btnPublish.setOnAction(e -> save());
-
-        topRow.getChildren().addAll(titleCol, btnLaunchShowcase, btnOpenWebAdmin, btnReload, btnPublish);
-
-        HBox serverStatusRow = new HBox(8);
-        serverStatusRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        Label serverDot = new Label("●");
-        serverDot.getStyleClass().addAll("status-positive", "settings-field-hint", "showcase-server-dot");
-        lblShowcaseServerUrl = new Label("Showcase Web Server Active: http://localhost:8089 (Live interactive 3D model viewer)");
-        lblShowcaseServerUrl.getStyleClass().addAll("page-subtitle", "settings-field-hint", "showcase-server-url");
-        serverStatusRow.getChildren().addAll(serverDot, lblShowcaseServerUrl);
-
-        headerBox.getChildren().addAll(topRow, serverStatusRow);
-        root.getChildren().addAll(headerBox, new Separator());
-
-        // 2. Hero Section Card
-        VBox heroCard = new VBox(10);
-        heroCard.getStyleClass().add("settings-subcard");
-        Label heroTitle = new Label("Hero Section & Website Branding");
-        heroTitle.getStyleClass().addAll("settings-form-label", "bold-label");
-        Label heroDesc = new Label("Configure the primary headline, company identity, and call-to-action buttons on the public website.");
-        heroDesc.getStyleClass().add("settings-field-hint");
-
-        GridPane heroGrid = new GridPane();
-        heroGrid.setHgap(16);
-        heroGrid.setVgap(10);
-
-        txtShowcaseCompanyName = new TextField();
-        txtShowcaseCompanyName.setPromptText("Company Name (e.g. JASVI INDUSTRIES)");
-        txtShowcaseCompanyName.getStyleClass().add("approved-input");
-
-        txtShowcaseTagline = new TextField();
-        txtShowcaseTagline.setPromptText("Tagline (e.g. Precision Engineering)");
-        txtShowcaseTagline.getStyleClass().add("approved-input");
-
-        txtShowcasePortalUrl = new TextField();
-        txtShowcasePortalUrl.setPromptText("Portal URL");
-        txtShowcasePortalUrl.getStyleClass().add("approved-input");
-
-        txtShowcaseHeroBadge = new TextField();
-        txtShowcaseHeroBadge.setPromptText("Hero Badge (e.g. Next-Gen Industrial Digital Engineering)");
-        txtShowcaseHeroBadge.getStyleClass().add("approved-input");
-
-        txtShowcaseHeroHeadline = new TextField();
-        txtShowcaseHeroHeadline.setPromptText("Headline (e.g. Precision Machining. Zero Compromise.)");
-        txtShowcaseHeroHeadline.getStyleClass().add("approved-input");
-
-        txtShowcaseHeroLead = new TextArea();
-        txtShowcaseHeroLead.setPrefRowCount(2);
-        txtShowcaseHeroLead.setWrapText(true);
-        txtShowcaseHeroLead.setPromptText("Lead description text for public visitors");
-        txtShowcaseHeroLead.getStyleClass().add("approved-input");
-
-        txtShowcasePrimaryCtaLabel = new TextField();
-        txtShowcasePrimaryCtaLabel.setPromptText("Primary Button Text");
-        txtShowcasePrimaryCtaLabel.getStyleClass().add("approved-input");
-
-        txtShowcasePrimaryCtaAnchor = new TextField();
-        txtShowcasePrimaryCtaAnchor.setPromptText("Primary Target Anchor (e.g. #rfq)");
-        txtShowcasePrimaryCtaAnchor.getStyleClass().add("approved-input");
-
-        txtShowcaseSecondaryCtaLabel = new TextField();
-        txtShowcaseSecondaryCtaLabel.setPromptText("Secondary Button Text");
-        txtShowcaseSecondaryCtaLabel.getStyleClass().add("approved-input");
-
-        txtShowcaseSecondaryCtaAnchor = new TextField();
-        txtShowcaseSecondaryCtaAnchor.setPromptText("Secondary Target Anchor (e.g. #showcase-3d)");
-        txtShowcaseSecondaryCtaAnchor.getStyleClass().add("approved-input");
-
-        heroGrid.add(new Label("Company Name:"), 0, 0);
-        heroGrid.add(txtShowcaseCompanyName, 1, 0);
-        heroGrid.add(new Label("Tagline:"), 2, 0);
-        heroGrid.add(txtShowcaseTagline, 3, 0);
-
-        heroGrid.add(new Label("Hero Badge:"), 0, 1);
-        heroGrid.add(txtShowcaseHeroBadge, 1, 1);
-        heroGrid.add(new Label("Portal URL:"), 2, 1);
-        heroGrid.add(txtShowcasePortalUrl, 3, 1);
-
-        heroGrid.add(new Label("Main Headline:"), 0, 2);
-        heroGrid.add(txtShowcaseHeroHeadline, 1, 2, 3, 1);
-
-        heroGrid.add(new Label("Lead Text:"), 0, 3);
-        heroGrid.add(txtShowcaseHeroLead, 1, 3, 3, 1);
-
-        heroGrid.add(new Label("Primary CTA:"), 0, 4);
-        heroGrid.add(txtShowcasePrimaryCtaLabel, 1, 4);
-        heroGrid.add(new Label("Target Anchor:"), 2, 4);
-        heroGrid.add(txtShowcasePrimaryCtaAnchor, 3, 4);
-
-        heroGrid.add(new Label("Secondary CTA:"), 0, 5);
-        heroGrid.add(txtShowcaseSecondaryCtaLabel, 1, 5);
-        heroGrid.add(new Label("Target Anchor:"), 2, 5);
-        heroGrid.add(txtShowcaseSecondaryCtaAnchor, 3, 5);
-
-        heroCard.getChildren().addAll(heroTitle, heroDesc, heroGrid);
-        root.getChildren().addAll(heroCard, new Separator());
-
-        // 3. Workstations & 3D Machinery Catalog
-        VBox machCard = new VBox(10);
-        machCard.getStyleClass().add("settings-subcard");
-        HBox machHeaderRow = new HBox(12);
-        machHeaderRow.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-        VBox machTitleCol = new VBox(2);
-        HBox.setHgrow(machTitleCol, javafx.scene.layout.Priority.ALWAYS);
-        Label machTitle = new Label("Workstations & 3D Interactive Models Catalog");
-        machTitle.getStyleClass().addAll("settings-form-label", "bold-label");
-        Label machDesc = new Label("Manage high-precision CNC stations, metrology suites, technical specifications, and 3D preview assets.");
-        machDesc.getStyleClass().add("settings-field-hint");
-        machTitleCol.getChildren().addAll(machTitle, machDesc);
-
-        Button btnAddMachine = new Button("+ Add Workstation");
-        btnAddMachine.setGraphic(org.example.util.IconFactory.compactIcon("plus", 14));
-        btnAddMachine.getStyleClass().addAll("approved-button", "approved-emerald-button");
-        btnAddMachine.setOnAction(e -> {
-            var mRow = new ShowcaseMachineRow();
-            mRow.id = "mach-" + System.currentTimeMillis();
-            mRow.txtTitle.setText("New Industrial Workstation");
-            mRow.txtBadge.setText("Precision Unit");
-            mRow.txtDesc.setText("Industrial manufacturing equipment specifications.");
-            mRow.txtImage.setText("assets/images/machine_vmc_5axis.jpg");
-            mRow.txtSpec1Key.setText("Accuracy");
-            mRow.txtSpec1Val.setText("±0.005 mm");
-            mRow.chkActive.setSelected(true);
-            renderMachineCard(mRow);
-            showcaseMachines.add(mRow);
-        });
-
-        machHeaderRow.getChildren().addAll(machTitleCol, btnAddMachine);
-
-        machineryContainer = new VBox(12);
-        machCard.getChildren().addAll(machHeaderRow, machineryContainer);
-        root.getChildren().add(machCard);
-
-        return root;
-    }
-
-    private void renderMachineCard(ShowcaseMachineRow row) {
-        VBox card = new VBox(8);
-        card.getStyleClass().addAll("settings-subcard", "card", "approved-card");
-        row.cardNode = card;
-
-        HBox top = new HBox(10);
-        top.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-
-        Label lblName = new Label("Workstation:");
-        lblName.getStyleClass().addAll("bold-value-label", "field-label");
-        row.txtTitle.setPromptText("Machine Name");
-        row.txtTitle.getStyleClass().add("approved-input");
-        HBox.setHgrow(row.txtTitle, javafx.scene.layout.Priority.ALWAYS);
-
-        row.txtBadge.setPromptText("Badge (e.g. 5-Axis VMC)");
-        row.txtBadge.getStyleClass().add("approved-input");
-        row.txtBadge.setPrefWidth(160);
-
-        row.chkActive.getStyleClass().add("approved-checkbox");
-
-        Button btnDelete = new Button("Remove");
-        btnDelete.setGraphic(org.example.util.IconFactory.compactIcon("delete", 13));
-        btnDelete.getStyleClass().addAll("approved-button", "approved-danger-button");
-        btnDelete.setOnAction(e -> {
-            showcaseMachines.remove(row);
-            if (machineryContainer != null) machineryContainer.getChildren().remove(card);
-        });
-
-        top.getChildren().addAll(lblName, row.txtTitle, row.txtBadge, row.chkActive, btnDelete);
-
-        GridPane grid = new GridPane();
-        grid.setHgap(12);
-        grid.setVgap(6);
-
-        row.txtDesc.setPrefRowCount(2);
-        row.txtDesc.setWrapText(true);
-        row.txtDesc.setPromptText("Description of the machine and capabilities");
-        row.txtDesc.getStyleClass().add("approved-input");
-
-        row.txtImage.setPromptText("Image / 3D Asset URL (e.g. assets/images/machine_vmc_5axis.jpg)");
-        row.txtImage.getStyleClass().add("approved-input");
-
-        row.txtSpec1Key.setPromptText("Spec 1 Name (e.g. Working Area)");
-        row.txtSpec1Key.getStyleClass().add("approved-input");
-        row.txtSpec1Val.setPromptText("Spec 1 Value (e.g. 1200 x 800 mm)");
-        row.txtSpec1Val.getStyleClass().add("approved-input");
-
-        row.txtSpec2Key.setPromptText("Spec 2 Name (e.g. Spindle Speed)");
-        row.txtSpec2Key.getStyleClass().add("approved-input");
-        row.txtSpec2Val.setPromptText("Spec 2 Value (e.g. 15,000 RPM)");
-        row.txtSpec2Val.getStyleClass().add("approved-input");
-
-        grid.add(new Label("Description:"), 0, 0);
-        grid.add(row.txtDesc, 1, 0, 3, 1);
-
-        grid.add(new Label("Asset URL:"), 0, 1);
-        grid.add(row.txtImage, 1, 1, 3, 1);
-
-        grid.add(new Label("Specification 1:"), 0, 2);
-        grid.add(row.txtSpec1Key, 1, 2);
-        grid.add(row.txtSpec1Val, 2, 2);
-
-        grid.add(new Label("Specification 2:"), 0, 3);
-        grid.add(row.txtSpec2Key, 1, 3);
-        grid.add(row.txtSpec2Val, 2, 3);
-
-        card.getChildren().addAll(top, grid);
-        if (machineryContainer != null) machineryContainer.getChildren().add(card);
-    }
-
-    private void addMachineCardFromNode(com.fasterxml.jackson.databind.JsonNode mNode) {
-        ShowcaseMachineRow row = new ShowcaseMachineRow();
-        row.id = mNode.path("id").asText("mach-" + System.currentTimeMillis());
-        row.txtTitle.setText(mNode.path("title").asText(""));
-        row.txtBadge.setText(mNode.path("badge").asText(""));
-        row.txtDesc.setText(mNode.path("description").asText(""));
-        row.txtImage.setText(mNode.path("image").asText(""));
-        row.chkActive.setSelected(mNode.path("active").asBoolean(true));
-
-        var specs = mNode.path("specs");
-        if (specs.isArray() && specs.size() > 0) {
-            row.txtSpec1Key.setText(specs.get(0).path("key").asText(""));
-            row.txtSpec1Val.setText(specs.get(0).path("value").asText(""));
-        }
-        if (specs.isArray() && specs.size() > 1) {
-            row.txtSpec2Key.setText(specs.get(1).path("key").asText(""));
-            row.txtSpec2Val.setText(specs.get(1).path("value").asText(""));
-        }
-
-        renderMachineCard(row);
-        showcaseMachines.add(row);
-    }
-
-    private void loadShowcaseData() {
-        try {
-            String jsonStr = "";
-            try {
-                jsonStr = new org.example.api.admin.AdminApiClient().getShowcase();
-            } catch (Exception ignored) {}
-
-            if (jsonStr == null || jsonStr.isBlank()) {
-                jsonStr = ConfigManager.get("showcase.content", "");
-            }
-            if (jsonStr == null || jsonStr.isBlank()) {
-                try (var is = getClass().getResourceAsStream("/showcase/default-showcase.json")) {
-                    if (is != null) jsonStr = new String(is.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-                } catch (Exception ignored) {}
-            }
-            if (jsonStr != null && !jsonStr.isBlank()) {
-                com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-                com.fasterxml.jackson.databind.JsonNode root = mapper.readTree(jsonStr);
-
-                var branding = root.path("branding");
-                if (txtShowcaseCompanyName != null) txtShowcaseCompanyName.setText(branding.path("companyName").asText("JASVI INDUSTRIES"));
-                if (txtShowcaseTagline != null) txtShowcaseTagline.setText(branding.path("tagline").asText("Precision Engineering"));
-                if (txtShowcasePortalUrl != null) txtShowcasePortalUrl.setText(branding.path("portalUrl").asText("https://erp.jasviindustries.in/"));
-
-                var hero = root.path("hero");
-                if (txtShowcaseHeroBadge != null) txtShowcaseHeroBadge.setText(hero.path("badge").asText("Next-Gen Industrial Digital Engineering"));
-                if (txtShowcaseHeroHeadline != null) txtShowcaseHeroHeadline.setText(hero.path("headline").asText("Precision Machining. Zero Compromise."));
-                if (txtShowcaseHeroLead != null) txtShowcaseHeroLead.setText(hero.path("leadParagraph").asText(""));
-
-                var pCta = hero.path("primaryCta");
-                if (txtShowcasePrimaryCtaLabel != null) txtShowcasePrimaryCtaLabel.setText(pCta.path("label").asText("Instant Blueprint RFQ"));
-                if (txtShowcasePrimaryCtaAnchor != null) txtShowcasePrimaryCtaAnchor.setText(pCta.path("anchor").asText("#rfq"));
-
-                var sCta = hero.path("secondaryCta");
-                if (txtShowcaseSecondaryCtaLabel != null) txtShowcaseSecondaryCtaLabel.setText(sCta.path("label").asText("Explore 3D Machinery"));
-                if (txtShowcaseSecondaryCtaAnchor != null) txtShowcaseSecondaryCtaAnchor.setText(sCta.path("anchor").asText("#showcase-3d"));
-
-                var machinery = root.path("machinery");
-                if (machinery.isArray()) {
-                    showcaseMachines.clear();
-                    if (machineryContainer != null) machineryContainer.getChildren().clear();
-                    for (var mNode : machinery) {
-                        addMachineCardFromNode(mNode);
-                    }
-                }
-            }
-        } catch (Exception ex) {
-            System.err.println("Failed to load showcase data: " + ex.getMessage());
-        }
-    }
-
-    private void saveShowcaseSettings() {
-        try {
-            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-            var root = mapper.createObjectNode();
-            root.put("version", 1);
-            root.put("lastModified", java.time.Instant.now().toString());
-
-            var branding = root.putObject("branding");
-            branding.put("companyName", txtShowcaseCompanyName != null ? txtShowcaseCompanyName.getText() : "JASVI INDUSTRIES");
-            branding.put("tagline", txtShowcaseTagline != null ? txtShowcaseTagline.getText() : "Precision Engineering");
-            branding.put("portalUrl", txtShowcasePortalUrl != null ? txtShowcasePortalUrl.getText() : "");
-            branding.put("badgeText", txtShowcaseHeroBadge != null ? txtShowcaseHeroBadge.getText() : "");
-
-            var hero = root.putObject("hero");
-            hero.put("badge", txtShowcaseHeroBadge != null ? txtShowcaseHeroBadge.getText() : "");
-            hero.put("headline", txtShowcaseHeroHeadline != null ? txtShowcaseHeroHeadline.getText() : "");
-            hero.put("leadParagraph", txtShowcaseHeroLead != null ? txtShowcaseHeroLead.getText() : "");
-
-            var pCta = hero.putObject("primaryCta");
-            pCta.put("label", txtShowcasePrimaryCtaLabel != null ? txtShowcasePrimaryCtaLabel.getText() : "Instant Blueprint RFQ");
-            pCta.put("anchor", txtShowcasePrimaryCtaAnchor != null ? txtShowcasePrimaryCtaAnchor.getText() : "#rfq");
-
-            var sCta = hero.putObject("secondaryCta");
-            sCta.put("label", txtShowcaseSecondaryCtaLabel != null ? txtShowcaseSecondaryCtaLabel.getText() : "Explore 3D Machinery");
-            sCta.put("anchor", txtShowcaseSecondaryCtaAnchor != null ? txtShowcaseSecondaryCtaAnchor.getText() : "#showcase-3d");
-
-            var machArray = root.putArray("machinery");
-            int sort = 1;
-            for (var row : showcaseMachines) {
-                var m = machArray.addObject();
-                m.put("id", row.id != null && !row.id.isBlank() ? row.id : "mach-" + sort);
-                m.put("badge", row.txtBadge.getText());
-                m.put("title", row.txtTitle.getText());
-                m.put("description", row.txtDesc.getText());
-                m.put("image", row.txtImage.getText());
-                m.put("active", row.chkActive.isSelected());
-                m.put("sortOrder", sort++);
-                var specs = m.putArray("specs");
-                if (row.txtSpec1Key != null && !row.txtSpec1Key.getText().isBlank()) {
-                    var s1 = specs.addObject();
-                    s1.put("key", row.txtSpec1Key.getText());
-                    s1.put("value", row.txtSpec1Val.getText());
-                }
-                if (row.txtSpec2Key != null && !row.txtSpec2Key.getText().isBlank()) {
-                    var s2 = specs.addObject();
-                    s2.put("key", row.txtSpec2Key.getText());
-                    s2.put("value", row.txtSpec2Val.getText());
-                }
-            }
-
-            String jsonPayload = mapper.writerWithDefaultPrettyPrinter().writeValueAsString(root);
-            try {
-                new org.example.api.admin.AdminApiClient().saveShowcase(jsonPayload);
-            } catch (Exception apiEx) {
-                System.err.println("Remote showcase save warning: " + apiEx.getMessage());
-            }
-            putSetting("showcase.content", jsonPayload);
-            ConfigManager.save();
-            org.example.util.AppDialogService.success(panelHost, "Showcase Published", "Website & 3D Showcase content published successfully.");
-        } catch (Exception ex) {
-            throw new IllegalStateException("Unable to save showcase settings: " + ex.getMessage(), ex);
-        }
-    }
-
         private void showInfoAlert(String title, String message) {
         OwnedAlert alert = new OwnedAlert(Alert.AlertType.INFORMATION, message);
         alert.setTitle(title);
@@ -6352,18 +6134,6 @@ private record AssetPreviewRequest(
         alert.setTitle(title);
         alert.setHeaderText(title);
         alert.showAndWait();
-    }
-
-    private void openBrowserUrl(String url) {
-        try {
-            if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
-                java.awt.Desktop.getDesktop().browse(new java.net.URI(url));
-            } else {
-                new ProcessBuilder("cmd", "/c", "start", url).start();
-            }
-        } catch (Exception e) {
-            showError("Could not open browser for " + url + ": " + e.getMessage());
-        }
     }
 
 }

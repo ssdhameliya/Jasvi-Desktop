@@ -23,38 +23,52 @@ public final class ImportPreviewService {
     public record Preview(List<Map<String, String>> rows, int sheetCount, String message, boolean success) { }
 
     public Inspection inspect(File file, String module, List<String> domainFields) {
+        return inspect(file, module, domainFields, null);
+    }
+
+    public Inspection inspect(File file, String module, List<String> domainFields, String password) {
         Objects.requireNonNull(file, "file");
-        if ("Bank Statement".equals(module)) {
-            return new Inspection(null, List.of(
-                "Transaction Date", "Description", "Chq / Ref No.", "Amount", "Dr / Cr", "Balance"));
-        }
-        try (Workbook workbook = WorkbookFactory.create(file)) {
-            SpreadsheetLayoutDetector.Layout layout = SpreadsheetLayoutDetector.detect(workbook, domainFields);
-            List<String> headers = layout.headers().stream()
-                .filter(Objects::nonNull)
-                .map(String::trim)
-                .filter(header -> !header.isBlank())
-                .distinct()
-                .toList();
-            return new Inspection(layout, headers);
+        try {
+            if ("Bank Statement".equals(module)) {
+                try (Workbook ignored = ImportWorkbookBridge.openWorkbook(file.toPath(), password)) {
+                    return new Inspection(null, List.of(
+                        "Transaction Date", "Description", "Chq / Ref No.", "Amount", "Dr / Cr", "Balance"));
+                }
+            }
+            try (Workbook workbook = ImportWorkbookBridge.openWorkbook(file.toPath(), password)) {
+                SpreadsheetLayoutDetector.Layout layout = SpreadsheetLayoutDetector.detect(workbook, domainFields);
+                List<String> headers = layout.headers().stream()
+                    .filter(Objects::nonNull)
+                    .map(String::trim)
+                    .filter(header -> !header.isBlank())
+                    .distinct()
+                    .toList();
+                return new Inspection(layout, headers);
+            }
+        } catch (org.apache.poi.EncryptedDocumentException encrypted) {
+            throw encrypted;
         } catch (Exception exception) {
             throw new IllegalArgumentException("The workbook could not be inspected: " + safeMessage(exception), exception);
         }
     }
 
     public Preview preview(File file, String module, Map<String, String> mapping, List<String> mappedFields) throws Exception {
+        return preview(file, module, mapping, mappedFields, null);
+    }
+
+    public Preview preview(File file, String module, Map<String, String> mapping, List<String> mappedFields, String password) throws Exception {
         Objects.requireNonNull(file, "file");
         Map<String, String> safeMapping = mapping == null ? Map.of() : mapping;
         List<String> safeFields = mappedFields == null ? List.of() : mappedFields;
         return switch (module == null ? "" : module) {
-            case "Bank Statement" -> bankPreview(file);
-            case "Purchase Recon" -> purchaseReconPreview(file, safeMapping, safeFields);
-            default -> workbookPreview(file, safeMapping, safeFields);
+            case "Bank Statement" -> bankPreview(file, password);
+            case "Purchase Recon" -> purchaseReconPreview(file, safeMapping, safeFields, password);
+            default -> workbookPreview(file, safeMapping, safeFields, password);
         };
     }
 
-    private Preview bankPreview(File file) throws Exception {
-        var parsed = new UniversalBankStatementParser().parse(file.toPath());
+    private Preview bankPreview(File file, String password) throws Exception {
+        var parsed = new UniversalBankStatementParser().parse(file.toPath(), password);
         List<Map<String, String>> rows = new ArrayList<>();
         for (var row : parsed.rows().stream().limit(STANDARD_PREVIEW_LIMIT).toList()) {
             Map<String, String> value = new LinkedHashMap<>();
@@ -69,8 +83,8 @@ public final class ImportPreviewService {
         return new Preview(List.copyOf(rows), 1, "Bank statement preview loaded successfully", true);
     }
 
-    private Preview purchaseReconPreview(File file, Map<String, String> mapping, List<String> mappedFields) throws Exception {
-        try (Workbook workbook = WorkbookFactory.create(file)) {
+    private Preview purchaseReconPreview(File file, Map<String, String> mapping, List<String> mappedFields, String password) throws Exception {
+        try (Workbook workbook = ImportWorkbookBridge.openWorkbook(file.toPath(), password)) {
             List<String> expected = mapping.values().stream().filter(Objects::nonNull).filter(v -> !v.isBlank()).toList();
             List<SpreadsheetLayoutDetector.Layout> layouts = SpreadsheetLayoutDetector.detectAll(workbook, expected);
             if (layouts.isEmpty()) throw new IllegalArgumentException("No mapped Purchase Recon worksheet was found.");
@@ -99,8 +113,8 @@ public final class ImportPreviewService {
         }
     }
 
-    private Preview workbookPreview(File file, Map<String, String> mapping, List<String> mappedFields) throws Exception {
-        try (Workbook workbook = WorkbookFactory.create(file)) {
+    private Preview workbookPreview(File file, Map<String, String> mapping, List<String> mappedFields, String password) throws Exception {
+        try (Workbook workbook = ImportWorkbookBridge.openWorkbook(file.toPath(), password)) {
             SpreadsheetLayoutDetector.Layout layout = SpreadsheetLayoutDetector.detect(workbook, mapping.values());
             Sheet sheet = workbook.getSheetAt(layout.sheetIndex());
             FormulaEvaluator evaluator = workbook.getCreationHelper().createFormulaEvaluator();

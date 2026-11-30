@@ -623,7 +623,7 @@ public class CommunicationCenterController implements ScreenLifecycle {
         String doc = row.entity.get().trim();
         return switch (type) {
             case "SALE", "PURCHASE", "QUOTATION", "SALES_RETURN", "PURCHASE_RETURN", "SALES RETURN", "PURCHASE RETURN", "ENQUIRY", "FEEDBACK" -> true;
-            default -> doc.startsWith("IN/") || doc.startsWith("PUR/") || doc.startsWith("QTN/") || doc.startsWith("SRT/") || doc.startsWith("PRT/") || doc.startsWith("ENQ/") || doc.startsWith("FBK/");
+            default -> doc.startsWith("IN/") || doc.startsWith("PUR/") || doc.startsWith("QTN/") || doc.startsWith("SRT/") || doc.startsWith("PRT/") || doc.startsWith("ENQ/") || doc.startsWith("FBK/") || doc.startsWith("FDB/");
         };
     }
 
@@ -659,7 +659,7 @@ public class CommunicationCenterController implements ScreenLifecycle {
         } else if (type.contains("RETURN") || doc.startsWith("SRT/") || doc.startsWith("PRT/")) {
             boolean isSalesReturn = type.contains("SALE") || doc.startsWith("SRT/");
             ReturnDocumentInspectionDialog.show(table, doc, isSalesReturn, returnApi, supportApi, this::refresh);
-        } else if ("ENQUIRY".equals(type) || "FEEDBACK".equals(type) || doc.startsWith("ENQ/") || doc.startsWith("FBK/")) {
+        } else if ("ENQUIRY".equals(type) || "FEEDBACK".equals(type) || doc.startsWith("ENQ/") || doc.startsWith("FBK/") || doc.startsWith("FDB/")) {
             LinkedRecordContext.open("ENQUIRY", row.entityId > 0 ? row.entityId : null, doc, "VIEW", "Communication Log");
             NavigationManager.getInstance().loadPage("/fxml/pages/EnquiriesList.fxml");
         }

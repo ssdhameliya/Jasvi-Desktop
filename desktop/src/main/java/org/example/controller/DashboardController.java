@@ -198,7 +198,6 @@ public class DashboardController implements ScreenLifecycle {
     @FXML private Button btnSettingsShortcuts;
     @FXML private Button btnSettingsUpdates;
     @FXML private Button btnSettingsModules;
-    @FXML private Button btnSettingsShowcase;
     @FXML private Button btnGeneralLedger;
     @FXML private Button btnGstCompliance;
     @FXML private Button btnAutomationCenter;
@@ -453,7 +452,6 @@ public class DashboardController implements ScreenLifecycle {
         if (btnEWayBill != null) UiActionIcons.apply(btnEWayBill, "delivery", "E-Way Bill & E-Invoice");
         if (btnAutomationCenter != null) UiActionIcons.apply(btnAutomationCenter, "automation", "Automation Center");
         if (btnSettingsModules != null) UiActionIcons.apply(btnSettingsModules, "module", "Module Activation");
-        if (btnSettingsShowcase != null) UiActionIcons.apply(btnSettingsShowcase, "view", "Website & 3D Showcase");
     }
 
     /** Keeps visible shell/navigation labels synchronized with the user shortcut registry. */
@@ -849,71 +847,91 @@ public class DashboardController implements ScreenLifecycle {
 
     private record CompanyFooter(String company, String phone, String email, String website, String gstin, String address) { }
 
-    /** Disables protected navigation modules when the signed-in role lacks VIEW access. */
+    /** Hides protected navigation modules and top-bar/user-menu shortcuts when the signed-in role lacks access. */
     private void applyRolePermissions() {
-        protect(btnSales, "SALES.VIEW"); protect(btnPurchase, "PURCHASE.VIEW");
-        protect(btnQuotation, "QUOTATION.VIEW"); protect(btnCreditNote, "CREDIT_NOTE.VIEW");
-        protect(btnDebitNote, "DEBIT_NOTE.VIEW"); protect(btnItem, "INVENTORY.VIEW");
-        protect(btnInventory, "INVENTORY.VIEW"); protect(btnBarcodeStudio, "BARCODE.VIEW");
-        protect(btnCustomer, "CUSTOMERS.VIEW"); protect(btnSupplier, "SUPPLIERS.VIEW");
-        protect(btnMasters, "MASTERS.VIEW"); protect(btnReports, "REPORTS.VIEW");
-        protect(btnReminders, "REMINDERS.VIEW"); protect(btnUserAccess, "USERS.VIEW");
-        if (btnAuditTrail != null) btnAuditTrail.setDisable(!(PermissionService.allowed("AUDIT.VIEW") || PermissionService.allowed("AUDIT.GLOBAL")));
-        protect(btnBackup, "BACKUP.VIEW");
-        protect(btnSettings, "SETTINGS.VIEW"); protect(btnSafeRollback, "SAFE_ROLLBACK.VIEW");
-        protect(btnDocumentStudio, "DOCUMENT_STUDIO.VIEW"); protect(btnImport, "IMPORT.VIEW");
-        protect(btnCommunication, "COMMUNICATION.VIEW");
-        protect(btnGeneralLedger, "GENERAL_LEDGER.VIEW");
-        protect(btnFinancialStatements, "FINANCIAL_STATEMENTS.VIEW");
-        protect(btnAgingAnalysis, "AGING_ANALYSIS.VIEW");
-        protect(btnGstCompliance, "GST_COMPLIANCE.VIEW");
-        protect(btnEWayBill, "EWAY_BILL.VIEW");
+        setNavVisible(btnDashboard, PermissionService.allowed("DASHBOARD.VIEW"));
+        protect(btnItem, "INVENTORY.VIEW");
+        protect(btnInventory, "INVENTORY.VIEW");
+        protect(btnBarcodeStudio, "BARCODE.VIEW");
+        protect(btnCustomer, "CUSTOMERS.VIEW");
+        protect(btnSupplier, "SUPPLIERS.VIEW");
+        protect(btnMasters, "MASTERS.VIEW");
+        protect(btnReports, "REPORTS.VIEW");
+        boolean remindersAllowed = PermissionService.allowed("REMINDERS.VIEW");
+        setNavVisible(btnReminders, remindersAllowed);
+        applyTopBarWrapperVisibility(btnReminderTop, remindersAllowed);
+
+        boolean usersAllowed = PermissionService.allowed("USERS.VIEW");
+        setNavVisible(btnUserAccess, usersAllowed);
+
+        boolean auditAllowed = PermissionService.allowed("AUDIT.VIEW") || PermissionService.allowed("AUDIT.GLOBAL");
+        setNavVisible(btnAuditTrail, auditAllowed);
+
+        boolean backupAllowed = PermissionService.allowed("BACKUP.VIEW");
+        setNavVisible(btnBackup, backupAllowed);
+
+        boolean settingsAllowed = PermissionService.allowed("SETTINGS.VIEW");
+        setNavVisible(btnSettings, settingsAllowed);
+        protect(btnSafeRollback, "SAFE_ROLLBACK.VIEW");
+
+        boolean importAllowed = PermissionService.allowed("IMPORT.VIEW");
+        setNavVisible(btnImport, importAllowed);
+
+        boolean communicationAllowed = PermissionService.allowed("COMMUNICATION.VIEW");
+        setNavVisible(btnCommunication, communicationAllowed);
+        applyTopBarWrapperVisibility(btnEmailCenter, communicationAllowed);
+
         protect(btnAutomationCenter, "AUTOMATION.VIEW");
-        if (btnSystemDiagnosticsNav != null) btnSystemDiagnosticsNav.setDisable(!PermissionService.allowed("SYSTEM.VIEW"));
-        if (btnSystemDiagnostics != null) btnSystemDiagnostics.setDisable(!PermissionService.allowed("SYSTEM.VIEW"));
-        if (menuRemoteAccess != null) menuRemoteAccess.setVisible(SessionService.isAdmin());
+
+        boolean systemAllowed = PermissionService.allowed("SYSTEM.VIEW");
+        setNavVisible(btnSystemDiagnosticsNav, systemAllowed);
+        applyTopBarWrapperVisibility(btnSystemDiagnostics, systemAllowed);
 
         // Sales accordion
         boolean salesAllowed = PermissionService.allowed("SALES.VIEW");
         boolean salesCreateAllowed = PermissionService.allowed("SALES.CREATE");
         boolean quotationAllowed = PermissionService.allowed("QUOTATION.VIEW");
         boolean creditAllowed = PermissionService.allowed("CREDIT_NOTE.VIEW");
-        if (btnSales != null) btnSales.setDisable(!(salesAllowed || salesCreateAllowed || quotationAllowed || creditAllowed));
-        if (btnSalesRegister != null) btnSalesRegister.setDisable(!salesAllowed);
-        if (btnCreateSale != null) btnCreateSale.setDisable(!salesCreateAllowed);
-        if (btnSalesReturn != null) btnSalesReturn.setDisable(!creditAllowed);
-        if (btnQuotation != null) btnQuotation.setDisable(!quotationAllowed);
-        if (btnEnquiries != null) btnEnquiries.setDisable(!(salesAllowed || quotationAllowed));
-        if (btnCreditNote != null) btnCreditNote.setDisable(!creditAllowed);
+        setNavVisible(shellNewSale, salesCreateAllowed);
+        applyGroupVisibility(NavGroup.SALES, btnSales, salesSubmenu,
+                salesAllowed || salesCreateAllowed || quotationAllowed || creditAllowed);
+        setNavVisible(btnSalesRegister, salesAllowed);
+        setNavVisible(btnCreateSale, salesCreateAllowed);
+        setNavVisible(btnSalesReturn, creditAllowed);
+        setNavVisible(btnQuotation, quotationAllowed);
+        setNavVisible(btnEnquiries, salesAllowed || quotationAllowed);
+        setNavVisible(btnCreditNote, creditAllowed);
 
         // Purchase accordion
         boolean purchaseAllowed = PermissionService.allowed("PURCHASE.VIEW");
         boolean purchaseCreateAllowed = PermissionService.allowed("PURCHASE.CREATE");
         boolean debitAllowed = PermissionService.allowed("DEBIT_NOTE.VIEW");
-        if (btnPurchase != null) btnPurchase.setDisable(!(purchaseAllowed || purchaseCreateAllowed || debitAllowed));
-        if (btnPurchaseRegister != null) btnPurchaseRegister.setDisable(!purchaseAllowed);
-        if (btnCreatePurchase != null) btnCreatePurchase.setDisable(!purchaseCreateAllowed);
-        if (btnPurchaseReturn != null) btnPurchaseReturn.setDisable(!debitAllowed);
-        if (btnDebitNote != null) btnDebitNote.setDisable(!debitAllowed);
+        applyGroupVisibility(NavGroup.PURCHASE, btnPurchase, purchaseSubmenu,
+                purchaseAllowed || purchaseCreateAllowed || debitAllowed);
+        setNavVisible(btnPurchaseRegister, purchaseAllowed);
+        setNavVisible(btnCreatePurchase, purchaseCreateAllowed);
+        setNavVisible(btnPurchaseReturn, debitAllowed);
+        setNavVisible(btnDebitNote, debitAllowed);
 
-        // Purchase Recon is a server-backed reconciliation domain with its own permissions.
-        // Keep the Bank & Expense parent available when the user can access any child domain.
+        // Bank & Expense + Bill to Tally accordions
         boolean bankEntryAllowed = PermissionService.allowed("BANK_EXPENSE.ENTRY") || PermissionService.allowed("BANK_EXPENSE.VIEW");
         boolean bankExpenseAllowed = PermissionService.allowed("BANK_EXPENSE.EXPENSE") || PermissionService.allowed("BANK_EXPENSE.VIEW");
         boolean bankStatementAllowed = PermissionService.allowed("BANK_EXPENSE.STATEMENT") || PermissionService.allowed("BANK_EXPENSE.VIEW");
         boolean purchaseReconAllowed = PermissionService.allowed("PURCHASE_RECON.VIEW");
         boolean reconSupplierAllowed = PermissionService.allowed("RECON_SUPPLIER.VIEW");
         boolean tallyAllowed = PermissionService.allowed("TALLY.VIEW");
-        if (btnBankExpense != null) btnBankExpense.setDisable(!(bankEntryAllowed || bankExpenseAllowed || bankStatementAllowed || purchaseReconAllowed || reconSupplierAllowed));
-        if (btnBankEntry != null) btnBankEntry.setDisable(!bankEntryAllowed);
-        if (btnExpenseEntry != null) btnExpenseEntry.setDisable(!bankExpenseAllowed);
-        if (btnBankStatement != null) btnBankStatement.setDisable(!bankStatementAllowed);
-        if (btnPurchaseRecon != null) btnPurchaseRecon.setDisable(!purchaseReconAllowed);
-        if (btnReconSupplier != null) btnReconSupplier.setDisable(!reconSupplierAllowed);
-        if (btnBillToTallyNav != null) btnBillToTallyNav.setDisable(!tallyAllowed);
-        if (btnBillToTally != null) btnBillToTally.setDisable(!tallyAllowed);
-        if (btnClientsDirectory != null) btnClientsDirectory.setDisable(!tallyAllowed);
-        if (btnClientTemplate != null) btnClientTemplate.setDisable(!tallyAllowed);
+        applyGroupVisibility(NavGroup.BANK_EXPENSE, btnBankExpense, bankExpenseSubmenu,
+                bankEntryAllowed || bankExpenseAllowed || bankStatementAllowed || purchaseReconAllowed || reconSupplierAllowed);
+        setNavVisible(btnBankEntry, bankEntryAllowed);
+        setNavVisible(btnExpenseEntry, bankExpenseAllowed);
+        setNavVisible(btnBankStatement, bankStatementAllowed);
+        setNavVisible(btnPurchaseRecon, purchaseReconAllowed);
+        setNavVisible(btnReconSupplier, reconSupplierAllowed);
+
+        applyGroupVisibility(NavGroup.BILL_TO_TALLY, btnBillToTallyNav, billToTallySubmenu, tallyAllowed);
+        setNavVisible(btnBillToTally, tallyAllowed);
+        setNavVisible(btnClientsDirectory, tallyAllowed);
+        setNavVisible(btnClientTemplate, tallyAllowed);
 
         // Finance & Accounts accordion: Super Admin has full access. Admin and other roles obey Permission Matrix.
         boolean isSuperAdmin = SessionService.isSuperAdmin();
@@ -921,31 +939,85 @@ public class DashboardController implements ScreenLifecycle {
         boolean glAllowed = isSuperAdmin || (PermissionService.allowed("GENERAL_LEDGER.VIEW") && glEnabled);
         boolean finAllowed = isSuperAdmin || PermissionService.allowed("FINANCIAL_STATEMENTS.VIEW");
         boolean agingAllowed = isSuperAdmin || PermissionService.allowed("AGING_ANALYSIS.VIEW");
-        if (btnFinance != null) btnFinance.setDisable(!(glAllowed || finAllowed || agingAllowed));
-        if (btnGeneralLedger != null) btnGeneralLedger.setDisable(!glAllowed);
-        if (btnFinancialStatements != null) btnFinancialStatements.setDisable(!finAllowed);
-        if (btnAgingAnalysis != null) btnAgingAnalysis.setDisable(!agingAllowed);
+        applyGroupVisibility(NavGroup.FINANCE, btnFinance, financeSubmenu, glAllowed || finAllowed || agingAllowed);
+        setNavVisible(btnGeneralLedger, glAllowed);
+        setNavVisible(btnFinancialStatements, finAllowed);
+        setNavVisible(btnAgingAnalysis, agingAllowed);
 
         // GST & Compliance accordion: Super Admin has full access. Admin and other roles obey Permission Matrix.
         boolean gstEnabled = isSuperAdmin || ConfigManager.getBoolean("module.gst.enabled", ConfigManager.getBoolean("compliance.gst.enabled", true));
         boolean gstAllowed = isSuperAdmin || (PermissionService.allowed("GST_COMPLIANCE.VIEW") && gstEnabled);
         boolean ewayAllowed = isSuperAdmin || PermissionService.allowed("EWAY_BILL.VIEW");
-        if (btnGst != null) btnGst.setDisable(!(gstAllowed || ewayAllowed));
-        if (btnGstCompliance != null) btnGstCompliance.setDisable(!gstAllowed);
-        if (btnEWayBill != null) btnEWayBill.setDisable(!ewayAllowed);
+        applyGroupVisibility(NavGroup.GST, btnGst, gstSubmenu, gstAllowed || ewayAllowed);
+        setNavVisible(btnGstCompliance, gstAllowed);
+        setNavVisible(btnEWayBill, ewayAllowed);
 
-        inheritGroupPermission(btnDocumentStudio, btnExcelStudio);
+        // Document Studio accordion
+        boolean docStudioAllowed = PermissionService.allowed("DOCUMENT_STUDIO.VIEW");
+        applyGroupVisibility(NavGroup.DOCUMENT_STUDIO, btnDocumentStudio, documentStudioSubmenu, docStudioAllowed);
+        setNavVisible(btnExcelStudio, docStudioAllowed);
+
+        applyUserMenuPermissions(settingsAllowed, backupAllowed, remindersAllowed, usersAllowed, importAllowed, docStudioAllowed);
         // Settings permissions are managed directly by btnSettings; sub-menu buttons removed from side panel.
     }
 
     private void protect(Button button, String permission) {
-        if (button != null) button.setDisable(!PermissionService.allowed(permission));
+        setNavVisible(button, PermissionService.allowed(permission));
     }
 
-    private void inheritGroupPermission(Button parent, Button... children) {
+    private void setNavVisible(javafx.scene.Node node, boolean allowed) {
+        if (node == null) return;
+        node.setDisable(!allowed);
+        node.setVisible(allowed);
+        node.setManaged(allowed);
+    }
+
+    private void applyTopBarWrapperVisibility(Button button, boolean allowed) {
+        if (button == null) return;
+        setNavVisible(button, allowed);
+        if (button.getParent() instanceof StackPane wrapper
+                && wrapper.getStyleClass().contains("notification-button-wrap")) {
+            wrapper.setVisible(allowed);
+            wrapper.setManaged(allowed);
+        }
+    }
+
+    private void applyGroupVisibility(NavGroup group, Button parent, VBox submenu, boolean groupAllowed) {
         if (parent == null) return;
-        boolean disabled = parent.isDisable();
-        for (Button child : children) if (child != null) child.setDisable(disabled);
+        setNavVisible(parent, groupAllowed);
+        if (!groupAllowed) {
+            setGroupExpanded(group, false, false);
+        }
+        if (parent.getParent() != null && parent.getParent().getParent() instanceof VBox navGroup
+                && navGroup.getStyleClass().contains("nav-group")) {
+            navGroup.setVisible(groupAllowed);
+            navGroup.setManaged(groupAllowed);
+        } else if (submenu != null && !groupAllowed) {
+            submenu.setVisible(false);
+            submenu.setManaged(false);
+        }
+    }
+
+    private void applyUserMenuPermissions(boolean settingsAllowed, boolean backupAllowed,
+                                          boolean remindersAllowed, boolean usersAllowed,
+                                          boolean importAllowed, boolean docStudioAllowed) {
+        if (menuRemoteAccess != null) {
+            menuRemoteAccess.setVisible(SessionService.isAdmin());
+        }
+        if (menuUser == null) return;
+        for (MenuItem item : menuUser.getItems()) {
+            if (item == null || item == menuRemoteAccess || item instanceof javafx.scene.control.SeparatorMenuItem) continue;
+            String text = item.getText() == null ? "" : item.getText().trim().toLowerCase(java.util.Locale.ROOT);
+            switch (text) {
+                case "settings" -> item.setVisible(settingsAllowed);
+                case "backup & restore" -> item.setVisible(backupAllowed);
+                case "reminder center" -> item.setVisible(remindersAllowed);
+                case "user access" -> item.setVisible(usersAllowed);
+                case "data import" -> item.setVisible(importAllowed);
+                case "document studio" -> item.setVisible(docStudioAllowed);
+                default -> {}
+            }
+        }
     }
 
     private void bindShellControls() {
@@ -1729,7 +1801,7 @@ public class DashboardController implements ScreenLifecycle {
                 btnImport, btnInventory, btnBarcodeStudio, btnCustomer, btnSupplier, btnReports, btnReminders, btnUserAccess, btnAuditTrail, btnSystemDiagnosticsNav, btnCommunication,
                 btnDocumentStudio, btnExcelStudio, btnSettings, btnSettingsCompany, btnSettingsPayment,
                 btnSettingsInvoice, btnSettingsNotifications, btnSettingsEmail, btnSettingsSecurity, btnSettingsWorkspace,
-                btnSettingsShortcuts, btnSettingsUpdates, btnSettingsModules, btnSettingsShowcase,
+                btnSettingsShortcuts, btnSettingsUpdates, btnSettingsModules,
                 btnAutomationCenter,
                 btnSafeRollback, btnBackup)
             .filter(java.util.Objects::nonNull)
@@ -2175,10 +2247,6 @@ public class DashboardController implements ScreenLifecycle {
 
     @FXML private void openSettingsModules() {
         openSettingsSection(btnSettingsModules, SettingsController.Section.MODULES, "Module Activation");
-    }
-
-    @FXML private void openSettingsShowcase() {
-        openSettingsSection(btnSettingsShowcase, SettingsController.Section.SHOWCASE, "Website & 3D Showcase");
     }
 
     private void initializeTeamChat() {

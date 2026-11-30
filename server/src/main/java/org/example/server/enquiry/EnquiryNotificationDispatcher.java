@@ -1,5 +1,6 @@
 package org.example.server.enquiry;
 
+import org.example.server.auth.SmtpMailService;
 import org.example.server.communication.EmailOutboxService;
 import org.example.server.communication.ServerNotificationTemplateService;
 import org.example.server.persistence.JpaNativeRepository;
@@ -14,6 +15,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -126,7 +129,8 @@ public class EnquiryNotificationDispatcher {
             return;
         }
         try {
-            String ackBody = templateService.renderWhatsapp("enquiry_client_ack", tokens);
+            String ackTemplateKey = isFeedbackSubmission(e) ? "feedback_client_ack" : "enquiry_client_ack";
+            String ackBody = templateService.renderWhatsapp(ackTemplateKey, tokens);
             if (ackBody == null || ackBody.isBlank()) return;
             WahaDtos.SendResponse resp = wa.sendText(new WahaDtos.TextSendRequest(visitorPhone, ackBody, null));
             boolean ok = resp == null || resp.success();
@@ -142,7 +146,11 @@ public class EnquiryNotificationDispatcher {
         if (jdbc == null) return;
         String now = org.example.server.util.BusinessClock.nowUtcText();
         String status = success ? "SENT" : "FAILED";
-        String subjectPrefix = visitorAck ? "Enquiry Acknowledgement: " : "Enquiry Alert: ";
+        boolean isFeedbackNo = safe(enquiryNo).toUpperCase(Locale.ROOT).startsWith("FBK/")
+                || safe(enquiryNo).toUpperCase(Locale.ROOT).startsWith("FDB/");
+        String subjectPrefix = visitorAck
+                ? (isFeedbackNo ? "Feedback Acknowledgement: " : "Enquiry Acknowledgement: ")
+                : (isFeedbackNo ? "Feedback Alert: " : "Enquiry Alert: ");
         try {
             jdbc.update("INSERT INTO communication_log (entity_type, entity_id, channel, recipient, subject, status, error_message, created_by, created_at) " +
                     "VALUES ('ENQUIRY', ?, 'WHATSAPP', ?, ?, ?, ?, 'SYSTEM', ?)",
@@ -209,10 +217,14 @@ public class EnquiryNotificationDispatcher {
 
         if (isClientAckEnabled() && !safe(e.email()).isBlank() && e.email().contains("@")) {
             try {
-                ServerNotificationTemplateService.RenderedEmail ackRendered = renderClientAckEmail(e, company, tokens);
+                SmtpMailService.Attachment sigImage = loadSignatureImageAttachment();
+                boolean isFeedback = isFeedbackSubmission(e);
+                ServerNotificationTemplateService.RenderedEmail ackRendered =
+                        renderClientAckEmail(e, company, tokens, sigImage != null);
+                String ackTemplateKey = isFeedback ? "feedback_client_ack" : "PUBLIC_ENQUIRY_CLIENT_ACK";
                 outbox.sendWithOutbox(new EmailOutboxService.OutboxSendRequest(
-                        e.email().trim(), null, null, ackRendered.subject(), ackRendered.body(), List.of(), null, null, null,
-                        "ENQUIRY", e.enquiryId(), e.enquiryNo(), "PUBLIC_ENQUIRY_CLIENT_ACK"));
+                        e.email().trim(), null, null, ackRendered.subject(), ackRendered.body(), List.of(), sigImage, null, null,
+                        "ENQUIRY", e.enquiryId(), e.enquiryNo(), ackTemplateKey));
             } catch (Exception ex) {
                 log.warn("Visitor confirmation email failed for {} ({}): {}", e.email(), e.enquiryNo(), ex.getMessage());
             }
@@ -256,34 +268,64 @@ public class EnquiryNotificationDispatcher {
             EnquiryDtos.EnquirySubmittedEvent e,
             CompanySettingsInfo company,
             Map<String, String> tokens) {
+        return renderClientAckEmail(e, company, tokens, false);
+    }
+
+    ServerNotificationTemplateService.RenderedEmail renderClientAckEmail(
+            EnquiryDtos.EnquirySubmittedEvent e,
+            CompanySettingsInfo company,
+            Map<String, String> tokens,
+            boolean hasSignatureImage) {
+        boolean isFeedback = isFeedbackSubmission(e);
         List<TokenTemplateEngine.MetaColumn> meta = new ArrayList<>();
         meta.add(new TokenTemplateEngine.MetaColumn("Reference No", e.enquiryNo()));
-        meta.add(new TokenTemplateEngine.MetaColumn("Product Interest", firstNonBlank(e.productSeries(), "General Inquiry")));
+        if (isFeedback) {
+            meta.add(new TokenTemplateEngine.MetaColumn("Rating Submitted", e.rating() != null ? e.rating() + " / 5" : "5 / 5"));
+        } else {
+            meta.add(new TokenTemplateEngine.MetaColumn("Product Interest", firstNonBlank(e.productSeries(), "General Inquiry")));
+        }
         if (!safe(e.companyName()).isBlank()) {
             meta.add(new TokenTemplateEngine.MetaColumn("Organization", safe(e.companyName())));
         }
 
+        List<String> sectionBlocks = new ArrayList<>();
+        if (hasSignatureImage) {
+            sectionBlocks.add("<div style=\"margin:10px 0 6px 0;\">" +
+                    "<img src=\"cid:signatureImage\" alt=\"Authorized Signature\" " +
+                    "style=\"width:auto; max-width:100%; max-height:115px; height:auto; display:block; border:none;\" /></div>");
+        }
+
+        String templateKey = isFeedback ? "feedback_client_ack" : "enquiry_client_ack";
+        String kicker = isFeedback ? "Feedback Acknowledgement" : "Enquiry Acknowledgement";
+        String title = isFeedback
+                ? company.name() + " — Thank You for Your Feedback"
+                : company.name() + " — Enquiry Acknowledgement";
+        String preheader = isFeedback
+                ? "Thank you for sharing your feedback with " + company.name() + " (Ref: " + e.enquiryNo() + ")"
+                : "Thank you for contacting " + company.name() + " (Ref: " + e.enquiryNo() + ")";
         String footerMeta = firstNonBlank(company.contactLine(), firstNonBlank(company.email(), ""));
+
         var richStyle = new ServerNotificationTemplateService.RichCardStyle(
                 "#0f766e",
                 "#0e7490",
-                "Enquiry Acknowledgement",
+                kicker,
                 company.name(),
                 "#0f766e",
-                company.name() + " — Enquiry Acknowledgement",
+                title,
                 "Reference " + e.enquiryNo(),
-                "Thank you for contacting " + company.name() + " (Ref: " + e.enquiryNo() + ")",
+                preheader,
                 meta,
-                List.of(),
+                sectionBlocks,
                 List.of(),
                 company.name(),
                 footerMeta
         );
-        return templateService.renderRichEmail("enquiry_client_ack", tokens, richStyle);
+        return templateService.renderRichEmail(templateKey, tokens, richStyle);
     }
 
     Map<String, String> buildTemplateTokens(EnquiryDtos.EnquirySubmittedEvent e, CompanySettingsInfo company) {
-        String kind = "FEEDBACK".equalsIgnoreCase(e.enquiryType()) ? "Client Feedback" : "Website Quote / Contact Enquiry";
+        boolean isFeedback = isFeedbackSubmission(e);
+        String kind = isFeedback ? "Client Feedback" : "Website Quote / Contact Enquiry";
         String specs = joinNonBlank(" | ", e.npsSize(), e.pressureClass(), e.bodyMaterial(),
                 safe(e.quantityText()).isBlank() ? "" : "Qty: " + safe(e.quantityText()));
 
@@ -299,6 +341,7 @@ public class EnquiryNotificationDispatcher {
         tokens.put("Signature", company.signature());
 
         tokens.put("EnquiryNo", safe(e.enquiryNo()));
+        tokens.put("FeedbackNo", safe(e.enquiryNo()));
         tokens.put("EnquiryType", kind);
         tokens.put("ClientName", safe(e.fullName()).isBlank() ? "Valued Partner" : safe(e.fullName()));
         tokens.put("ClientCompany", firstNonBlank(e.companyName(), "-"));
@@ -321,7 +364,9 @@ public class EnquiryNotificationDispatcher {
         String phone = setting("company.phone", "");
         String email = firstNonBlank(setting("company.email", ""), templateService.companySupportEmail());
         String website = setting("company.website", "");
-        String signature = firstNonBlank(setting("signature.text", ""), "Regards,\n" + name);
+        String signature = firstNonBlank(
+                setting("email.signature", ""),
+                firstNonBlank(setting("signature.text", ""), "Regards,\n" + name));
 
         if (jdbc != null && (address.isBlank() || phone.isBlank() || email.isBlank() || "Your Organization".equals(name))) {
             try {
@@ -367,6 +412,52 @@ public class EnquiryNotificationDispatcher {
 
     private boolean isClientAckWhatsappEnabled() {
         return isBooleanSettingEnabled("enquiry.client_ack_whatsapp.enabled");
+    }
+
+    SmtpMailService.Attachment loadSignatureImageAttachment() {
+        if (!isBooleanSettingEnabled("email.signature.attachToEmail")) {
+            return null;
+        }
+        String sigRef = setting("email.signature.image", "");
+        if (sigRef.isBlank()) {
+            return null;
+        }
+        try {
+            if (sigRef.startsWith("server-resource:") && jdbc != null) {
+                String resKey = sigRef.substring("server-resource:".length()).trim();
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT COALESCE(file_name, 'signature.png') AS file_name, " +
+                                "COALESCE(content_type, 'image/png') AS content_type, content " +
+                                "FROM server_resource WHERE resource_type = 'BUSINESS_ASSET' AND resource_key = ? LIMIT 1",
+                        resKey);
+                if (!rows.isEmpty()) {
+                    Object rawBytes = rows.getFirst().get("content");
+                    if (rawBytes instanceof byte[] bytes && bytes.length > 0) {
+                        String fileName = firstNonBlank(Objects.toString(rows.getFirst().get("file_name"), ""), "signature.png");
+                        String contentType = firstNonBlank(Objects.toString(rows.getFirst().get("content_type"), ""), "image/png");
+                        return new SmtpMailService.Attachment(fileName, contentType, bytes);
+                    }
+                }
+                return null;
+            }
+            Path p = Path.of(sigRef);
+            if (Files.isRegularFile(p) && Files.isReadable(p)) {
+                byte[] bytes = Files.readAllBytes(p);
+                if (bytes.length > 0) {
+                    String fileName = p.getFileName().toString();
+                    String lower = fileName.toLowerCase(Locale.ROOT);
+                    String contentType = (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) ? "image/jpeg" : "image/png";
+                    return new SmtpMailService.Attachment(fileName, contentType, bytes);
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Could not resolve configured signature image ({}): {}", sigRef, ex.getMessage());
+        }
+        return null;
+    }
+
+    private static boolean isFeedbackSubmission(EnquiryDtos.EnquirySubmittedEvent e) {
+        return e != null && "FEEDBACK".equalsIgnoreCase(safe(e.enquiryType()));
     }
 
     private boolean isBooleanSettingEnabled(String key) {

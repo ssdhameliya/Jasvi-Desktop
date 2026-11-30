@@ -104,7 +104,7 @@ class RichServerEmailTemplateTest {
 
     @Test
     void catalogHasAllTemplatesAndEnrichedSampleTokensLeaveNoBraces() {
-        assertEquals(27, NotificationTemplateCatalog.all().size());
+        assertEquals(28, NotificationTemplateCatalog.all().size());
         Map<String, String> tokens = NotificationTemplateCatalog.sampleTokens(
                 "Jasvi Industries", "27 Nov 2026", "Regards,\nJasvi Industries");
 

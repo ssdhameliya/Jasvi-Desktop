@@ -116,33 +116,48 @@ public class ImportService {
     // ---------------- Customers ----------------
     public ImportResult importCustomers(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                         BiConsumer<Integer,Integer> progress) throws Exception {
-        return importCustomers(file, mapping, dryRun, mode, wrap(progress));
+        return importCustomers(file, mapping, dryRun, mode, wrap(progress), null);
     }
 
     public ImportResult importCustomers(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                         ImportProgressCallback progress) throws Exception {
-        return importParties(file, mapping, dryRun, mode, progress, "CUSTOMER");
+        return importCustomers(file, mapping, dryRun, mode, progress, null);
+    }
+
+    public ImportResult importCustomers(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
+                                        ImportProgressCallback progress, String password) throws Exception {
+        return importParties(file, mapping, dryRun, mode, progress, "CUSTOMER", password);
     }
 
     // ---------------- Suppliers ----------------
     public ImportResult importSuppliers(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                         BiConsumer<Integer,Integer> progress) throws Exception {
-        return importSuppliers(file, mapping, dryRun, mode, wrap(progress));
+        return importSuppliers(file, mapping, dryRun, mode, wrap(progress), null);
     }
 
     public ImportResult importSuppliers(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                         ImportProgressCallback progress) throws Exception {
-        return importParties(file, mapping, dryRun, mode, progress, "SUPPLIER");
+        return importSuppliers(file, mapping, dryRun, mode, progress, null);
+    }
+
+    public ImportResult importSuppliers(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
+                                        ImportProgressCallback progress, String password) throws Exception {
+        return importParties(file, mapping, dryRun, mode, progress, "SUPPLIER", password);
     }
 
     // ---------------- Items ----------------
     public ImportResult importItems(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                     BiConsumer<Integer,Integer> progress) throws Exception {
-        return importItems(file, mapping, dryRun, mode, wrap(progress));
+        return importItems(file, mapping, dryRun, mode, wrap(progress), null);
     }
 
     public ImportResult importItems(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                     ImportProgressCallback progress) throws Exception {
+        return importItems(file, mapping, dryRun, mode, progress, null);
+    }
+
+    public ImportResult importItems(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
+                                    ImportProgressCallback progress, String password) throws Exception {
         List<Item> items = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         List<ImportRowResult> details = new ArrayList<>();
@@ -151,7 +166,7 @@ public class ImportService {
         Map<String,String> referenceFormats = new MasterApiClient().referenceFormats();
 
         // --- Step 1: Read Excel ---
-        try (Workbook workbook = org.example.importing.ImportWorkbookBridge.openWorkbook(file)) {
+        try (Workbook workbook = org.example.importing.ImportWorkbookBridge.openWorkbook(file, password)) {
             SpreadsheetLayoutDetector.Layout layout = SpreadsheetLayoutDetector.detect(workbook, mapping.values());
             Sheet sheet = workbook.getSheetAt(layout.sheetIndex());
             int total = Math.max(0, sheet.getLastRowNum() - layout.headerRowIndex());
@@ -278,27 +293,37 @@ public class ImportService {
     /** Imports sales invoices, grouping multiple spreadsheet rows by invoice number. */
     public ImportResult importSales(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                     BiConsumer<Integer,Integer> progress) throws Exception {
-        return importSales(file, mapping, dryRun, mode, wrap(progress));
+        return importSales(file, mapping, dryRun, mode, wrap(progress), null);
     }
 
     public ImportResult importSales(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                     ImportProgressCallback progress) throws Exception {
-        return importDocuments(file, mapping, dryRun, mode, progress, true);
+        return importSales(file, mapping, dryRun, mode, progress, null);
+    }
+
+    public ImportResult importSales(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
+                                    ImportProgressCallback progress, String password) throws Exception {
+        return importDocuments(file, mapping, dryRun, mode, progress, true, password);
     }
 
     /** Imports purchase invoices, grouping multiple spreadsheet rows by invoice number. */
     public ImportResult importPurchases(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                         BiConsumer<Integer,Integer> progress) throws Exception {
-        return importPurchases(file, mapping, dryRun, mode, wrap(progress));
+        return importPurchases(file, mapping, dryRun, mode, wrap(progress), null);
     }
 
     public ImportResult importPurchases(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                         ImportProgressCallback progress) throws Exception {
-        return importDocuments(file, mapping, dryRun, mode, progress, false);
+        return importPurchases(file, mapping, dryRun, mode, progress, null);
+    }
+
+    public ImportResult importPurchases(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
+                                        ImportProgressCallback progress, String password) throws Exception {
+        return importDocuments(file, mapping, dryRun, mode, progress, false, password);
     }
 
     private ImportResult importDocuments(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
-                                         ImportProgressCallback progress, boolean sales) throws Exception {
+                                         ImportProgressCallback progress, boolean sales, String password) throws Exception {
         List<DocumentImportRow> rows = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         List<ImportRowResult> details = new ArrayList<>();
@@ -314,7 +339,7 @@ public class ImportService {
             availableStockByItem.put(code, item.getAvailableStock());
         });
 
-        try (Workbook workbook = org.example.importing.ImportWorkbookBridge.openWorkbook(file)) {
+        try (Workbook workbook = org.example.importing.ImportWorkbookBridge.openWorkbook(file, password)) {
             SpreadsheetLayoutDetector.Layout layout = SpreadsheetLayoutDetector.detect(workbook, mapping.values());
             Sheet sheet = workbook.getSheetAt(layout.sheetIndex());
             int total = Math.max(0, sheet.getLastRowNum() - layout.headerRowIndex());
@@ -623,11 +648,16 @@ public class ImportService {
     /** Imports both master categories and their reusable values. */
     public ImportResult importMasterValues(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                            BiConsumer<Integer,Integer> progress) throws Exception {
-        return importMasterValues(file, mapping, dryRun, mode, wrap(progress));
+        return importMasterValues(file, mapping, dryRun, mode, wrap(progress), null);
     }
 
     public ImportResult importMasterValues(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
                                            ImportProgressCallback progress) throws Exception {
+        return importMasterValues(file, mapping, dryRun, mode, progress, null);
+    }
+
+    public ImportResult importMasterValues(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
+                                           ImportProgressCallback progress, String password) throws Exception {
         List<String> errors = new ArrayList<>();
         List<ImportRowResult> details = new ArrayList<>();
         int processed = 0, imported = 0, updated = 0, skipped = 0;
@@ -639,7 +669,7 @@ public class ImportService {
                 categories.put(category.categoryCode().trim().toUpperCase(Locale.ROOT), category);
         }
         Map<String,List<Lookup>> lookupCache = new HashMap<>();
-        try (Workbook workbook = org.example.importing.ImportWorkbookBridge.openWorkbook(file)) {
+        try (Workbook workbook = org.example.importing.ImportWorkbookBridge.openWorkbook(file, password)) {
             SpreadsheetLayoutDetector.Layout layout = SpreadsheetLayoutDetector.detect(workbook, mapping.values());
             Sheet sheet = workbook.getSheetAt(layout.sheetIndex());
             int total = Math.max(0, sheet.getLastRowNum() - layout.headerRowIndex());
@@ -742,7 +772,7 @@ public class ImportService {
 
     // ---------------- Shared Party Import ----------------
     private ImportResult importParties(Path file, Map<String,String> mapping, boolean dryRun, ImportMode mode,
-                                       ImportProgressCallback progress, String partyType) throws Exception {
+                                       ImportProgressCallback progress, String partyType, String password) throws Exception {
         List<Party> parties = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         List<ImportRowResult> details = new ArrayList<>();
@@ -755,7 +785,7 @@ public class ImportService {
         }
         TallyAutomationApiClient tallyApiClient = new TallyAutomationApiClient();
 
-        try (Workbook workbook = org.example.importing.ImportWorkbookBridge.openWorkbook(file)) {
+        try (Workbook workbook = org.example.importing.ImportWorkbookBridge.openWorkbook(file, password)) {
             SpreadsheetLayoutDetector.Layout layout = SpreadsheetLayoutDetector.detect(workbook, mapping.values());
             Sheet sheet = workbook.getSheetAt(layout.sheetIndex());
             int total = Math.max(0, sheet.getLastRowNum() - layout.headerRowIndex());

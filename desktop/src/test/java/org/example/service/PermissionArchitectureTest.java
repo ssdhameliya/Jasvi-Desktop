@@ -106,4 +106,147 @@ class PermissionArchitectureTest {
                 "Rule 22 violation: SUPER_ADMIN must have default unconditional access to all modules: "
                         + String.join(", ", deniedForSuperAdmin));
     }
+
+    @Test
+    void unpermittedNavigationMenusAreHiddenAndUnmanagedNotMerelyDisabled() throws Exception {
+        String dashboardSource = Files.readString(Path.of("src/main/java/org/example/controller/DashboardController.java"));
+        assertTrue(dashboardSource.contains("node.setVisible(allowed);")
+                        && dashboardSource.contains("node.setManaged(allowed);"),
+                "setNavVisible must hide and unmanage unpermitted controls so no disabled ghost items or layout gaps remain");
+        assertTrue(dashboardSource.contains("applyGroupVisibility(")
+                        && dashboardSource.contains("applyTopBarWrapperVisibility(")
+                        && dashboardSource.contains("applyUserMenuPermissions("),
+                "DashboardController must hide empty accordion nav groups, top-bar action wrappers, and user-menu items when unpermitted");
+
+        // Verify live JavaFX behavior when toolkit is available (Windows desktop & Xvfb CI)
+        String os = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT);
+        if (os.contains("linux") && (System.getenv("DISPLAY") == null || System.getenv("DISPLAY").isBlank())) {
+            return;
+        }
+        try {
+            var latch = new java.util.concurrent.CountDownLatch(1);
+            javafx.application.Platform.startup(latch::countDown);
+            latch.await(3, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (IllegalStateException ignoredAlreadyStarted) {
+        }
+
+        var done = new java.util.concurrent.CountDownLatch(1);
+        var errorRef = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        javafx.application.Platform.runLater(() -> {
+            try {
+                var ctrl = new org.example.controller.DashboardController();
+
+                var btnCustomer = new javafx.scene.control.Button("Customers");
+                var btnSettings = new javafx.scene.control.Button("Settings");
+                var btnSales = new javafx.scene.control.Button("Sales");
+                var btnSalesRegister = new javafx.scene.control.Button("Sales Register");
+                var btnCreateSale = new javafx.scene.control.Button("Create Sale");
+                var salesRow = new javafx.scene.layout.StackPane(btnSales);
+                var salesSubmenu = new javafx.scene.layout.VBox(btnSalesRegister, btnCreateSale);
+                var salesGroup = new javafx.scene.layout.VBox(salesRow, salesSubmenu);
+                salesGroup.getStyleClass().add("nav-group");
+
+                var btnPurchase = new javafx.scene.control.Button("Purchase");
+                var btnPurchaseRegister = new javafx.scene.control.Button("Purchase Register");
+                var purchaseRow = new javafx.scene.layout.StackPane(btnPurchase);
+                var purchaseSubmenu = new javafx.scene.layout.VBox(btnPurchaseRegister);
+                var purchaseGroup = new javafx.scene.layout.VBox(purchaseRow, purchaseSubmenu);
+                purchaseGroup.getStyleClass().add("nav-group");
+
+                var shellNewSale = new javafx.scene.control.Button("New Sale");
+                var btnReminderTop = new javafx.scene.control.Button();
+                var reminderWrap = new javafx.scene.layout.StackPane(btnReminderTop);
+                reminderWrap.getStyleClass().add("notification-button-wrap");
+                var btnEmailCenter = new javafx.scene.control.Button();
+                var emailWrap = new javafx.scene.layout.StackPane(btnEmailCenter);
+                emailWrap.getStyleClass().add("notification-button-wrap");
+
+                var miProfile = new javafx.scene.control.MenuItem("My Profile");
+                var miSettings = new javafx.scene.control.MenuItem("Settings");
+                var miReminders = new javafx.scene.control.MenuItem("Reminder Center");
+                var menuUser = new javafx.scene.control.MenuButton("User", null, miProfile, miSettings, miReminders);
+
+                setField(ctrl, "btnCustomer", btnCustomer);
+                setField(ctrl, "btnSettings", btnSettings);
+                setField(ctrl, "btnSales", btnSales);
+                setField(ctrl, "btnSalesRegister", btnSalesRegister);
+                setField(ctrl, "btnCreateSale", btnCreateSale);
+                setField(ctrl, "salesSubmenu", salesSubmenu);
+                setField(ctrl, "btnPurchase", btnPurchase);
+                setField(ctrl, "btnPurchaseRegister", btnPurchaseRegister);
+                setField(ctrl, "purchaseSubmenu", purchaseSubmenu);
+                setField(ctrl, "shellNewSale", shellNewSale);
+                setField(ctrl, "btnReminderTop", btnReminderTop);
+                setField(ctrl, "btnEmailCenter", btnEmailCenter);
+                setField(ctrl, "menuUser", menuUser);
+
+                // Restricted SALES role: Customers/SalesView/Reminders allowed; Settings/SalesCreate/Purchase/Communication denied
+                setStaticField(PermissionService.class, "cachedSubscribedFeatures",
+                        org.example.shared.PermissionCatalog.expandFeatureTokens(PermissionService.defaultAllFeatures()));
+                setStaticField(PermissionService.class, "featuresLoaded", true);
+                setStaticField(PermissionService.class, "cachedRole", "SALES");
+                setStaticField(PermissionService.class, "cachedAllowed",
+                        java.util.Set.of("salesview", "quotationview", "customersview", "remindersview"));
+                setStaticField(PermissionService.class, "cacheLoaded", true);
+
+                AppUser salesUser = new AppUser();
+                salesUser.setUsername("salesrep");
+                salesUser.setRole("SALES");
+                SessionService.signIn(salesUser);
+
+                var applyMethod = org.example.controller.DashboardController.class.getDeclaredMethod("applyRolePermissions");
+                applyMethod.setAccessible(true);
+                applyMethod.invoke(ctrl);
+
+                assertTrue(btnCustomer.isVisible() && btnCustomer.isManaged() && !btnCustomer.isDisable());
+                assertFalse(btnSettings.isVisible() || btnSettings.isManaged() || !btnSettings.isDisable());
+                assertTrue(salesGroup.isVisible() && salesGroup.isManaged());
+                assertTrue(btnSalesRegister.isVisible() && btnSalesRegister.isManaged());
+                assertFalse(btnCreateSale.isVisible() || btnCreateSale.isManaged());
+                assertFalse(purchaseGroup.isVisible() || purchaseGroup.isManaged());
+                assertFalse(shellNewSale.isVisible() || shellNewSale.isManaged());
+                assertTrue(reminderWrap.isVisible() && reminderWrap.isManaged());
+                assertFalse(emailWrap.isVisible() || emailWrap.isManaged());
+                assertFalse(miSettings.isVisible());
+                assertTrue(miReminders.isVisible());
+                assertTrue(miProfile.isVisible());
+
+                // SUPER_ADMIN sees everything cleanly restored
+                AppUser superAdmin = new AppUser();
+                superAdmin.setUsername("superadmin");
+                superAdmin.setRole("SUPER_ADMIN");
+                SessionService.signIn(superAdmin);
+                applyMethod.invoke(ctrl);
+
+                assertTrue(btnSettings.isVisible() && btnSettings.isManaged() && !btnSettings.isDisable());
+                assertTrue(purchaseGroup.isVisible() && purchaseGroup.isManaged());
+                assertTrue(btnCreateSale.isVisible() && btnCreateSale.isManaged());
+                assertTrue(shellNewSale.isVisible() && shellNewSale.isManaged());
+                assertTrue(emailWrap.isVisible() && emailWrap.isManaged());
+                assertTrue(miSettings.isVisible());
+            } catch (Throwable t) {
+                errorRef.set(t);
+            } finally {
+                SessionService.clear();
+                PermissionService.refresh();
+                done.countDown();
+            }
+        });
+        assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        if (errorRef.get() != null) {
+            throw new AssertionError("Navigation visibility verification failed", errorRef.get());
+        }
+    }
+
+    private static void setField(Object target, String name, Object value) throws Exception {
+        var f = target.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(target, value);
+    }
+
+    private static void setStaticField(Class<?> type, String name, Object value) throws Exception {
+        var f = type.getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(null, value);
+    }
 }

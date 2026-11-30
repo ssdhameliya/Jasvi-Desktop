@@ -20,9 +20,13 @@ public final class PurchaseReconImportCoordinator {
     public PurchaseReconImportCoordinator(PurchaseReconApiClient api) { this.api = Objects.requireNonNull(api); }
 
     public ImportService.ImportResult execute(Path file, Map<String, String> mapping, String note, boolean dryRun) throws Exception {
+        return execute(file, mapping, note, dryRun, null);
+    }
+
+    public ImportService.ImportResult execute(Path file, Map<String, String> mapping, String note, boolean dryRun, String password) throws Exception {
         Objects.requireNonNull(file, "file");
         Map<String, String> safeMapping = mapping == null ? Map.of() : mapping;
-        List<PurchaseReconApiClient.ImportRow> rows = readRows(file, safeMapping);
+        List<PurchaseReconApiClient.ImportRow> rows = readRows(file, safeMapping, password);
         String fingerprint = HexFormat.of().formatHex(
             MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(file)));
         PurchaseReconApiClient.ImportResult result = api.importRows(new PurchaseReconApiClient.ImportRequest(
@@ -30,9 +34,9 @@ public final class PurchaseReconImportCoordinator {
         return toImportResult(result, dryRun);
     }
 
-    private List<PurchaseReconApiClient.ImportRow> readRows(Path file, Map<String, String> mapping) throws Exception {
+    private List<PurchaseReconApiClient.ImportRow> readRows(Path file, Map<String, String> mapping, String password) throws Exception {
         List<PurchaseReconApiClient.ImportRow> rows = new ArrayList<>();
-        try (Workbook workbook = WorkbookFactory.create(file.toFile())) {
+        try (Workbook workbook = ImportWorkbookBridge.openWorkbook(file, password)) {
             List<SpreadsheetLayoutDetector.Layout> layouts = SpreadsheetLayoutDetector.detectAll(workbook, mapping.values());
             if (layouts.isEmpty()) throw new IllegalArgumentException("No Purchase Recon worksheet matches the mapped columns.");
             FormulaEvaluator evaluator = workbook.getCreationHelper().createFormulaEvaluator();

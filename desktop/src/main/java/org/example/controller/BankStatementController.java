@@ -914,8 +914,8 @@ public class BankStatementController implements ScreenLifecycle {
     private void legacyImportStatement(){
         configureBankAccountMaster();
         FileChooser f = new FileChooser();
-        f.setTitle("Import Bank Statement (.xlsx, .xls, .csv)");
-        f.getExtensionFilters().add(new FileChooser.ExtensionFilter("Bank statement (*.xlsx, *.xls, *.csv)", "*.xlsx", "*.xls", "*.csv"));
+        f.setTitle("Import Bank Statement (.xlsx, .xls, .csv, .pdf)");
+        f.getExtensionFilters().add(new FileChooser.ExtensionFilter("Bank statement (*.xlsx, .xls, .csv, .pdf)", "*.xlsx", "*.xls", "*.csv", "*.pdf"));
         File file = f.showOpenDialog(table.getScene().getWindow());
         if (file == null) return;
         String importedBy = user();

@@ -12,8 +12,8 @@ import java.util.List;
 
 /**
  * Universal Workbook Bridge for Jasvi ERP.
- * Seamlessly transparent support for .xlsx, .xls, and .csv across all 8 ERP loaders.
- * If the source is CSV, parses lines into an in-memory XSSFWorkbook so downstream
+ * Seamlessly transparent support for .xlsx, .xls, .csv, and .pdf across ERP loaders.
+ * If the source is CSV or PDF, parses content into an in-memory XSSFWorkbook so downstream
  * POI layout detection and value reading work identically with zero regression.
  */
 public final class ImportWorkbookBridge {
@@ -23,12 +23,39 @@ public final class ImportWorkbookBridge {
         return openWorkbook(path, null);
     }
 
+    /** Returns true when {@code throwable} or any cause represents a missing/invalid file password. */
+    public static boolean isEncryptedException(Throwable throwable) {
+        Throwable cur = throwable;
+        while (cur != null) {
+            String msg = cur.getMessage() == null ? "" : cur.getMessage().toLowerCase(java.util.Locale.ROOT);
+            String name = cur.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+            if (cur instanceof org.apache.poi.EncryptedDocumentException
+                    || name.contains("encrypted")
+                    || name.contains("invalidpassword")
+                    || msg.contains("invalid password")
+                    || msg.contains("password-protected")
+                    || msg.contains("cannot decrypt")
+                    || msg.contains("encrypted")) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
     public static Workbook openWorkbook(Path path, String password) throws Exception {
+        return openWorkbook(path, password, false);
+    }
+
+    public static Workbook openWorkbook(Path path, String password, boolean allowPdfRawGridFallback) throws Exception {
         if (path == null) throw new IllegalArgumentException("File path cannot be null");
         String name = path.getFileName().toString().toLowerCase();
 
         if (name.endsWith(".csv") || name.endsWith(".txt")) {
             return csvToWorkbook(path);
+        }
+        if (name.endsWith(".pdf")) {
+            return PdfTableExtractor.pdfToWorkbook(path, password, allowPdfRawGridFallback);
         }
         if (password != null && !password.isBlank()) {
             return WorkbookFactory.create(path.toFile(), password);

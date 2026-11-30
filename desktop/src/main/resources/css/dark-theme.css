@@ -20719,45 +20719,45 @@
 .check-box.ios-toggle-switch,
 .erp-ui-standard .check-box.ios-toggle-switch {
     -fx-cursor: hand;
-    -fx-min-width: 44px;
+    -fx-min-width: 48px;
     -fx-pref-width: -1;
     -fx-max-width: Infinity;
-    -fx-min-height: 24px;
-    -fx-pref-height: 24px;
-    -fx-max-height: 24px;
+    -fx-min-height: 26px;
+    -fx-pref-height: 26px;
+    -fx-max-height: 26px;
     -fx-padding: 0 4px 0 0;
-    -fx-label-padding: 0 0 0 8px;
+    -fx-label-padding: 0 0 0 9px;
     -fx-background-color: transparent;
     -fx-border-color: transparent;
 }
 .check-box.ios-toggle-switch > .box {
-    -fx-min-width: 42px;
-    -fx-pref-width: 42px;
-    -fx-max-width: 42px;
-    -fx-min-height: 22px;
-    -fx-pref-height: 22px;
-    -fx-max-height: 22px;
+    -fx-min-width: 46px;
+    -fx-pref-width: 46px;
+    -fx-max-width: 46px;
+    -fx-min-height: 24px;
+    -fx-pref-height: 24px;
+    -fx-max-height: 24px;
     -fx-background-radius: 999px, 999px, 999px;
     -fx-border-radius: 999px;
-    -fx-background-color: #475569, #1e293b, #f8fafc;
-    -fx-background-insets: 0, 1.5, 2.5 22.5 2.5 2.5;
+    -fx-background-color: #64748b, #334155, #f8fafc;
+    -fx-background-insets: 0, 1.5, 3 25 3 3;
     -fx-padding: 0;
 }
 .check-box.ios-toggle-switch:hover > .box {
-    -fx-background-color: #64748b, #334155, #f8fafc;
-    -fx-background-insets: 0, 1.5, 2.5 22.5 2.5 2.5;
+    -fx-background-color: #94a3b8, #475569, #ffffff;
+    -fx-background-insets: 0, 1.5, 3 25 3 3;
 }
 .check-box.ios-toggle-switch:selected > .box {
-    -fx-background-color: #047857, #059669, #ffffff;
-    -fx-background-insets: 0, 1.5, 2.5 2.5 2.5 22.5;
+    -fx-background-color: #047857, #10b981, #ffffff;
+    -fx-background-insets: 0, 1.5, 3 3 3 25;
 }
 .check-box.ios-toggle-switch:selected:hover > .box {
-    -fx-background-color: #065f46, #047857, #ffffff;
-    -fx-background-insets: 0, 1.5, 2.5 2.5 2.5 22.5;
+    -fx-background-color: #065f46, #059669, #ffffff;
+    -fx-background-insets: 0, 1.5, 3 3 3 25;
 }
 .check-box.ios-toggle-switch:indeterminate > .box {
-    -fx-background-color: #0369a1, #0284c7, #ffffff;
-    -fx-background-insets: 0, 1.5, 2.5 12.5 2.5 12.5;
+    -fx-background-color: #0369a1, #0ea5e9, #ffffff;
+    -fx-background-insets: 0, 1.5, 3 14 3 14;
 }
 .check-box.ios-toggle-switch > .box > .mark,
 .check-box.ios-toggle-switch:selected > .box > .mark,
@@ -20793,10 +20793,10 @@
 .skip-gstin-pill {
     -fx-background-color: #0f172a;
     -fx-border-color: #38bdf8;
-    -fx-border-width: 1.5px;
+    -fx-border-width: 1.75px;
     -fx-background-radius: 999px;
     -fx-border-radius: 999px;
-    -fx-padding: 4px 14px 4px 10px;
+    -fx-padding: 5px 15px 5px 10px;
     -fx-alignment: CENTER_LEFT;
 }
 .skip-gstin-pill-active {
@@ -20808,7 +20808,7 @@
 .check-box.ios-toggle-switch.skip-gstin-ios-switch,
 .erp-ui-standard .check-box.ios-toggle-switch.skip-gstin-ios-switch {
     -fx-text-fill: #38bdf8;
-    -fx-font-weight: 700;
+    -fx-font-weight: 800;
     -fx-font-size: 12.5px;
 }
 .check-box.ios-toggle-switch.skip-gstin-ios-switch:selected,
@@ -20817,29 +20817,29 @@
 }
 .check-box.ios-toggle-switch.skip-gstin-ios-switch:selected > .box,
 .erp-ui-standard .check-box.ios-toggle-switch.skip-gstin-ios-switch:selected > .box {
-    -fx-background-color: #047857, #059669, #ffffff;
-    -fx-background-insets: 0, 1.5, 2.5 2.5 2.5 22.5;
+    -fx-background-color: #047857, #10b981, #ffffff;
+    -fx-background-insets: 0, 1.5, 3 3 3 25;
 }
 
 .enquiry-switch-pill {
     -fx-background-color: #292014;
     -fx-border-color: #f59e0b;
-    -fx-border-width: 1.5px;
+    -fx-border-width: 1.75px;
     -fx-background-radius: 999px;
     -fx-border-radius: 999px;
-    -fx-padding: 4px 14px 4px 10px;
+    -fx-padding: 5px 15px 5px 10px;
     -fx-alignment: CENTER_LEFT;
 }
 .enquiry-switch-pill-active {
-    -fx-background-color: #3f280e;
+    -fx-background-color: #451a03;
     -fx-border-color: #fbbf24;
     -fx-border-width: 2px;
-    -fx-effect: dropshadow(gaussian, rgba(251, 191, 36, 0.40), 10, 0, 0, 2);
+    -fx-effect: dropshadow(gaussian, rgba(251, 191, 36, 0.45), 10, 0, 0, 2);
 }
 .check-box.ios-toggle-switch.enquiry-ios-switch,
 .erp-ui-standard .check-box.ios-toggle-switch.enquiry-ios-switch {
     -fx-text-fill: #fbbf24;
-    -fx-font-weight: 700;
+    -fx-font-weight: 800;
     -fx-font-size: 12.5px;
 }
 .check-box.ios-toggle-switch.enquiry-ios-switch:disabled,
@@ -20848,29 +20848,29 @@
 }
 .check-box.ios-toggle-switch.enquiry-ios-switch:selected > .box,
 .erp-ui-standard .check-box.ios-toggle-switch.enquiry-ios-switch:selected > .box {
-    -fx-background-color: #b45309, #d97706, #ffffff;
-    -fx-background-insets: 0, 1.5, 2.5 2.5 2.5 22.5;
+    -fx-background-color: #b45309, #f59e0b, #ffffff;
+    -fx-background-insets: 0, 1.5, 3 3 3 25;
 }
 
 .enquiry-active-pill {
     -fx-background-color: #0d2b22;
     -fx-border-color: #10b981;
-    -fx-border-width: 1.5px;
+    -fx-border-width: 1.75px;
     -fx-background-radius: 999px;
     -fx-border-radius: 999px;
-    -fx-padding: 4px 14px 4px 10px;
+    -fx-padding: 5px 15px 5px 10px;
     -fx-alignment: CENTER_LEFT;
 }
 .check-box.ios-toggle-switch.active-ios-switch,
 .erp-ui-standard .check-box.ios-toggle-switch.active-ios-switch {
     -fx-text-fill: #34d399;
-    -fx-font-weight: 700;
+    -fx-font-weight: 800;
     -fx-font-size: 12.5px;
 }
 .check-box.ios-toggle-switch.active-ios-switch:selected > .box,
 .erp-ui-standard .check-box.ios-toggle-switch.active-ios-switch:selected > .box {
-    -fx-background-color: #047857, #059669, #ffffff;
-    -fx-background-insets: 0, 1.5, 2.5 2.5 2.5 22.5;
+    -fx-background-color: #047857, #10b981, #ffffff;
+    -fx-background-insets: 0, 1.5, 3 3 3 25;
 }
 
 .ai-copilot-bubble-user {
@@ -22577,6 +22577,164 @@
 .erp-ui-standard .has-panel-background .settings-page {
     -fx-background-color: transparent;
     -fx-background: transparent;
+}
+
+/* Inline Settings Field Functional Impact Button & Modal Cards */
+.settings-field-info-btn {
+    -fx-min-width: 18px;
+    -fx-pref-width: 18px;
+    -fx-max-width: 18px;
+    -fx-min-height: 18px;
+    -fx-pref-height: 18px;
+    -fx-max-height: 18px;
+    -fx-padding: 0;
+    -fx-alignment: CENTER;
+    -fx-content-display: GRAPHIC_ONLY;
+    -fx-cursor: hand;
+    -fx-background-color: rgba(59, 130, 246, 0.16);
+    -fx-border-color: rgba(96, 165, 250, 0.42);
+    -fx-border-width: 1px;
+    -fx-background-radius: 9;
+    -fx-border-radius: 9;
+}
+.settings-field-info-btn:hover {
+    -fx-background-color: rgba(59, 130, 246, 0.32);
+    -fx-border-color: #60a5fa;
+    -fx-effect: dropshadow(gaussian, rgba(59, 130, 246, 0.35), 6, 0.2, 0, 1);
+}
+.settings-field-info-btn .ikona,
+.settings-field-info-btn .svg-icon,
+.settings-field-info-btn .font-icon,
+.settings-field-info-btn SVGPath {
+    -fx-fill: #60a5fa;
+    -fx-stroke: #60a5fa;
+}
+.settings-impact-header-box {
+    -fx-background-color: #0f172a;
+    -fx-border-color: #1e3a8a;
+    -fx-border-width: 1px;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-padding: 12 14 12 14;
+}
+.settings-impact-config-pill {
+    -fx-background-color: rgba(37, 99, 235, 0.22);
+    -fx-border-color: rgba(96, 165, 250, 0.45);
+    -fx-border-width: 1px;
+    -fx-background-radius: 6;
+    -fx-border-radius: 6;
+    -fx-padding: 2 8 2 8;
+    -fx-text-fill: #93c5fd;
+    -fx-font-size: 11px;
+    -fx-font-weight: 700;
+}
+.settings-impact-card {
+    -fx-background-color: #111c2d;
+    -fx-border-color: #233349;
+    -fx-border-width: 1px;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-padding: 11 14 11 14;
+}
+.settings-impact-feature-title {
+    -fx-text-fill: #93c5fd;
+    -fx-font-size: 13px;
+    -fx-font-weight: 700;
+}
+.settings-impact-anchor-badge {
+    -fx-background-color: #1e293b;
+    -fx-text-fill: #cbd5e1;
+    -fx-background-radius: 5;
+    -fx-padding: 2 7 2 7;
+    -fx-font-size: 10.5px;
+    -fx-font-weight: 600;
+}
+.settings-impact-row-label {
+    -fx-text-fill: #5eead4;
+    -fx-font-size: 11.5px;
+    -fx-font-weight: 700;
+}
+.settings-impact-row-change-label {
+    -fx-text-fill: #fbbf24;
+    -fx-font-size: 11.5px;
+    -fx-font-weight: 700;
+}
+.settings-impact-row-text {
+    -fx-text-fill: #e2e8f0;
+    -fx-font-size: 12px;
+}
+.settings-impact-safe-box {
+    -fx-background-color: rgba(16, 185, 129, 0.14);
+    -fx-border-color: rgba(52, 211, 153, 0.35);
+    -fx-border-width: 1px;
+    -fx-background-radius: 9;
+    -fx-border-radius: 9;
+    -fx-padding: 10 13 10 13;
+}
+.settings-impact-safe-text {
+    -fx-text-fill: #6ee7b7;
+    -fx-font-size: 12px;
+    -fx-font-weight: 600;
+}
+.whatsapp-preview-canvas {
+    -fx-background-color: #0b141a;
+    -fx-border-color: #222e35;
+    -fx-border-width: 1px;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-padding: 14;
+}
+.whatsapp-preview-bubble {
+    -fx-background-color: #005c4b;
+    -fx-border-color: #0a725e;
+    -fx-border-width: 1px;
+    -fx-background-radius: 10;
+    -fx-border-radius: 10;
+    -fx-padding: 12 14 10 14;
+}
+.whatsapp-preview-text {
+    -fx-fill: #e9edef;
+    -fx-font-size: 13px;
+}
+.whatsapp-preview-bold {
+    -fx-fill: #ffffff;
+    -fx-font-size: 13px;
+    -fx-font-weight: 700;
+}
+.whatsapp-preview-italic {
+    -fx-fill: #d1d7db;
+    -fx-font-size: 13px;
+    -fx-font-style: italic;
+}
+.whatsapp-preview-strike {
+    -fx-fill: #94a3b8;
+    -fx-font-size: 13px;
+    -fx-strikethrough: true;
+}
+.whatsapp-preview-link {
+    -fx-text-fill: #53bdeb;
+    -fx-font-size: 13px;
+    -fx-underline: true;
+    -fx-padding: 0;
+    -fx-border-width: 0;
+}
+.whatsapp-preview-meta {
+    -fx-text-fill: #8696a0;
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+}
+.whatsapp-preview-warning-banner {
+    -fx-background-color: rgba(239, 68, 68, 0.16);
+    -fx-border-color: rgba(248, 113, 113, 0.45);
+    -fx-border-width: 1px;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+    -fx-padding: 8 10 8 10;
+}
+.whatsapp-preview-warning-text {
+    -fx-text-fill: #fca5a5;
+    -fx-font-size: 11.5px;
+    -fx-font-weight: 600;
 }
 
 

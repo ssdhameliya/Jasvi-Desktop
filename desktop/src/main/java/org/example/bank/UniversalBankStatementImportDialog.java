@@ -19,6 +19,7 @@ import javafx.stage.Window;
 import org.example.api.bank.BankStatementApiClient;
 import org.example.api.master.MasterApiClient;
 import org.example.importing.ImportTemplateService;
+import org.example.importing.ImportWorkbookBridge;
 import org.example.model.Lookup;
 import org.example.service.NotificationService;
 import org.example.util.*;
@@ -51,12 +52,15 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
     private final ComboBox<String> cmbStatusFilter = new ComboBox<>();
     private final Label lblMismatchWarning = new Label();
     private final Label lblContinuityBanner = new Label();
+    private final Button btnMapColumns = new Button("Map Columns");
     private final Button btnStartShipping = new Button("Start Data Shipping");
     private final Label lblTotalRows = new Label("Total: 0");
     private final Label lblValidRows = new Label("Valid: 0");
     private final Label lblErrorRows = new Label("Errors: 0");
 
     private File chosenFile = null;
+    private String activePassword = null;
+    private UniversalBankStatementParser.ColumnMapping activeCustomMapping = null;
     private UniversalBankStatementParser.AuditParseResult lastAuditResult = null;
     private BankStatementApiClient.ContinuityCheckResult lastContinuityResult = null;
 
@@ -169,7 +173,7 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
         Label title = new Label("DATA LOADER / DATA SHIPPING WIZARD - MODULE: BANK STATEMENT");
         title.getStyleClass().addAll("section-title", "erp-page-title", "approved-strong-label");
 
-        Label sub = new Label("Universal statement ingestion supporting .xlsx, .xls, and .csv across all commercial banking templates with preflight parity.");
+        Label sub = new Label("Universal statement ingestion supporting .xlsx, .xls, .csv, and .pdf across all commercial banking templates with preflight parity.");
         sub.getStyleClass().addAll("muted-label", "erp-page-subtitle");
         titleBox.getChildren().addAll(title, sub);
 
@@ -230,17 +234,25 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
         itemCsv.setOnAction(e -> onDownloadTemplate("csv"));
         btnDownloadTemplate.getItems().addAll(itemAllThree, new SeparatorMenuItem(), itemXlsx, itemXls, itemCsv);
 
-        Button btnBrowse = new Button("Select File (.xlsx, .xls, .csv)");
+        Button btnBrowse = new Button("Select File (.xlsx, .xls, .csv, .pdf)");
         btnBrowse.setGraphic(IconFactory.compactIcon("document", 15));
         btnBrowse.getStyleClass().addAll("approved-button", "primary-button");
         btnBrowse.setOnAction(e -> onBrowseFile());
+
+        btnMapColumns.setGraphic(IconFactory.compactIcon("settings", 14));
+        btnMapColumns.getStyleClass().addAll("approved-button", "approved-secondary-button");
+        btnMapColumns.setTooltip(new Tooltip("Map or customize bank statement columns once for any bank template"));
+        btnMapColumns.setDisable(true);
+        btnMapColumns.setOnAction(e -> {
+            if (chosenFile != null) openColumnMappingDialog(chosenFile, activePassword);
+        });
 
         lblMismatchWarning.getStyleClass().setAll("badge", "badge-pill", "status-warning");
         lblMismatchWarning.setGraphic(IconFactory.compactIcon("alert-triangle", 14));
         lblMismatchWarning.setVisible(false);
         lblMismatchWarning.setManaged(false);
 
-        row1.getChildren().addAll(bankBox, lblMismatchWarning, btnDownloadTemplate, btnBrowse);
+        row1.getChildren().addAll(bankBox, lblMismatchWarning, btnDownloadTemplate, btnMapColumns, btnBrowse);
 
         // Row 2: Compact Drag & Drop Target Strip + Colorized File Status Badge
         HBox row2 = new HBox(12);
@@ -250,7 +262,7 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
         dropStrip.setAlignment(Pos.CENTER_LEFT);
         dropStrip.setPadding(new Insets(5, 12, 5, 12));
         dropStrip.getStyleClass().addAll("universal-dropzone");
-        Label dropText = new Label("Drag & Drop statement file here or on table (.xlsx, .xls, .csv)");
+        Label dropText = new Label("Drag & Drop statement file here or on table (.xlsx, .xls, .csv, .pdf)");
         dropText.getStyleClass().add("universal-dropzone-text");
         dropStrip.getChildren().addAll(IconFactory.compactIcon("import", 15), dropText);
 
@@ -498,7 +510,8 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
         FileChooser chooser = new FileChooser();
         chooser.setTitle("Select Bank Statement File");
         chooser.getExtensionFilters().addAll(
-            new FileChooser.ExtensionFilter("All Supported Formats (*.xlsx, *.xls, *.csv)", "*.xlsx", "*.xls", "*.csv", "*.txt"),
+            new FileChooser.ExtensionFilter("All Supported Formats (*.xlsx, *.xls, *.csv, *.pdf)", "*.xlsx", "*.xls", "*.csv", "*.txt", "*.pdf"),
+            new FileChooser.ExtensionFilter("PDF Bank Statement (*.pdf)", "*.pdf"),
             new FileChooser.ExtensionFilter("Excel Workbook (*.xlsx)", "*.xlsx"),
             new FileChooser.ExtensionFilter("Excel 97-2003 Workbook (*.xls)", "*.xls"),
             new FileChooser.ExtensionFilter("CSV (Comma Delimited) (*.csv)", "*.csv")
@@ -511,83 +524,22 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
 
     private void processSelectedFile(File file) {
         this.chosenFile = file;
+        this.activePassword = null;
+        this.activeCustomMapping = null;
+        btnMapColumns.setDisable(false);
         lblSelectedFile.getStyleClass().setAll("badge", "badge-pill", "status-positive");
         lblSelectedFile.setGraphic(IconFactory.compactIcon("check", 14));
         lblSelectedFile.setText(file.getName() + " (" + Math.max(1, file.length() / 1024) + " KB)");
-
-        try {
-            lastAuditResult = parser.parseWithAudit(file.toPath());
-            auditRows.setAll(lastAuditResult.auditRows());
-
-            int total = lastAuditResult.totalRows();
-            int errors = lastAuditResult.errorCount();
-            int valid = total - errors;
-
-            lblTotalRows.setText("Total: " + total);
-            lblValidRows.setText("Valid: " + valid);
-            lblErrorRows.setText("Errors: " + errors);
-
-            cmbStatusFilter.getItems().setAll("All Records (" + total + ")", "Errors Only (" + errors + ")", "Valid Only (" + valid + ")");
-            cmbStatusFilter.setValue("All Records (" + total + ")");
-
-            if (errors > 0 && valid > 0) {
-                btnStartShipping.setDisable(false);
-                btnStartShipping.setText("Import Valid Rows (" + valid + ")");
-                btnStartShipping.getStyleClass().setAll("approved-button", "approved-secondary-button", "warning-button");
-                AppDialogService.warning(table, "Notice: Error Rows Detected", "Partial Valid Batch Ready (" + valid + " Rows)",
-                        "The statement has " + valid + " valid rows and " + errors + " error rows.\n\n"
-                        + "You can click 'Import Valid Rows (" + valid + ")' to import verified records now.\n"
-                        + "You can select 'Errors Only' from the filter dropdown to inspect the error rows.");
-            } else if (valid > 0) {
-                btnStartShipping.setDisable(false);
-                btnStartShipping.setText("Start Data Shipping (" + valid + " Rows)");
-                btnStartShipping.getStyleClass().setAll("approved-button", "primary-button");
-                AppDialogService.success(table, "Validation Passed", "All " + valid + " rows passed verification and are ready for data shipping.");
-            } else {
-                btnStartShipping.setDisable(true);
-                btnStartShipping.setText("Start Data Shipping");
-                AppDialogService.error(table, "All Rows Invalid", "Verification Failed", "No valid transactions could be found in the statement file.");
-            }
-            checkAndAlignBankAccount(lastAuditResult.statement());
-            checkContinuityAsync(lastAuditResult.statement());
-        } catch (Exception ex) {
-            boolean isPassword = isEncryptedException(ex);
-            if (isPassword) {
-                promptStatementPassword(file);
-                return;
-            }
-            auditRows.clear();
-            lblTotalRows.setText("Total: 0");
-            lblValidRows.setText("Valid: 0");
-            lblErrorRows.setText("Errors: 1");
-            btnStartShipping.setDisable(true);
-            lblSelectedFile.getStyleClass().setAll("badge", "badge-pill", "status-negative");
-            lblSelectedFile.setGraphic(IconFactory.compactIcon("alert-triangle", 14));
-            lblSelectedFile.setText("Parse Error: " + file.getName());
-            AppDialogService.error(table, "Parse Error", "Bank Statement Analysis Failed", "Failed to analyze bank statement: " + ex.getMessage());
-        }
+        parseAndRenderStatement(file, null, null, false);
     }
 
-    private boolean isEncryptedException(Throwable t) {
-        if (t == null) return false;
-        String msg = String.valueOf(t.getMessage()).toLowerCase(Locale.ROOT);
-        String name = t.getClass().getSimpleName().toLowerCase(Locale.ROOT);
-        if (name.contains("encrypted") || msg.contains("password") || msg.contains("protected") || msg.contains("encrypted")) {
-            return true;
-        }
-        return isEncryptedException(t.getCause());
-    }
-
-    private void promptStatementPassword(File file) {
-        TextInputDialog dialog = new OwnedTextInputDialog("");
-        dialog.setTitle("Password-Protected Statement");
-        dialog.setHeaderText("Bank Statement Decryption Required");
-        dialog.setContentText("The bank statement '" + file.getName() + "' is encrypted with a password.\n" +
-                "Please enter the statement password to decrypt and verify:\n" +
-                "(Hint: Bank passwords are often CRN, Date of Birth in DDMMYYYY, Company PAN, or Account Number)");
-        Optional<String> res = dialog.showAndWait();
-        if (res.isPresent() && !res.get().isBlank()) {
-            parseWithPassword(file, res.get().trim());
+    private void promptStatementPassword(File file, boolean retryAfterFailure) {
+        BankAccountChoice chosenBank = cmbBankAccount.getValue();
+        String bankHint = chosenBank != null ? chosenBank.bankName() : file.getName();
+        Optional<String> res = AppDialogService.promptFilePassword(table, file.getName(), retryAfterFailure, bankHint);
+        if (res.isPresent()) {
+            this.activePassword = res.get();
+            parseAndRenderStatement(file, res.get(), activeCustomMapping, true);
         } else {
             auditRows.clear();
             lblTotalRows.setText("Total: 0");
@@ -602,11 +554,32 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
         }
     }
 
-    private void parseWithPassword(File file, String password) {
+    private void parseAndRenderStatement(
+            File file,
+            String password,
+            UniversalBankStatementParser.ColumnMapping explicitMapping,
+            boolean passwordJustEntered) {
         try {
-            lastAuditResult = parser.parseWithAudit(file.toPath(), password);
-            auditRows.setAll(lastAuditResult.auditRows());
+            UniversalBankStatementParser.ColumnMapping effectiveMapping = explicitMapping;
+            try {
+                lastAuditResult = parser.parseWithAudit(file.toPath(), password, effectiveMapping);
+            } catch (IllegalArgumentException headerEx) {
+                if (effectiveMapping == null && isHeaderDetectionError(headerEx)) {
+                    UniversalBankStatementParser.ColumnMapping saved = resolveSavedMappingForFile(file, password);
+                    if (saved != null) {
+                        effectiveMapping = saved;
+                        this.activeCustomMapping = saved;
+                        lastAuditResult = parser.parseWithAudit(file.toPath(), password, saved);
+                    } else {
+                        if (openColumnMappingDialog(file, password)) return;
+                        throw headerEx;
+                    }
+                } else {
+                    throw headerEx;
+                }
+            }
 
+            auditRows.setAll(lastAuditResult.auditRows());
             int total = lastAuditResult.totalRows();
             int errors = lastAuditResult.errorCount();
             int valid = total - errors;
@@ -630,7 +603,10 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
                 btnStartShipping.setDisable(false);
                 btnStartShipping.setText("Start Data Shipping (" + valid + " Rows)");
                 btnStartShipping.getStyleClass().setAll("approved-button", "primary-button");
-                AppDialogService.success(table, "Decryption & Validation Passed", "Decrypted successfully! All " + valid + " rows passed verification and are ready for data shipping.");
+                String okTitle = passwordJustEntered ? "Decryption & Validation Passed" : "Validation Passed";
+                String okMsg = (passwordJustEntered ? "Decrypted successfully! " : "")
+                        + "All " + valid + " rows passed verification and are ready for data shipping.";
+                AppDialogService.success(table, okTitle, okMsg);
             } else {
                 btnStartShipping.setDisable(true);
                 btnStartShipping.setText("Start Data Shipping");
@@ -639,11 +615,8 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
             checkAndAlignBankAccount(lastAuditResult.statement());
             checkContinuityAsync(lastAuditResult.statement());
         } catch (Exception ex) {
-            boolean isStillPassword = isEncryptedException(ex) || (ex.getMessage() != null && ex.getMessage().toLowerCase().contains("invalid password"));
-            if (isStillPassword) {
-                AppDialogService.warning(table, "Incorrect Password", "Decryption Failed",
-                        "The entered password could not decrypt '" + file.getName() + "'. Please verify and try again.");
-                promptStatementPassword(file);
+            if (ImportWorkbookBridge.isEncryptedException(ex)) {
+                promptStatementPassword(file, passwordJustEntered);
                 return;
             }
             auditRows.clear();
@@ -656,6 +629,57 @@ public final class UniversalBankStatementImportDialog extends OwnedDialog<Boolea
             lblSelectedFile.setText("Parse Error: " + file.getName());
             AppDialogService.error(table, "Parse Error", "Bank Statement Analysis Failed", "Failed to analyze bank statement: " + ex.getMessage());
         }
+    }
+
+    private static boolean isHeaderDetectionError(IllegalArgumentException ex) {
+        String msg = ex == null || ex.getMessage() == null ? "" : ex.getMessage().toLowerCase(Locale.ROOT);
+        return msg.contains("could not detect valid bank transaction table headers");
+    }
+
+    private UniversalBankStatementParser.ColumnMapping resolveSavedMappingForFile(File file, String password) {
+        try {
+            UniversalBankStatementParser.SheetPreview preview = parser.inspectSheet(file.toPath(), password);
+            String sig = preview.headerSignature();
+            if (sig != null && !sig.isBlank()) {
+                String savedSig = org.example.config.ConfigManager.get("accounting.bankStatementMap.sig." + sig, "");
+                var m = UniversalBankStatementParser.ColumnMapping.deserialize(savedSig);
+                if (m != null && UniversalBankStatementParser.hasMinimumRequiredRoles(m.roleByColumnIndex())) return m;
+            }
+            BankAccountChoice acc = cmbBankAccount.getValue();
+            if (acc != null && acc.accountNumber() != null && !acc.accountNumber().isBlank()) {
+                String normAcc = UniversalBankStatementParser.normalizeAccount(acc.accountNumber());
+                String savedAcc = org.example.config.ConfigManager.get("accounting.bankStatementMap.acc." + normAcc, "");
+                var m = UniversalBankStatementParser.ColumnMapping.deserialize(savedAcc);
+                if (m != null && UniversalBankStatementParser.hasMinimumRequiredRoles(m.roleByColumnIndex())) return m;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private boolean openColumnMappingDialog(File file, String password) {
+        try {
+            UniversalBankStatementParser.SheetPreview preview = parser.inspectSheet(file.toPath(), password);
+            if (preview.candidateRows().isEmpty()) {
+                return false;
+            }
+            Optional<UniversalBankStatementParser.ColumnMapping> mapped = BankStatementColumnMappingDialog.show(
+                    table,
+                    file.getName(),
+                    cmbBankAccount.getValue(),
+                    preview);
+            if (mapped.isPresent()) {
+                this.activeCustomMapping = mapped.get();
+                parseAndRenderStatement(file, password, mapped.get(), false);
+                return true;
+            }
+        } catch (Exception ex) {
+            if (ImportWorkbookBridge.isEncryptedException(ex)) {
+                promptStatementPassword(file, password != null);
+                return true;
+            }
+            AppDialogService.error(table, "Mapping Error", "Could Not Inspect Columns", ex.getMessage());
+        }
+        return false;
     }
 
     private void checkAndAlignBankAccount(UniversalBankStatementParser.ParsedStatement statement) {

@@ -445,7 +445,7 @@ public class BusinessWhatsappService {
         CanonicalDocumentService.Rendered rendered = null;
         String filename = null;
         String caption = null;
-        byte[] sigBytes = null;
+        SignatureAsset sigAsset = resolveWhatsappSignatureAsset();
         String plainText = null;
         String prepError = null;
         try {
@@ -458,14 +458,6 @@ public class BusinessWhatsappService {
                         ? req.customMessage()
                         : ("Dear Customer,\n\nPlease find attached your " + canonicalType.replace('_', ' ') +
                         " #" + req.documentNumber().trim() + " from " + companyName + ".\n\nThank you for your business!");
-                if ("true".equalsIgnoreCase(getSetting("email.signature.attachToWhatsapp", "false"))) {
-                    try {
-                        String sigPath = getSetting("email.signature.image", "");
-                        if (!sigPath.isBlank() && java.nio.file.Files.isRegularFile(java.nio.file.Path.of(sigPath))) {
-                            sigBytes = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(sigPath));
-                        }
-                    } catch (Exception ignored) {}
-                }
             } else {
                 plainText = (req.customMessage() != null && !req.customMessage().isBlank())
                         ? req.customMessage()
@@ -484,22 +476,25 @@ public class BusinessWhatsappService {
             final CanonicalDocumentService.Rendered docPayload = rendered;
             final String finalFilename = filename;
             final String finalCaption = caption;
-            final byte[] finalSigBytes = sigBytes;
+            final SignatureAsset finalSigAsset = sigAsset;
             final String finalText = plainText;
             DispatchAggregate aggregate = dispatchToTargets(targets, channel, normalizedRecipients, target -> {
+                WahaDtos.SendResponse r;
                 if (docPayload != null) {
-                    WahaDtos.SendResponse r = wahaClient.sendFile(settings.endpoint(), settings.apiKey(),
+                    r = wahaClient.sendFile(settings.endpoint(), settings.apiKey(),
                             channel.getSessionName(), target.chatId(), finalFilename, "application/pdf", docPayload.bytes(), finalCaption);
-                    if (r.success() && finalSigBytes != null) {
-                        try {
-                            wahaClient.sendFile(settings.endpoint(), settings.apiKey(),
-                                    channel.getSessionName(), target.chatId(), "Signature.png", "image/png", finalSigBytes, "Authorized Signature");
-                        } catch (Exception ignored) {}
-                    }
-                    return r;
+                } else {
+                    r = wahaClient.sendText(settings.endpoint(), settings.apiKey(),
+                            channel.getSessionName(), target.chatId(), finalText);
                 }
-                return wahaClient.sendText(settings.endpoint(), settings.apiKey(),
-                        channel.getSessionName(), target.chatId(), finalText);
+                if (r.success() && finalSigAsset != null) {
+                    try {
+                        wahaClient.sendFile(settings.endpoint(), settings.apiKey(),
+                                channel.getSessionName(), target.chatId(),
+                                finalSigAsset.filename(), finalSigAsset.mimetype(), finalSigAsset.bytes(), "Authorized Signature");
+                    } catch (Exception ignored) {}
+                }
+                return r;
             });
             anySent = aggregate.anySent();
             response = aggregate.response();
@@ -732,14 +727,71 @@ public class BusinessWhatsappService {
         String normalizedRecipients = targets.stream().map(PhoneTarget::displayPhone).reduce((a, b) -> a + ", " + b).orElse("");
         WhatsappSenderChannelEntity channel = resolveChannelForDocument(null, req.channelId());
 
-        DispatchAggregate aggregate = dispatchToTargets(targets, channel, normalizedRecipients, target ->
-                wahaClient.sendText(settings.endpoint(), settings.apiKey(),
-                        channel.getSessionName(), target.chatId(), req.message()));
+        final SignatureAsset finalSigAsset = resolveWhatsappSignatureAsset();
+        DispatchAggregate aggregate = dispatchToTargets(targets, channel, normalizedRecipients, target -> {
+            WahaDtos.SendResponse r = wahaClient.sendText(settings.endpoint(), settings.apiKey(),
+                    channel.getSessionName(), target.chatId(), req.message());
+            if (r.success() && finalSigAsset != null) {
+                try {
+                    wahaClient.sendFile(settings.endpoint(), settings.apiKey(),
+                            channel.getSessionName(), target.chatId(),
+                            finalSigAsset.filename(), finalSigAsset.mimetype(), finalSigAsset.bytes(), "Authorized Signature");
+                } catch (Exception ignored) {}
+            }
+            return r;
+        });
         WahaDtos.SendResponse response = aggregate.response();
 
         recordTextCommunicationAudit(normalizedRecipients, response.success(), response.success() ? null : response.message());
 
         return response;
+    }
+
+    private record SignatureAsset(String filename, String mimetype, byte[] bytes) {}
+
+    private SignatureAsset resolveWhatsappSignatureAsset() {
+        if (!"true".equalsIgnoreCase(getSetting("email.signature.attachToWhatsapp", "false"))) {
+            return null;
+        }
+        String sigRef = getSetting("email.signature.image", "").trim();
+        if (sigRef.isBlank()) {
+            return null;
+        }
+        try {
+            if (sigRef.startsWith("server-resource:") && jdbc != null) {
+                String resKey = sigRef.substring("server-resource:".length()).trim();
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT COALESCE(file_name, 'signature.png') AS file_name, " +
+                                "COALESCE(content_type, 'image/png') AS content_type, content " +
+                                "FROM server_resource WHERE resource_type = 'BUSINESS_ASSET' AND resource_key = ? LIMIT 1",
+                        resKey);
+                if (!rows.isEmpty()) {
+                    Object rawBytes = rows.getFirst().get("content");
+                    if (rawBytes instanceof byte[] bytes && bytes.length > 0) {
+                        String fname = Objects.toString(rows.getFirst().get("file_name"), "Signature.png");
+                        String mime = Objects.toString(rows.getFirst().get("content_type"), "image/png");
+                        return new SignatureAsset(
+                                fname.isBlank() ? "Signature.png" : fname,
+                                mime.isBlank() ? "image/png" : mime,
+                                bytes);
+                    }
+                }
+                return null;
+            }
+            java.nio.file.Path p = java.nio.file.Path.of(sigRef);
+            if (java.nio.file.Files.isRegularFile(p) && java.nio.file.Files.isReadable(p)) {
+                byte[] bytes = java.nio.file.Files.readAllBytes(p);
+                if (bytes.length > 0) {
+                    String fname = p.getFileName().toString();
+                    String lower = fname.toLowerCase(Locale.ROOT);
+                    String mime = (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) ? "image/jpeg" : "image/png";
+                    return new SignatureAsset(fname, mime, bytes);
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Could not resolve WhatsApp signature asset ({}): {}", sigRef, ex.getMessage());
+        }
+        return null;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
