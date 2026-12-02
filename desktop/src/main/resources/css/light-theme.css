@@ -21611,7 +21611,7 @@
     -fx-border-radius: 10;
 }
 .gl-totals-strip {
-    -fx-padding: 10 14 10 14;
+    -fx-padding: 10 72 10 14;
     -fx-background-color: #eff6ff;
     -fx-border-color: #bfdbfe;
     -fx-border-width: 1;
@@ -22736,6 +22736,133 @@
     -fx-font-size: 11.5px;
     -fx-font-weight: 600;
 }
+
+/* Executive 3D Glassmorphism & Aurora Auth/Splash/Setup Experience */
+.auth-experience-v2 .auth-scroll-pane,
+.auth-experience-v2 .auth-scroll-pane > .viewport,
+.auth-experience-v2 .auth-unified-content,
+.auth-experience-v2 .registration-center-host,
+.setup-experience-v2 .setup-content {
+    -fx-background-color: transparent;
+    -fx-background: transparent;
+}
+.auth-experience-v2 .auth-brand-panel,
+.setup-experience-v2 .setup-brand-panel {
+    -fx-background-color: linear-gradient(to bottom right, #0a2d6b, #1557c0 54%, #3c36a8);
+    -fx-border-color: rgba(255, 255, 255, 0.24);
+    -fx-border-width: 0 1.2 0 0;
+}
+.auth-experience-v2 .auth-version {
+    -fx-background-color: rgba(255, 255, 255, 0.16);
+    -fx-border-color: rgba(255, 255, 255, 0.36);
+    -fx-border-width: 1.1;
+    -fx-background-radius: 999;
+    -fx-border-radius: 999;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.18), 10, 0.12, 0, 3);
+}
+.auth-hero-orb {
+    -fx-background-radius: 999;
+}
+.auth-hero-orb-a {
+    -fx-background-color: radial-gradient(center 50% 50%, radius 50%, rgba(125, 211, 252, 0.42), rgba(56, 189, 248, 0.0));
+}
+.auth-hero-orb-b {
+    -fx-background-color: radial-gradient(center 50% 50%, radius 50%, rgba(167, 139, 250, 0.36), rgba(99, 102, 241, 0.0));
+}
+.auth-aurora-orb {
+    -fx-background-radius: 999;
+}
+.auth-aurora-orb-primary {
+    -fx-background-color: radial-gradient(center 50% 50%, radius 50%, rgba(59, 130, 246, 0.24), rgba(59, 130, 246, 0.0));
+}
+.auth-aurora-orb-secondary {
+    -fx-background-color: radial-gradient(center 50% 50%, radius 50%, rgba(139, 92, 246, 0.22), rgba(139, 92, 246, 0.0));
+}
+.auth-aurora-orb-accent {
+    -fx-background-color: radial-gradient(center 50% 50%, radius 50%, rgba(20, 184, 166, 0.18), rgba(20, 184, 166, 0.0));
+}
+.auth-experience-v2 .auth-card,
+.auth-experience-v2 .auth-unified-card,
+.auth-experience-v2 .auth-card.registration-card,
+.setup-experience-v2 .setup-card {
+    -fx-background-color: linear-gradient(to bottom right, rgba(255, 255, 255, 0.86), rgba(241, 247, 255, 0.74));
+    -fx-border-color: linear-gradient(to bottom right, rgba(255, 255, 255, 0.96), rgba(147, 197, 253, 0.56), rgba(196, 181, 253, 0.42));
+    -fx-border-width: 1.4;
+    -fx-background-radius: 22;
+    -fx-border-radius: 22;
+    -fx-effect: dropshadow(gaussian, rgba(15, 39, 74, 0.16), 34, 0.14, 0, 12);
+}
+.auth-experience-v2 .splash-stage-card,
+.auth-experience-v2 .splash-info-strip,
+.auth-experience-v2 .registration-step-card,
+.auth-experience-v2 .auth-info-box,
+.setup-experience-v2 .setup-folder-preview {
+    -fx-background-color: linear-gradient(to bottom right, rgba(255, 255, 255, 0.72), rgba(244, 249, 255, 0.56));
+    -fx-border-color: rgba(148, 184, 232, 0.48);
+    -fx-border-width: 1.1;
+    -fx-background-radius: 16;
+    -fx-border-radius: 16;
+}
+.auth-experience-v2 .splash-stage-row {
+    -fx-background-radius: 10;
+    -fx-padding: 4 10 4 10;
+}
+.auth-experience-v2 .splash-stage-row-active {
+    -fx-background-color: rgba(37, 99, 235, 0.08);
+}
+.auth-experience-v2 .splash-stage-row-done {
+    -fx-background-color: rgba(16, 185, 129, 0.04);
+}
+.auth-experience-v2 .auth-input,
+.setup-experience-v2 .setup-card .text-field,
+.setup-experience-v2 .setup-card .password-field {
+    -fx-background-color: rgba(255, 255, 255, 0.80);
+    -fx-border-color: rgba(148, 180, 224, 0.62);
+    -fx-border-width: 1.2;
+    -fx-background-radius: 11;
+    -fx-border-radius: 11;
+}
+.auth-experience-v2 .auth-input:focused,
+.setup-experience-v2 .setup-card .text-field:focused,
+.setup-experience-v2 .setup-card .password-field:focused {
+    -fx-background-color: rgba(255, 255, 255, 0.96);
+    -fx-border-color: #2563eb;
+    -fx-effect: dropshadow(gaussian, rgba(37, 99, 235, 0.24), 12, 0.14, 0, 0);
+}
+.auth-experience-v2 .auth-primary-button,
+.setup-experience-v2 .setup-primary-button {
+    -fx-background-color: linear-gradient(to right, #1d4ed8, #4f46e5, #0ea5e9);
+    -fx-background-radius: 12;
+    -fx-effect: dropshadow(gaussian, rgba(37, 99, 235, 0.28), 14, 0.14, 0, 4);
+}
+.auth-experience-v2 .auth-primary-button:hover,
+.setup-experience-v2 .setup-primary-button:hover {
+    -fx-translate-y: -1.5;
+    -fx-effect: dropshadow(gaussian, rgba(59, 130, 246, 0.42), 18, 0.18, 0, 6);
+}
+.auth-experience-v2 .auth-secondary-button {
+    -fx-background-radius: 11;
+    -fx-border-radius: 11;
+}
+.auth-experience-v2 .auth-secondary-button:hover {
+    -fx-translate-y: -1.0;
+    -fx-effect: dropshadow(gaussian, rgba(59, 130, 246, 0.24), 12, 0.14, 0, 4);
+}
+.auth-experience-v2 .auth-theme-button,
+.setup-experience-v2 .setup-secondary-button {
+    -fx-background-color: rgba(255, 255, 255, 0.64);
+    -fx-border-color: rgba(148, 180, 224, 0.65);
+    -fx-border-width: 1.1;
+    -fx-background-radius: 11;
+    -fx-border-radius: 11;
+}
+.auth-experience-v2 .auth-theme-button:hover,
+.setup-experience-v2 .setup-secondary-button:hover {
+    -fx-background-color: rgba(239, 246, 255, 0.92);
+    -fx-border-color: #3b82f6;
+    -fx-translate-y: -1.0;
+}
+
 
 
 

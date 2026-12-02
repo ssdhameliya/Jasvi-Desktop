@@ -24,6 +24,7 @@ import org.example.service.BrandImagePresenter;
 import org.example.theme.ThemeManager;
 import org.example.util.AppDialogRenderer;
 import org.example.util.AppDialogService;
+import org.example.util.Auth3dMotionSupport;
 import org.example.util.ButtonAction;
 import org.example.util.SceneManager;
 import org.example.util.SearchableComboBoxHelper;
@@ -95,6 +96,13 @@ public class LoginController implements ScreenLifecycle {
     private boolean passwordFirstKeyLogged;
     private boolean passwordFirstTextLogged;
     private long passwordFocusNanos;
+    private volatile boolean loginLockedByLicense;
+    private volatile boolean adminBootstrapDialogOpen;
+    private volatile boolean initialAdminBootstrapPrompted;
+    private volatile org.example.api.licensing.LicenseApiClient.LicenseStatusDto currentLicenseStatus;
+    private volatile org.example.api.setup.SetupApiClient.SetupStatusDto currentSetupStatus;
+
+    record LoginLicenseGateDecision(boolean lockStandardControls, boolean openAdminBootstrapModal, boolean errorTone, String bannerMessage) {}
 
     @FXML public void initialize() {
         if (lblVersion != null) lblVersion.setText("Version " + BuildInfo.version());
@@ -151,6 +159,7 @@ public class LoginController implements ScreenLifecycle {
 
         restoreRememberedLogin();
         loadLoginRoles();
+        refreshLicenseAndSetupGate(false);
 
         txtOtp.setDisable(true);
         UiActionIcons.apply(btnLogin, ButtonAction.LOGIN);
@@ -377,8 +386,12 @@ public class LoginController implements ScreenLifecycle {
             txtOtp.clear();
             txtOtp.setDisable(false);
             if (otpPanel != null) {
-                otpPanel.setManaged(true);
-                otpPanel.setVisible(true);
+                if (!otpPanel.isVisible()) {
+                    Auth3dMotionSupport.transitionPanels(null, otpPanel);
+                } else {
+                    otpPanel.setManaged(true);
+                    otpPanel.setVisible(true);
+                }
             }
             txtOtp.requestFocus();
             btnLogin.setText("VERIFY MFA");
@@ -818,13 +831,16 @@ public class LoginController implements ScreenLifecycle {
             txtOtp.setPromptText("Enter current 6-digit authenticator code");
         }
         if (btnResendOtp != null) {
-            boolean helpAvailable = !role.isBlank() || mfaPending || enrollmentPending;
+            boolean helpAvailable = !loginLockedByLicense && (!role.isBlank() || mfaPending || enrollmentPending);
             btnResendOtp.setDisable(!helpAvailable);
             if (enrollmentPending) {
                 btnResendOtp.setText("View QR Code");
             } else {
                 btnResendOtp.setText("Get Help");
             }
+        }
+        if (loginLockedByLicense && btnLogin != null) {
+            btnLogin.setDisable(true);
         }
         if (enrollmentPending) {
             btnLogin.setText("SCAN QR & VERIFY");
@@ -1003,26 +1019,12 @@ public class LoginController implements ScreenLifecycle {
     }
 
     private void showLoginPanel() {
-        if (loginPanel != null) {
-            loginPanel.setManaged(true);
-            loginPanel.setVisible(true);
-        }
-        if (resetPanel != null) {
-            resetPanel.setManaged(false);
-            resetPanel.setVisible(false);
-        }
+        Auth3dMotionSupport.transitionPanels(resetPanel, loginPanel);
         installLoginFocusOrder();
     }
 
     private void showResetPanel() {
-        if (loginPanel != null) {
-            loginPanel.setManaged(false);
-            loginPanel.setVisible(false);
-        }
-        if (resetPanel != null) {
-            resetPanel.setManaged(true);
-            resetPanel.setVisible(true);
-        }
+        Auth3dMotionSupport.transitionPanels(loginPanel, resetPanel);
         WorkflowFocusManager.install(java.util.List.of(
                 txtResetIdentity, txtResetCaptcha, btnRefreshResetCaptcha, btnSendResetOtp,
                 txtResetOtp, txtResetTotp, txtNewPassword, txtConfirmPassword,
@@ -1058,18 +1060,20 @@ public class LoginController implements ScreenLifecycle {
                 }
             }
             cmbRole.getItems().setAll(loginRoleCodes.keySet());
-            cmbRole.setDisable(false);
+            cmbRole.setDisable(loginLockedByLicense);
             restoreRememberedRole();
             if (cmbRole.getItems().isEmpty()) {
                 showFieldError(cmbRole, lblRoleError, "No active roles are available in Role Master.");
                 message("No active login roles are available. Ask an administrator to check Role Master.", true);
             }
             updateLoginMode();
+            applyLicenseGateUiState();
         }, failure -> {
             loginRoleCodes.clear();
             cmbRole.getItems().clear();
-            cmbRole.setDisable(false);
+            cmbRole.setDisable(loginLockedByLicense);
             updateLoginMode();
+            applyLicenseGateUiState();
             showFieldError(cmbRole, lblRoleError, "Unable to load Role Master.");
             message("Unable to load login roles from the server: " +
                     (failure.getMessage() == null ? "Role Master is unavailable." : failure.getMessage()), true);
@@ -1139,6 +1143,226 @@ public class LoginController implements ScreenLifecycle {
 
     @FXML private void openLicenseActivation() {
         LicenseRenewalDialogController.show(txtPassword != null && txtPassword.getScene() != null ? txtPassword.getScene().getWindow() : null);
+        refreshLicenseAndSetupGate(true);
+    }
+
+    static LoginLicenseGateDecision evaluateLoginLicenseGate(
+            org.example.api.licensing.LicenseApiClient.LicenseStatusDto licenseStatus,
+            org.example.api.setup.SetupApiClient.SetupStatusDto setupStatus) {
+        boolean adminMissing = setupStatus != null && setupStatus.requiresAdminSetup();
+        if (licenseStatus == null) {
+            if (adminMissing) {
+                return new LoginLicenseGateDecision(
+                        true,
+                        false,
+                        true,
+                        "License activation required before Administrator setup or login. Click 'Terminal License & Machine Activation' below.");
+            }
+            return new LoginLicenseGateDecision(false, false, false, null);
+        }
+        boolean activeLicense = licenseStatus.isWriteAllowed();
+        boolean expiredWithExistingAdmin = "EXPIRED".equalsIgnoreCase(licenseStatus.status()) && !adminMissing;
+        if (!activeLicense && !expiredWithExistingAdmin) {
+            return new LoginLicenseGateDecision(
+                    true,
+                    false,
+                    true,
+                    "Terminal license required before creating an Administrator account or signing in. "
+                            + "Click 'Terminal License & Machine Activation' below to raise a purchase request or apply your license.");
+        }
+        if (activeLicense && adminMissing) {
+            return new LoginLicenseGateDecision(
+                    true,
+                    true,
+                    false,
+                    "Active license verified! Create your primary Administrator account to unlock sign-in.");
+        }
+        return new LoginLicenseGateDecision(false, false, false, null);
+    }
+
+    private void refreshLicenseAndSetupGate(boolean promptAdminIfReady) {
+        record GateSnapshot(org.example.api.licensing.LicenseApiClient.LicenseStatusDto license,
+                            org.example.api.setup.SetupApiClient.SetupStatusDto setup) {}
+        UiTaskExecutor.submitLatest(
+                "login-license-gate",
+                () -> {
+                    org.example.api.licensing.LicenseApiClient.LicenseStatusDto lic = null;
+                    org.example.api.setup.SetupApiClient.SetupStatusDto setup = null;
+                    try {
+                        lic = new org.example.api.licensing.LicenseApiClient().getStatus();
+                    } catch (Exception ignored) {}
+                    try {
+                        setup = new org.example.api.setup.SetupApiClient().fetchStatus();
+                    } catch (Exception ignored) {}
+                    return new GateSnapshot(lic, setup);
+                },
+                snapshot -> {
+                    if (snapshot == null) return;
+                    this.currentLicenseStatus = snapshot.license();
+                    this.currentSetupStatus = snapshot.setup();
+                    LoginLicenseGateDecision decision = applyLicenseGateUiState();
+                    if (decision != null && decision.openAdminBootstrapModal()
+                            && !adminBootstrapDialogOpen
+                            && (promptAdminIfReady || !initialAdminBootstrapPrompted)) {
+                        initialAdminBootstrapPrompted = true;
+                        showCreatePrimaryAdminDialog();
+                    }
+                },
+                err -> {}
+        );
+    }
+
+    private LoginLicenseGateDecision applyLicenseGateUiState() {
+        LoginLicenseGateDecision decision = evaluateLoginLicenseGate(currentLicenseStatus, currentSetupStatus);
+        boolean wasLocked = this.loginLockedByLicense;
+        boolean locked = decision.lockStandardControls();
+        this.loginLockedByLicense = locked;
+
+        if (txtUsername != null) txtUsername.setDisable(locked);
+        if (txtPassword != null) txtPassword.setDisable(locked);
+        if (cmbRole != null) cmbRole.setDisable(locked || loginRoleCodes.isEmpty());
+        if (chkRemember != null) chkRemember.setDisable(locked);
+        if (btnLogin != null) btnLogin.setDisable(locked);
+        if (btnRegister != null) btnRegister.setDisable(locked);
+        if (btnForgotPassword != null) btnForgotPassword.setDisable(locked);
+        if (btnResendOtp != null && locked) btnResendOtp.setDisable(true);
+        if (btnEmailSettings != null && !ConfigManager.isSharedClient()) btnEmailSettings.setDisable(locked);
+        if (btnLicenseActivation != null) btnLicenseActivation.setDisable(false);
+
+        if (locked && decision.bannerMessage() != null && !decision.bannerMessage().isBlank()) {
+            message(decision.bannerMessage(), decision.errorTone());
+        } else if (!locked && wasLocked) {
+            message("Terminal license active. Please sign in to continue.", false);
+            updateLoginMode();
+        }
+        return decision;
+    }
+
+    private void showCreatePrimaryAdminDialog() {
+        if (adminBootstrapDialogOpen) return;
+        adminBootstrapDialogOpen = true;
+        try {
+            OwnedDialog<Boolean> dialog = new OwnedDialog<>(btnLicenseActivation != null ? btnLicenseActivation : rootPane);
+            dialog.setTitle("Create Primary Administrator");
+            dialog.setHeaderText("Terminal license active — set up your company's first Administrator account");
+            AppDialogRenderer.configureCompact(dialog, "security");
+
+            ButtonType cancelBtn = ButtonType.CANCEL;
+            ButtonType createBtn = new ButtonType("Create Admin & Unlock", ButtonBar.ButtonData.OK_DONE);
+            dialog.getDialogPane().getButtonTypes().addAll(cancelBtn, createBtn);
+
+            TextField txtName = new TextField();
+            txtName.setPromptText("Full name (e.g. Rajesh Shah)");
+            txtName.getStyleClass().add("auth-input");
+
+            TextField txtUser = new TextField("admin");
+            txtUser.setPromptText("Administrator username");
+            txtUser.getStyleClass().add("auth-input");
+
+            TextField txtMail = new TextField(ConfigManager.get("company.email", "").trim());
+            txtMail.setPromptText("Administrator email");
+            txtMail.getStyleClass().add("auth-input");
+
+            PasswordField txtPass = new PasswordField();
+            txtPass.setPromptText("8+ characters with a letter and number");
+            txtPass.getStyleClass().add("auth-input");
+
+            PasswordField txtConf = new PasswordField();
+            txtConf.setPromptText("Confirm administrator password");
+            txtConf.getStyleClass().add("auth-input");
+
+            Label lblErr = new Label();
+            lblErr.getStyleClass().add("field-error");
+            lblErr.setWrapText(true);
+            lblErr.setVisible(false);
+            lblErr.setManaged(false);
+
+            javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+            grid.setHgap(12);
+            grid.setVgap(10);
+            grid.setPadding(new javafx.geometry.Insets(16, 20, 12, 20));
+            grid.add(new Label("Full Name *:"), 0, 0);
+            grid.add(txtName, 1, 0);
+            grid.add(new Label("Username *:"), 0, 1);
+            grid.add(txtUser, 1, 1);
+            grid.add(new Label("Email *:"), 0, 2);
+            grid.add(txtMail, 1, 2);
+            grid.add(new Label("Password *:"), 0, 3);
+            grid.add(txtPass, 1, 3);
+            grid.add(new Label("Confirm *:"), 0, 4);
+            grid.add(txtConf, 1, 4);
+
+            VBox body = new VBox(10, grid, lblErr);
+            dialog.getDialogPane().setContent(body);
+
+            Button btnOk = (Button) dialog.getDialogPane().lookupButton(createBtn);
+            UiActionIcons.apply(btnOk, "security", "Create primary administrator account");
+            btnOk.addEventFilter(javafx.event.ActionEvent.ACTION, ev -> {
+                ev.consume();
+                String fullName = txtName.getText() == null ? "" : txtName.getText().trim();
+                String username = txtUser.getText() == null ? "" : txtUser.getText().trim();
+                String email = txtMail.getText() == null ? "" : txtMail.getText().trim();
+                String pass = txtPass.getText() == null ? "" : txtPass.getText();
+                String conf = txtConf.getText() == null ? "" : txtConf.getText();
+                String err = null;
+                if (fullName.isBlank()) err = "Administrator full name is required.";
+                else if (username.isBlank()) err = "Administrator username is required.";
+                else if (email.isBlank() || !email.contains("@")) err = "A valid administrator email address is required.";
+                else if (pass.length() < 8 || !pass.matches(".*[A-Za-z].*") || !pass.matches(".*[0-9].*"))
+                    err = "Password must be at least 8 characters with at least one letter and one number.";
+                else if (!pass.equals(conf)) err = "Passwords do not match.";
+                if (err != null) {
+                    lblErr.setText(err);
+                    lblErr.setVisible(true);
+                    lblErr.setManaged(true);
+                    return;
+                }
+                lblErr.setVisible(false);
+                lblErr.setManaged(false);
+                btnOk.setDisable(true);
+                String company = ConfigManager.get("company.name", "").trim();
+                if (company.isBlank() && currentLicenseStatus != null && currentLicenseStatus.companyName() != null) {
+                    company = currentLicenseStatus.companyName().trim();
+                }
+                if (company.isBlank()) company = "Registered Company";
+                String finalCompany = company;
+                UiTaskExecutor.submitAction(
+                        "create-primary-admin",
+                        () -> {
+                            new org.example.api.setup.SetupApiClient().bootstrap(
+                                    finalCompany,
+                                    ConfigManager.get("company.phone", ""),
+                                    ConfigManager.get("company.email", ""),
+                                    ConfigManager.get("company.gstin", ""),
+                                    ConfigManager.get("company.address", ""),
+                                    fullName, username, email, pass
+                            );
+                            return true;
+                        },
+                        ok -> {
+                            ConfigManager.setWithoutSaving("setup.completed", "true");
+                            ConfigManager.save();
+                            dialog.setResult(Boolean.TRUE);
+                            dialog.close();
+                            if (txtUsername != null) txtUsername.setText(username);
+                            if (txtPassword != null) txtPassword.clear();
+                            loadLoginRoles();
+                            refreshLicenseAndSetupGate(false);
+                            message("Primary Administrator '" + username + "' created! Please sign in.", false);
+                        },
+                        ex -> {
+                            btnOk.setDisable(false);
+                            lblErr.setText(ex.getMessage() == null ? "Could not create administrator account." : ex.getMessage());
+                            lblErr.setVisible(true);
+                            lblErr.setManaged(true);
+                        }
+                );
+            });
+            javafx.application.Platform.runLater(txtName::requestFocus);
+            dialog.showAndWait();
+        } finally {
+            adminBootstrapDialogOpen = false;
+        }
     }
 
     private void installLiveClear(TextInputControl field, Label error) {

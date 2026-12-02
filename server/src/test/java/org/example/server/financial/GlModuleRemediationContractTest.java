@@ -286,4 +286,81 @@ class GlModuleRemediationContractTest {
         assertEquals(508L, gl.getAccountIdOrDefault("5080", "Office Rent & Utilities", "EXPENSE"));
         assertEquals(508L, gl.getAccountIdOrDefault("5080", "Office Rent & Utilities", "EXPENSE"));
     }
+
+    @Test
+    void allTimeStatementsUseLedgerLinesNotStaleCurrentBalanceAndMatchFilteredPeriod() {
+        ChartOfAccountsRepository coaRepo = mock(ChartOfAccountsRepository.class);
+        JournalEntryRepository jeRepo = mock(JournalEntryRepository.class);
+        JournalLineRepository jlRepo = mock(JournalLineRepository.class);
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+
+        ChartOfAccountsEntity cash = new ChartOfAccountsEntity();
+        cash.setId(1L);
+        cash.setAccountCode("1010");
+        cash.setAccountName("Cash on Hand");
+        cash.setAccountType("ASSET");
+        cash.setOpeningBalance(BigDecimal.ZERO);
+        cash.setCurrentBalance(new BigDecimal("-99999.00")); // Deliberately drifted cache
+        cash.setIsActive(true);
+
+        ChartOfAccountsEntity sales = new ChartOfAccountsEntity();
+        sales.setId(2L);
+        sales.setAccountCode("4010");
+        sales.setAccountName("Domestic Sales Revenue");
+        sales.setAccountType("REVENUE");
+        sales.setOpeningBalance(BigDecimal.ZERO);
+        sales.setCurrentBalance(new BigDecimal("-3000000.00")); // Deliberately drifted cache
+        sales.setIsActive(true);
+
+        when(coaRepo.findAllByOrderByAccountCodeAsc()).thenReturn(List.of(cash, sales));
+        when(jdbc.queryForList(anyString(), any(Object[].class))).thenReturn(List.of(
+                Map.of("account_id", 1L, "dr", new BigDecimal("5000.00"), "cr", BigDecimal.ZERO),
+                Map.of("account_id", 2L, "dr", BigDecimal.ZERO, "cr", new BigDecimal("5000.00"))
+        ));
+
+        GeneralLedgerService gl = new GeneralLedgerService(coaRepo, jeRepo, jlRepo, jdbc);
+        var tb = gl.getTrialBalance();
+        var pl = gl.getProfitAndLoss(null, null);
+        var bs = gl.getBalanceSheet(null);
+        var fs = gl.getFinancialStatements();
+
+        assertEquals(0, new BigDecimal("5000.00").compareTo(tb.get(0).debitAmount()));
+        assertEquals(0, new BigDecimal("5000.00").compareTo(tb.get(1).creditAmount()));
+        assertEquals(0, new BigDecimal("5000.00").compareTo(pl.totalRevenue()));
+        assertEquals(0, new BigDecimal("5000.00").compareTo(bs.totalAssets()));
+        assertTrue(bs.balanced(), "All-time Balance Sheet must tally from journal_line");
+        assertEquals(0, pl.totalRevenue().compareTo(fs.totalRevenue()));
+        assertEquals(0, bs.totalAssets().compareTo(fs.totalAssets()));
+    }
+
+    @Test
+    void cancellingReversedJournalEntryLeavesZeroNetCurrentBalance() {
+        ChartOfAccountsRepository coaRepo = mock(ChartOfAccountsRepository.class);
+        JournalEntryRepository jeRepo = mock(JournalEntryRepository.class);
+        JournalLineRepository jlRepo = mock(JournalLineRepository.class);
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+
+        ChartOfAccountsEntity sales = new ChartOfAccountsEntity();
+        sales.setId(2L);
+        sales.setAccountCode("4010");
+        sales.setAccountName("Domestic Sales Revenue");
+        sales.setAccountType("REVENUE");
+        sales.setCurrentBalance(BigDecimal.ZERO); // Original +1000 and Reversal -1000 already netted to 0
+
+        when(coaRepo.findById(2L)).thenReturn(Optional.of(sales));
+        when(jdbc.queryForList(contains("WHERE reference_type = ? AND reference_id = ?"), eq("SALE"), eq(77L)))
+                .thenReturn(List.of(Map.of("id", 10L, "entry_date", LocalDate.of(2026, 4, 10), "status", "REVERSED")));
+        when(jdbc.queryForList(contains("WHERE reference_type = ? AND reference_id = ?"), eq("JOURNAL_REVERSAL"), eq(10L)))
+                .thenReturn(List.of(Map.of("id", 11L, "entry_date", LocalDate.of(2026, 4, 11), "status", "POSTED")));
+        when(jdbc.queryForList(contains("FROM journal_line WHERE journal_entry_id = ?"), eq(10L)))
+                .thenReturn(List.of(Map.of("account_id", 2L, "debit_amount", BigDecimal.ZERO, "credit_amount", new BigDecimal("1000.00"))));
+        when(jdbc.queryForList(contains("FROM journal_line WHERE journal_entry_id = ?"), eq(11L)))
+                .thenReturn(List.of(Map.of("account_id", 2L, "debit_amount", new BigDecimal("1000.00"), "credit_amount", BigDecimal.ZERO)));
+
+        GeneralLedgerService gl = new GeneralLedgerService(coaRepo, jeRepo, jlRepo, jdbc);
+        gl.cancelJournalEntriesForReference("SALE", 77L, "tester");
+
+        assertEquals(0, BigDecimal.ZERO.compareTo(sales.getCurrentBalance()),
+                "Cancelling a REVERSED entry + its contra reversal must leave current_balance unchanged at 0");
+    }
 }

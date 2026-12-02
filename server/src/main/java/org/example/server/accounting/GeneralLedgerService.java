@@ -523,36 +523,10 @@ public class GeneralLedgerService {
     @Transactional(readOnly = true)
     public List<GeneralLedgerDtos.TrialBalanceItemDto> getTrialBalance(LocalDate fromDate, LocalDate toDate) {
         List<ChartOfAccountsEntity> accounts = coaRepository.findAllByOrderByAccountCodeAsc();
-        if (fromDate == null && toDate == null) {
-            List<GeneralLedgerDtos.TrialBalanceItemDto> tb = new ArrayList<>();
-            for (ChartOfAccountsEntity acc : accounts) {
-                BigDecimal open = acc.getOpeningBalance() != null ? acc.getOpeningBalance() : BigDecimal.ZERO;
-                BigDecimal current = acc.getCurrentBalance() != null ? acc.getCurrentBalance() : BigDecimal.ZERO;
-                if (!Boolean.TRUE.equals(acc.getIsActive()) && open.compareTo(BigDecimal.ZERO) == 0 && current.compareTo(BigDecimal.ZERO) == 0) {
-                    continue;
-                }
-                BigDecimal debit = BigDecimal.ZERO;
-                BigDecimal credit = BigDecimal.ZERO;
-                if (isDebitNormal(acc.getAccountType())) {
-                    if (current.compareTo(BigDecimal.ZERO) >= 0) debit = current;
-                    else credit = current.abs();
-                } else {
-                    if (current.compareTo(BigDecimal.ZERO) >= 0) credit = current;
-                    else debit = current.abs();
-                }
-                tb.add(new GeneralLedgerDtos.TrialBalanceItemDto(
-                        acc.getAccountCode(), acc.getAccountName(), acc.getAccountType(),
-                        open, debit, credit, current
-                ));
-            }
-            return tb;
-        }
-
-        LocalDate start = fromDate != null ? fromDate : LocalDate.of(2000, 1, 1);
-        LocalDate end = toDate != null ? toDate : LocalDate.of(2099, 12, 31);
-
-        Map<Long, BigDecimal[]> priorMap = loadAccountMovementSums(null, start.minusDays(1));
-        Map<Long, BigDecimal[]> periodMap = loadAccountMovementSums(start, end);
+        Map<Long, BigDecimal[]> priorMap = fromDate != null
+                ? loadAccountMovementSums(null, fromDate.minusDays(1))
+                : Map.of();
+        Map<Long, BigDecimal[]> periodMap = loadAccountMovementSums(fromDate, toDate);
 
         List<GeneralLedgerDtos.TrialBalanceItemDto> tb = new ArrayList<>();
         for (ChartOfAccountsEntity acc : accounts) {
@@ -690,9 +664,7 @@ public class GeneralLedgerService {
     @Transactional(readOnly = true)
     public GeneralLedgerDtos.ProfitAndLossResponse getProfitAndLoss(LocalDate fromDate, LocalDate toDate) {
         List<ChartOfAccountsEntity> accounts = coaRepository.findAllByOrderByAccountCodeAsc();
-        Map<Long, BigDecimal[]> periodMap = (fromDate != null || toDate != null)
-                ? loadAccountMovementSums(fromDate, toDate)
-                : null;
+        Map<Long, BigDecimal[]> periodMap = loadAccountMovementSums(fromDate, toDate);
 
         List<GeneralLedgerDtos.ProfitAndLossLineDto> revenues = new ArrayList<>();
         List<GeneralLedgerDtos.ProfitAndLossLineDto> directExpenses = new ArrayList<>();
@@ -704,13 +676,8 @@ public class GeneralLedgerService {
         for (ChartOfAccountsEntity acc : accounts) {
             String type = acc.getAccountType() == null ? "" : acc.getAccountType().toUpperCase(Locale.ROOT);
             if (!"REVENUE".equals(type) && !"EXPENSE".equals(type)) continue;
-            BigDecimal amt;
-            if (periodMap != null) {
-                BigDecimal[] m = periodMap.getOrDefault(acc.getId(), new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
-                amt = "REVENUE".equals(type) ? m[1].subtract(m[0]) : m[0].subtract(m[1]);
-            } else {
-                amt = acc.getCurrentBalance() != null ? acc.getCurrentBalance() : BigDecimal.ZERO;
-            }
+            BigDecimal[] m = periodMap.getOrDefault(acc.getId(), new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+            BigDecimal amt = "REVENUE".equals(type) ? m[1].subtract(m[0]) : m[0].subtract(m[1]);
             if (amt.compareTo(BigDecimal.ZERO) == 0) continue;
             GeneralLedgerDtos.ProfitAndLossLineDto line = new GeneralLedgerDtos.ProfitAndLossLineDto(
                     acc.getAccountCode(), acc.getAccountName(),
@@ -745,7 +712,7 @@ public class GeneralLedgerService {
     @Transactional(readOnly = true)
     public GeneralLedgerDtos.BalanceSheetResponse getBalanceSheet(LocalDate asOfDate) {
         List<ChartOfAccountsEntity> accounts = coaRepository.findAllByOrderByAccountCodeAsc();
-        Map<Long, BigDecimal[]> upToMap = asOfDate != null ? loadAccountMovementSums(null, asOfDate) : null;
+        Map<Long, BigDecimal[]> upToMap = loadAccountMovementSums(null, asOfDate);
 
         List<GeneralLedgerDtos.BalanceSheetLineDto> assets = new ArrayList<>();
         List<GeneralLedgerDtos.BalanceSheetLineDto> liabilities = new ArrayList<>();
@@ -758,14 +725,9 @@ public class GeneralLedgerService {
 
         for (ChartOfAccountsEntity acc : accounts) {
             String type = acc.getAccountType() == null ? "" : acc.getAccountType().toUpperCase(Locale.ROOT);
-            BigDecimal bal;
-            if (upToMap != null) {
-                BigDecimal baseOpen = acc.getOpeningBalance() != null ? acc.getOpeningBalance() : BigDecimal.ZERO;
-                BigDecimal[] m = upToMap.getOrDefault(acc.getId(), new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
-                bal = isDebitNormal(type) ? baseOpen.add(m[0]).subtract(m[1]) : baseOpen.add(m[1]).subtract(m[0]);
-            } else {
-                bal = acc.getCurrentBalance() != null ? acc.getCurrentBalance() : BigDecimal.ZERO;
-            }
+            BigDecimal baseOpen = acc.getOpeningBalance() != null ? acc.getOpeningBalance() : BigDecimal.ZERO;
+            BigDecimal[] m = upToMap.getOrDefault(acc.getId(), new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+            BigDecimal bal = isDebitNormal(type) ? baseOpen.add(m[0]).subtract(m[1]) : baseOpen.add(m[1]).subtract(m[0]);
             if (bal.compareTo(BigDecimal.ZERO) == 0 && !Set.of("ASSET", "LIABILITY", "EQUITY").contains(type)) continue;
             switch (type) {
                 case "ASSET" -> {
@@ -804,30 +766,6 @@ public class GeneralLedgerService {
 
     @Transactional(readOnly = true)
     public GeneralLedgerDtos.FinancialStatementDto getFinancialStatements(LocalDate fromDate, LocalDate toDate) {
-        if (fromDate == null && toDate == null) {
-            List<ChartOfAccountsEntity> accounts = coaRepository.findAllByOrderByAccountCodeAsc();
-            BigDecimal totalRevenue = BigDecimal.ZERO;
-            BigDecimal totalExpense = BigDecimal.ZERO;
-            BigDecimal totalAssets = BigDecimal.ZERO;
-            BigDecimal totalLiabilities = BigDecimal.ZERO;
-            BigDecimal totalEquity = BigDecimal.ZERO;
-
-            for (ChartOfAccountsEntity acc : accounts) {
-                BigDecimal bal = acc.getCurrentBalance() != null ? acc.getCurrentBalance() : BigDecimal.ZERO;
-                switch (acc.getAccountType().toUpperCase(Locale.ROOT)) {
-                    case "REVENUE" -> totalRevenue = totalRevenue.add(bal);
-                    case "EXPENSE" -> totalExpense = totalExpense.add(bal);
-                    case "ASSET" -> totalAssets = totalAssets.add(bal);
-                    case "LIABILITY" -> totalLiabilities = totalLiabilities.add(bal);
-                    case "EQUITY" -> totalEquity = totalEquity.add(bal);
-                }
-            }
-
-            BigDecimal netProfit = totalRevenue.subtract(totalExpense);
-            return new GeneralLedgerDtos.FinancialStatementDto(
-                    totalRevenue, totalExpense, netProfit, totalAssets, totalLiabilities, totalEquity
-            );
-        }
         GeneralLedgerDtos.ProfitAndLossResponse pl = getProfitAndLoss(fromDate, toDate);
         GeneralLedgerDtos.BalanceSheetResponse bs = getBalanceSheet(toDate);
         BigDecimal totalExpense = pl.totalDirectExpense().add(pl.totalIndirectExpense());
@@ -1052,29 +990,11 @@ public class GeneralLedgerService {
             for (Map<String, Object> existing : existingEntries) {
                 Long eId = ((Number) existing.get("id")).longValue();
                 String status = Objects.toString(existing.get("status"), "").toUpperCase(Locale.ROOT);
-                // Only subtract current_balance for live POSTED vouchers (DRAFT never moved balances; REVERSED already has a contra entry).
+                // Reverse current_balance for live POSTED vouchers and for REVERSED originals whose contra JOURNAL_REVERSAL is also cancelled.
                 if ("POSTED".equals(status)) {
-                    List<Map<String, Object>> lines = jdbc.queryForList(
-                            "SELECT account_id, debit_amount, credit_amount FROM journal_line WHERE journal_entry_id = ?", eId
-                    );
-                    for (Map<String, Object> l : lines) {
-                        Long accId = ((Number) l.get("account_id")).longValue();
-                        BigDecimal deb = toBigDecimal(l.get("debit_amount"));
-                        BigDecimal cred = toBigDecimal(l.get("credit_amount"));
-                        Optional<ChartOfAccountsEntity> accOpt = coaRepository.findById(accId);
-                        if (accOpt.isPresent()) {
-                            ChartOfAccountsEntity acc = accOpt.get();
-                            BigDecimal cur = acc.getCurrentBalance() != null ? acc.getCurrentBalance() : BigDecimal.ZERO;
-                            if (isDebitNormal(acc.getAccountType())) {
-                                acc.setCurrentBalance(cur.subtract(deb).add(cred));
-                            } else {
-                                acc.setCurrentBalance(cur.subtract(cred).add(deb));
-                            }
-                            coaRepository.save(acc);
-                        }
-                    }
+                    reverseBalanceImpactForEntry(eId);
                 } else if ("REVERSED".equals(status)) {
-                    // Cancel any linked contra reversal entry atomically as well without distorting net balance
+                    reverseBalanceImpactForEntry(eId);
                     cancelJournalEntriesForReference("JOURNAL_REVERSAL", eId, user);
                 }
                 jdbc.update("UPDATE journal_entry SET status = 'CANCELLED', updated_by = ?, updated_at = NOW() WHERE id = ?",
@@ -1084,6 +1004,28 @@ public class GeneralLedgerService {
             throw locked;
         } catch (Exception e) {
             java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "Error cancelling journal entry: " + e.getMessage(), e);
+        }
+    }
+
+    private void reverseBalanceImpactForEntry(Long entryId) {
+        List<Map<String, Object>> lines = jdbc.queryForList(
+                "SELECT account_id, debit_amount, credit_amount FROM journal_line WHERE journal_entry_id = ?", entryId
+        );
+        for (Map<String, Object> l : lines) {
+            Long accId = ((Number) l.get("account_id")).longValue();
+            BigDecimal deb = toBigDecimal(l.get("debit_amount"));
+            BigDecimal cred = toBigDecimal(l.get("credit_amount"));
+            Optional<ChartOfAccountsEntity> accOpt = coaRepository.findById(accId);
+            if (accOpt.isPresent()) {
+                ChartOfAccountsEntity acc = accOpt.get();
+                BigDecimal cur = acc.getCurrentBalance() != null ? acc.getCurrentBalance() : BigDecimal.ZERO;
+                if (isDebitNormal(acc.getAccountType())) {
+                    acc.setCurrentBalance(cur.subtract(deb).add(cred));
+                } else {
+                    acc.setCurrentBalance(cur.subtract(cred).add(deb));
+                }
+                coaRepository.save(acc);
+            }
         }
     }
 

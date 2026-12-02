@@ -803,6 +803,134 @@ public final class NotificationTemplateCatalog {
                             💳 *Amount / Ref:* {AmountPaid} • {UtrReference}
 
                             Thank you for continuing with {IssuerBrand}!"""
+            ),
+            new TemplateSpec(
+                    "superadmin_purchase_request", "License Purchase & Upgrade Request Alert", Category.PLATFORM_LICENSING, true, false, true, true,
+                    List.of("{CompanyName}", "{MachineId}", "{RequestType}", "{CurrentTier}", "{RequestedTier}", "{RequestedDays}", "{ContactPerson}", "{Phone}", "{Email}", "{AmountPaid}", "{UtrReference}", "{IssuerBrand}"),
+                    "License Request ({RequestType}): {CompanyName} -> {RequestedTier}",
+                    """
+                            A client workstation submitted a license request to {IssuerBrand}:
+
+                            • Company Name: {CompanyName}
+                            • Terminal / Machine ID: {MachineId}
+                            • Request Type: {RequestType}
+                            • Current Active Tier: {CurrentTier}
+                            • Requested Tier: {RequestedTier} ({RequestedDays} Days)
+                            • Contact Person: {ContactPerson}
+                            • Phone / WhatsApp: {Phone}
+                            • Email: {Email}
+                            • Declared Amount: {AmountPaid}
+                            • UTR / Reference: {UtrReference}
+
+                            Open Platform Client Registry in {IssuerBrand} Desktop to verify payment and approve.""",
+                    null
+            ),
+            new TemplateSpec(
+                    "superadmin_admin_bootstrap", "New Workstation Admin Bootstrap Alert", Category.PLATFORM_LICENSING, true, false, true, true,
+                    List.of("{CompanyName}", "{MachineId}", "{AdminName}", "{Username}", "{AdminEmail}", "{Phone}", "{CompanyGstin}", "{IssuerBrand}"),
+                    "New Workstation Admin Created: {CompanyName} ({MachineId})",
+                    """
+                            A licensed client workstation completed Administrator onboarding in {IssuerBrand}:
+
+                            • Company Name: {CompanyName}
+                            • Company GSTIN: {CompanyGstin}
+                            • Terminal / Machine ID: {MachineId}
+                            • Primary Administrator: {AdminName} ({Username})
+                            • Admin Email: {AdminEmail}
+                            • Contact Phone: {Phone}""",
+                    null
+            ),
+            new TemplateSpec(
+                    "registration_admin_approval_request", "New User Registration Approval (Online Link)", Category.AUTH_SECURITY, true, true, true, false,
+                    List.of("{CompanyName}", "{FullName}", "{Username}", "{Email}", "{Phone}", "{RequestedRole}", "{ReviewUrl}", "{SubmittedAt}", "{Signature}"),
+                    "[{CompanyName}] Action Required: Approve New User {FullName} ({Username})",
+                    """
+                            Dear Administrator,
+
+                            A new workstation user has verified both email OTP and authenticator MFA and is awaiting your approval:
+
+                            • Applicant: {FullName} ({Username})
+                            • Email: {Email}
+                            • Phone: {Phone}
+                            • Requested Role: {RequestedRole}
+                            • Submitted At: {SubmittedAt}
+
+                            Open the secure online approval link below to activate or deny this account without opening the desktop app:
+                            {ReviewUrl}
+
+                            This single-use link expires in 72 hours. You can also manage pending requests inside Administration → Registration Approvals.
+
+                            {Signature}""",
+                    """
+                            *{CompanyName}* — New User Approval Required
+
+                            Applicant: {FullName} ({Username})
+                            Email: {Email}
+                            Phone: {Phone}
+                            Requested Role: {RequestedRole}
+                            Submitted: {SubmittedAt}
+
+                            Tap to review & activate/reject (no ERP login required):
+                            {ReviewUrl}
+
+                            _Link expires in 72 hours._"""
+            ),
+            new TemplateSpec(
+                    "registration_user_approved", "User Account Approved Confirmation", Category.AUTH_SECURITY, true, true, true, false,
+                    List.of("{CompanyName}", "{FullName}", "{Username}", "{AssignedRole}", "{MfaRequirement}", "{ReviewedBy}", "{ReviewedAt}", "{Signature}"),
+                    "[{CompanyName}] Your ERP Account Is Approved ({Username})",
+                    """
+                            Dear {FullName},
+
+                            Great news! Your self-registration request for {CompanyName} ERP has been approved.
+
+                            • Username: {Username}
+                            • Assigned Role: {AssignedRole}
+                            • Security / MFA Mode: {MfaRequirement}
+                            • Approved By: {ReviewedBy}
+                            • Approved At: {ReviewedAt}
+
+                            You may now sign in to Jasvi ERP with your password and security verification.
+
+                            {Signature}""",
+                    """
+                            *{CompanyName}* — Account Approved ✅
+
+                            Hello {FullName},
+                            Your ERP account ({Username}) has been *APPROVED*.
+                            Role: {AssignedRole}
+                            MFA Policy: {MfaRequirement}
+                            Approved By: {ReviewedBy}
+
+                            You can now log in to Jasvi ERP."""
+            ),
+            new TemplateSpec(
+                    "registration_user_rejected", "User Registration Decision Notice", Category.AUTH_SECURITY, true, true, true, false,
+                    List.of("{CompanyName}", "{FullName}", "{Username}", "{RequestedRole}", "{RejectionReason}", "{ReviewedBy}", "{ReviewedAt}", "{Signature}"),
+                    "[{CompanyName}] Update on Your ERP Account Request ({Username})",
+                    """
+                            Dear {FullName},
+
+                            Your self-registration request for {CompanyName} ERP could not be approved at this time.
+
+                            • Username: {Username}
+                            • Requested Role: {RequestedRole}
+                            • Reason / Remarks: {RejectionReason}
+                            • Reviewed By: {ReviewedBy}
+                            • Reviewed At: {ReviewedAt}
+
+                            Please contact your company administrator if you need clarification or wish to submit another request.
+
+                            {Signature}""",
+                    """
+                            *{CompanyName}* — Account Request Not Approved
+
+                            Hello {FullName},
+                            Your ERP registration request ({Username}) was *NOT APPROVED*.
+                            Remarks: {RejectionReason}
+                            Reviewed By: {ReviewedBy}
+
+                            Please contact your company administrator for assistance."""
             )
     );
 
@@ -977,6 +1105,12 @@ public final class NotificationTemplateCatalog {
         tokens.put("RenewalDays", "365");
         tokens.put("AmountPaid", "₹ 4,130.00");
         tokens.put("UtrReference", "UTR2026112700192");
+        tokens.put("RequestType", "Plan Upgrade");
+        tokens.put("CurrentTier", "SILVER");
+        tokens.put("RequestedTier", "GOLD");
+        tokens.put("RequestedDays", "365");
+        tokens.put("ContactPerson", "Ramesh Patel");
+        tokens.put("CompanyGstin", "24ABCDE1234F1Z5");
 
         // Bank Unreconciled Digest
         tokens.put("OpenCount", "12");
@@ -1005,6 +1139,18 @@ public final class NotificationTemplateCatalog {
         tokens.put("CompanyEmail", "sales@example.com");
         tokens.put("CompanyWebsite", "https://example.com");
         tokens.put("CompanyContactLine", "Plot No. 10, Industrial Estate • +91 9800000000 • sales@example.com");
+
+        // Self-Registration Online Approval & End-User Confirmation
+        tokens.put("FullName", "Aarav Mehta");
+        tokens.put("Username", "aarav.mehta");
+        tokens.put("RequestedRole", "SALES");
+        tokens.put("AssignedRole", "SALES");
+        tokens.put("ReviewUrl", "https://erp.example.com/api/auth/registration/review?token=sample");
+        tokens.put("SubmittedAt", safeDate + " 10:15 UTC");
+        tokens.put("MfaRequirement", "Password + Authenticator MFA");
+        tokens.put("ReviewedBy", "Company Admin");
+        tokens.put("ReviewedAt", safeDate + " 10:25 UTC");
+        tokens.put("RejectionReason", "Role verification pending supervisor confirmation");
         return tokens;
     }
 }

@@ -150,7 +150,7 @@ public class SetupWizardController implements ScreenLifecycle {
                     ManagedPostgresRuntime.ensureReady();
                     RuntimeBootstrapper.ensureServerReady();
                 }
-                if (new SetupApiClient().requiresSetup()) {
+                if (new SetupApiClient().requiresSetup() || new SetupApiClient().fetchStatus().requiresAdminSetup()) {
                     throw new IllegalStateException("This workspace does not contain an initialized " + org.example.service.BrandingService.applicationName() + " company/admin database. Select another existing workspace or create a new one.");
                 }
                 WorkspaceManager.markSetupComplete();
@@ -179,6 +179,7 @@ public class SetupWizardController implements ScreenLifecycle {
 
     @FXML private void previous() {
         if (isShared() && index == steps.size() - 1) showStep(0);
+        else if (!isShared() && index == steps.size() - 1) showStep(2);
         else if (index > 0) showStep(index - 1);
     }
 
@@ -186,6 +187,11 @@ public class SetupWizardController implements ScreenLifecycle {
         clearError();
         if (!validateCurrentStep()) return;
         if (index == 0 && isShared()) {
+            prepareSummary();
+            showStep(steps.size() - 1);
+            return;
+        }
+        if (index == 2 && !isShared()) {
             prepareSummary();
             showStep(steps.size() - 1);
             return;
@@ -202,8 +208,12 @@ public class SetupWizardController implements ScreenLifecycle {
         index = newIndex;
         for (int i=0;i<steps.size();i++) {
             boolean active = i == index;
-            steps.get(i).setVisible(active);
-            steps.get(i).setManaged(active);
+            if (active) {
+                org.example.util.Auth3dMotionSupport.transitionPanels(null, steps.get(i));
+            } else {
+                steps.get(i).setVisible(false);
+                steps.get(i).setManaged(false);
+            }
         }
         String[] titles = {"Choose how this PC connects", "Company information", "Email delivery", "Administrator account", "Ready to start"};
         String[] descriptions = {
@@ -215,7 +225,9 @@ public class SetupWizardController implements ScreenLifecycle {
                         ? "Review the company-server connection. No local business workspace or local PostgreSQL database will be created."
                         : "Review your setup. " + org.example.service.BrandingService.applicationName() + " will create the workspace and initialize the local database."
         };
-        lblStep.setText("Step " + (index + 1) + " of " + steps.size());
+        int totalSteps = isShared() ? 2 : 4;
+        int visibleStep = isShared() ? (index == 0 ? 1 : 2) : ((!isShared() && index == steps.size() - 1) ? 4 : index + 1);
+        lblStep.setText("Step " + visibleStep + " of " + totalSteps);
         lblTitle.setText(titles[index]);
         lblDescription.setText(descriptions[index]);
         btnBack.setDisable(index == 0);
@@ -287,7 +299,7 @@ public class SetupWizardController implements ScreenLifecycle {
         lblSummary.setText("Workspace\n" + txtWorkspace.getText().trim()
                 + "\n\nCompany\n" + txtCompanyName.getText().trim()
                 + "\n\nEmail delivery\n" + email
-                + "\n\nAdministrator\n" + txtAdminName.getText().trim() + " (" + txtAdminUsername.getText().trim() + ")"
+                + "\n\nAdministrator\nUnlocked after terminal license activation on the Login screen"
                 + "\n\nThe original workspace is never stored inside the installed application.");
     }
 
@@ -335,11 +347,11 @@ public class SetupWizardController implements ScreenLifecycle {
                 ConfigManager.save();
                 ManagedPostgresRuntime.ensureReady();
                 RuntimeBootstrapper.ensureServerReady();
-                new SetupApiClient().bootstrap(
-                        txtCompanyName.getText().trim(), safe(txtPhone), safe(txtCompanyEmail), safe(txtGstin), safe(txtAddress),
-                        txtAdminName.getText().trim(), txtAdminUsername.getText().trim(), txtAdminEmail.getText().trim(), txtAdminPassword.getText());
+                new SetupApiClient().initializeWorkspace(
+                        txtCompanyName.getText().trim(), safe(txtPhone), safe(txtCompanyEmail), safe(txtGstin), safe(txtAddress));
                 ConfigManager.setWithoutSaving("setup.completed", "true");
                 ConfigManager.save();
+                WorkspaceManager.markSetupComplete();
                 Platform.runLater(() -> {
                     if (onCompleted != null) onCompleted.run(); else SceneManager.showLogin();
                 });

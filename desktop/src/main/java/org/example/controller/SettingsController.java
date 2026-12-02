@@ -164,6 +164,7 @@ public class SettingsController implements ScreenLifecycle {
     @FXML private TextField txtSessionTimeoutMinutes, txtSessionWarningMinutes;
     @FXML private ComboBox<String> cmbMfaPolicy;
     @FXML private CheckBox chkUiDiagnostics, chkSuperAdminMfa;
+    @FXML private ToggleButton tglRegAdminNotifyEmail, tglRegAdminNotifyWhatsapp, tglRegUserNotifyEmail, tglRegUserNotifyWhatsapp;
     @FXML private StackPane securityHeaderIcon;
 
     /* =========================================================
@@ -777,6 +778,10 @@ public class SettingsController implements ScreenLifecycle {
                     chkSuperAdminMfa.getProperties().put("erp.toggle.initialized", true);
                     chkSuperAdminMfa.selectedProperty().addListener((obs, oldV, newV) -> updateSuperAdminMfaSwitchLabel(Boolean.TRUE.equals(newV)));
                 }
+                initRegistrationNotificationToggle(tglRegAdminNotifyEmail, "Admin Email Approval Link");
+                initRegistrationNotificationToggle(tglRegAdminNotifyWhatsapp, "Admin WhatsApp Approval Link");
+                initRegistrationNotificationToggle(tglRegUserNotifyEmail, "Applicant Decision Email");
+                initRegistrationNotificationToggle(tglRegUserNotifyWhatsapp, "Applicant Decision WhatsApp");
                 if (chkUiDiagnostics != null) chkUiDiagnostics.setSelected(UiDiagnostics.isEnabled());
                 if (securityHeaderIcon != null) securityHeaderIcon.getChildren().setAll(IconFactory.icon("security", 22));
                 refreshCloudTelemetry();
@@ -922,7 +927,11 @@ public class SettingsController implements ScreenLifecycle {
                         support.setting("security.session.warning.minutes", "2"),
                         support.setting("security.auth.mfa.policy", "REQUIRED"),
                         SessionService.isSuperAdmin() ? support.setting("security.superadmin.mfa.enabled", "NO") : "NO",
-                        ep, en, sender);
+                        ep, en, sender,
+                        parseSettingBooleanDefaultTrue(support.setting("registration.approval.notifyAdminEmail", "true")),
+                        parseSettingBooleanDefaultTrue(support.setting("registration.approval.notifyAdminWhatsapp", "true")),
+                        parseSettingBooleanDefaultTrue(support.setting("registration.decision.notifyUserEmail", "true")),
+                        parseSettingBooleanDefaultTrue(support.setting("registration.decision.notifyUserWhatsapp", "true")));
             }
             case WORKSPACE -> {
                 var support = new org.example.api.support.SupportApiClient();
@@ -1080,6 +1089,10 @@ public class SettingsController implements ScreenLifecycle {
                     updateSuperAdminMfaSwitchLabel(saEnabled);
                     chkSuperAdminMfa.setDisable(!isSuperAdmin);
                 }
+                applyRegistrationNotificationToggle(tglRegAdminNotifyEmail, "Admin Email Approval Link", value.regNotifyAdminEmail(), editable);
+                applyRegistrationNotificationToggle(tglRegAdminNotifyWhatsapp, "Admin WhatsApp Approval Link", value.regNotifyAdminWhatsapp(), editable);
+                applyRegistrationNotificationToggle(tglRegUserNotifyEmail, "Applicant Decision Email", value.regNotifyUserEmail(), editable);
+                applyRegistrationNotificationToggle(tglRegUserNotifyWhatsapp, "Applicant Decision WhatsApp", value.regNotifyUserWhatsapp(), editable);
                 if (txtWahaEndpoint != null) txtWahaEndpoint.setText(value.wahaEndpoint());
                 if (chkWahaEnabled != null) chkWahaEnabled.setSelected(value.wahaEnabled());
                 populateWhatsappSendersDropdown();
@@ -1135,7 +1148,19 @@ public class SettingsController implements ScreenLifecycle {
     private record WhatsappSettingsSnapshot(String wahaEndpoint, boolean wahaEnabled, String activeSender,
                                             String salesChannel, String purchaseChannel, String quotationChannel,
                                             String disconnectedMessage) { }
-    private record SecuritySettingsSnapshot(String timeout, String warning, String mfaPolicy, String superAdminMfa, String wahaEndpoint, boolean wahaEnabled, String activeSender) { }
+    private record SecuritySettingsSnapshot(
+            String timeout,
+            String warning,
+            String mfaPolicy,
+            String superAdminMfa,
+            String wahaEndpoint,
+            boolean wahaEnabled,
+            String activeSender,
+            boolean regNotifyAdminEmail,
+            boolean regNotifyAdminWhatsapp,
+            boolean regNotifyUserEmail,
+            boolean regNotifyUserWhatsapp
+    ) { }
     private record StorageRetentionSnapshot(String logs, String reports, String exports, String diagnostics, String importResults,
                                             String temp, boolean compressOldLogs) { }
 
@@ -3289,6 +3314,39 @@ private record AssetPreviewRequest(
         if (SessionService.isSuperAdmin() && chkSuperAdminMfa != null) {
             putSetting("security.superadmin.mfa.enabled", chkSuperAdminMfa.isSelected() ? "YES" : "NO");
         }
+        if (tglRegAdminNotifyEmail != null) {
+            putSetting("registration.approval.notifyAdminEmail", Boolean.toString(tglRegAdminNotifyEmail.isSelected()));
+        }
+        if (tglRegAdminNotifyWhatsapp != null) {
+            putSetting("registration.approval.notifyAdminWhatsapp", Boolean.toString(tglRegAdminNotifyWhatsapp.isSelected()));
+        }
+        if (tglRegUserNotifyEmail != null) {
+            putSetting("registration.decision.notifyUserEmail", Boolean.toString(tglRegUserNotifyEmail.isSelected()));
+        }
+        if (tglRegUserNotifyWhatsapp != null) {
+            putSetting("registration.decision.notifyUserWhatsapp", Boolean.toString(tglRegUserNotifyWhatsapp.isSelected()));
+        }
+    }
+
+    private void initRegistrationNotificationToggle(ToggleButton toggle, String labelPrefix) {
+        if (toggle == null || Boolean.TRUE.equals(toggle.getProperties().get("erp.toggle.initialized"))) return;
+        toggle.getProperties().put("erp.toggle.initialized", true);
+        toggle.selectedProperty().addListener((obs, oldV, newV) ->
+                toggle.setText(labelPrefix + (Boolean.TRUE.equals(newV) ? ": ON" : ": OFF")));
+    }
+
+    private void applyRegistrationNotificationToggle(ToggleButton toggle, String labelPrefix, boolean enabled, boolean editable) {
+        if (toggle == null) return;
+        toggle.setSelected(enabled);
+        toggle.setText(labelPrefix + (enabled ? ": ON" : ": OFF"));
+        toggle.setDisable(!editable);
+    }
+
+    private static boolean parseSettingBooleanDefaultTrue(String raw) {
+        if (raw == null || raw.isBlank()) return true;
+        String norm = raw.trim().toLowerCase(Locale.ROOT);
+        if ("false".equals(norm) || "0".equals(norm) || "no".equals(norm) || "off".equals(norm)) return false;
+        return true;
     }
 
     private void updateSuperAdminMfaSwitchLabel(boolean enabled) {

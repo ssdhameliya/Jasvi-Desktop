@@ -49,6 +49,10 @@ public class LicensingApiController {
 
     @GetMapping("/catalog")
     public Map<String, Object> getCatalog() {
+        Map<String, Object> remoteCatalog = registryService.fetchRemoteMasterCatalogIfLocal();
+        if (remoteCatalog != null && !remoteCatalog.isEmpty()) {
+            return remoteCatalog;
+        }
         Map<String, Object> settings = registryService.getCommercialSettings();
         List<Map<String, Object>> plans = registryService.getPlans();
         String supportEmail = String.valueOf(settings.getOrDefault("supportEmail", settings.getOrDefault("superAdminEmail", ""))).trim();
@@ -128,17 +132,48 @@ public class LicensingApiController {
     }
 
     @PostMapping("/self-register")
-    public ResponseEntity<?> selfRegister(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<?> selfRegister(@RequestBody Map<String, Object> body, HttpServletRequest request) {
         if (body == null || body.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Empty registration request"));
         }
-        Map<String, Object> lead = registryService.registerLead(body);
-        return ResponseEntity.ok(Map.of(
-                "success", true,
-                "message", "Lead submitted successfully. SuperAdmin will review and issue your license.",
-                "leadId", lead.get("id"),
-                "status", lead.get("status")
-        ));
+        Map<String, Object> req = new java.util.LinkedHashMap<>(body);
+        if (request != null && "1".equals(request.getHeader("X-Jasvi-Relayed"))) {
+            req.put("_relayedFromLocal", Boolean.TRUE);
+        }
+        try {
+            Map<String, Object> lead = registryService.registerLead(req);
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "message", "Lead submitted successfully. SuperAdmin will review and issue your license.",
+                    "leadId", lead.get("id"),
+                    "status", lead.get("status")
+            ));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/bootstrap-notice")
+    public ResponseEntity<?> bootstrapNotice(@RequestBody(required = false) Map<String, Object> body, HttpServletRequest request) {
+        if (body == null || body.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Empty bootstrap notice"));
+        }
+        String machineId = String.valueOf(body.getOrDefault("machineId", ""));
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isAuthenticatedUser = auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken);
+        if (!isAuthenticatedUser) {
+            String ts = request != null ? request.getHeader(LicenseHeartbeatSigner.HEADER_TIMESTAMP) : null;
+            String sig = request != null ? request.getHeader(LicenseHeartbeatSigner.HEADER_SIGNATURE) : null;
+            if (!LicenseHeartbeatSigner.verify(machineId, ts, sig)) {
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("error", "Unauthorized bootstrap notice: valid signed machine header required"));
+            }
+        }
+        boolean relayed = request != null && "1".equals(request.getHeader("X-Jasvi-Relayed"));
+        registryService.notifyAdminBootstrap(body, relayed);
+        return ResponseEntity.ok(Map.of("success", true));
     }
 
     @GetMapping("/check-lead")

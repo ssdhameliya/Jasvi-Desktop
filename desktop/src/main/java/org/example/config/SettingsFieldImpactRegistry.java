@@ -627,6 +627,38 @@ public final class SettingsFieldImpactRegistry {
                                 "Enforces two-factor login protection on root licensing & system admin access.")
                 ));
 
+        register("Notify Admin by Email (Approval Link)", "registration.approval.notifyAdminEmail",
+                "Managed exclusively by Company Administrators; defaults ON.",
+                List.of(
+                        new MappedFunctionality("Online User Activation Email Dispatch", "AuthService • RegistrationApprovalNotificationService",
+                                "Sends a 72-hour single-use review & activation card email to active Company Admins when a self-registered user completes Email + TOTP verification.",
+                                "Disabling stops approval alert emails; Admins can still review inside Registration Approvals.")
+                ));
+
+        register("Notify Admin by WhatsApp (Approval Link)", "registration.approval.notifyAdminWhatsapp",
+                "Managed exclusively by Company Administrators; defaults ON and requires active WAHA session.",
+                List.of(
+                        new MappedFunctionality("Online User Activation WhatsApp Alert", "AuthService • RegistrationApprovalNotificationService • BusinessWhatsappService",
+                                "Sends the tap-to-approve online verification link to Company Admin phone numbers via WAHA.",
+                                "Disabling stops WhatsApp approval links without affecting Email alerts or in-app notifications.")
+                ));
+
+        register("Notify Applicant by Email (Approved / Denied)", "registration.decision.notifyUserEmail",
+                "Managed exclusively by Company Administrators; defaults ON.",
+                List.of(
+                        new MappedFunctionality("Applicant Decision Confirmation Email", "AdminService • RegistrationApprovalLinkService • RegistrationApprovalNotificationService",
+                                "Automatically emails the applicant back with assigned role/MFA status (if approved) or denial remarks (if rejected).",
+                                "Triggered equally whether approved/denied via Online Link OR inside Desktop Registration Approvals.")
+                ));
+
+        register("Notify Applicant by WhatsApp (Approved / Denied)", "registration.decision.notifyUserWhatsapp",
+                "Managed exclusively by Company Administrators; defaults ON and requires applicant phone + WAHA.",
+                List.of(
+                        new MappedFunctionality("Applicant Decision Confirmation WhatsApp", "AdminService • RegistrationApprovalLinkService • RegistrationApprovalNotificationService",
+                                "Automatically sends a WhatsApp confirmation back to the applicant's registered mobile number upon approval or denial.",
+                                "Triggered equally from Online Approval Link and Desktop Registration Approvals when enabled.")
+                ));
+
         register("Active Pattern:", "reference.format",
                 "Past saved document numbers in PostgreSQL remain immutable.",
                 List.of(

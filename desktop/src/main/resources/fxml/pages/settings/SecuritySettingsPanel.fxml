@@ -96,6 +96,38 @@
         <Label text="Independent Super Admin phone-style switch (YES = Authenticator MFA enforced, NO = No MFA). Never affected by the Company MFA Policy above." wrapText="true" styleClass="muted-text"/>
     </VBox>
     <Separator/>
+    <!-- Self-Registration Online Approval & Decision Notifications (Admin Controlled) -->
+    <VBox spacing="10" styleClass="security-settings-subsection">
+        <Label text="Self-Registration &amp; User Approval Notifications (Admin Controlled)" styleClass="settings-card-subtitle"/>
+        <Label text="Control whether Administrators receive instant one-click online approval links via Email or WhatsApp when new users register, and whether applicants automatically receive Email or WhatsApp confirmation once approved or denied." wrapText="true" styleClass="muted-text"/>
+        <GridPane hgap="18" vgap="14">
+            <columnConstraints>
+                <ColumnConstraints percentWidth="50" minWidth="240"/>
+                <ColumnConstraints percentWidth="50" minWidth="240"/>
+            </columnConstraints>
+            <VBox spacing="6" GridPane.columnIndex="0" GridPane.rowIndex="0">
+                <Label text="Notify Admin by Email (Approval Link)" styleClass="settings-form-label"/>
+                <ToggleButton fx:id="tglRegAdminNotifyEmail" text="Admin Email Approval Link: ON" maxWidth="Infinity" styleClass="apple-toggle-switch,ios-toggle-switch"/>
+                <Label text="Sends a secure online review link email to Company Admins when a user completes OTP + MFA." wrapText="true" styleClass="muted-text"/>
+            </VBox>
+            <VBox spacing="6" GridPane.columnIndex="1" GridPane.rowIndex="0">
+                <Label text="Notify Admin by WhatsApp (Approval Link)" styleClass="settings-form-label"/>
+                <ToggleButton fx:id="tglRegAdminNotifyWhatsapp" text="Admin WhatsApp Approval Link: ON" maxWidth="Infinity" styleClass="apple-toggle-switch,ios-toggle-switch"/>
+                <Label text="Sends the online approval link via WAHA WhatsApp to Company Admins without needing ERP login." wrapText="true" styleClass="muted-text"/>
+            </VBox>
+            <VBox spacing="6" GridPane.columnIndex="0" GridPane.rowIndex="1">
+                <Label text="Notify Applicant by Email (Approved / Denied)" styleClass="settings-form-label"/>
+                <ToggleButton fx:id="tglRegUserNotifyEmail" text="Applicant Decision Email: ON" maxWidth="Infinity" styleClass="apple-toggle-switch,ios-toggle-switch"/>
+                <Label text="Emails the applicant when an Admin approves (with role/MFA mode) or denies access." wrapText="true" styleClass="muted-text"/>
+            </VBox>
+            <VBox spacing="6" GridPane.columnIndex="1" GridPane.rowIndex="1">
+                <Label text="Notify Applicant by WhatsApp (Approved / Denied)" styleClass="settings-form-label"/>
+                <ToggleButton fx:id="tglRegUserNotifyWhatsapp" text="Applicant Decision WhatsApp: ON" maxWidth="Infinity" styleClass="apple-toggle-switch,ios-toggle-switch"/>
+                <Label text="Sends an automatic WhatsApp decision confirmation back to the applicant's registered mobile." wrapText="true" styleClass="muted-text"/>
+            </VBox>
+        </GridPane>
+    </VBox>
+    <Separator/>
 
     <!-- Document Numbering & Reference Formats -->
     <VBox spacing="6" maxWidth="Infinity" styleClass="settings-information-card">

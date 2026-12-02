@@ -62,15 +62,16 @@ public class SecurityConfig {
                                 "/api/updates/**", "/api/auth/health", "/api/auth/login",
                                 "/api/auth/login/mfa/enrollment", "/api/auth/login/mfa/complete",
                                 "/api/auth/login/mfa/resend", "/api/auth/login/mfa/recovery/request",
-                                "/api/auth/login/mfa/recovery/complete", "/api/setup/bootstrap", "/api/setup/status",
+                                "/api/auth/login/mfa/recovery/complete", "/api/setup/bootstrap", "/api/setup/workspace", "/api/setup/status",
                                 "/api/auth/login-roles", "/api/auth/registration-roles",
                                 "/api/auth/registration/captcha", "/api/auth/password-reset/captcha", "/api/auth/captcha", "/api/auth/registration/request",
                                 "/api/auth/registration/email/verify", "/api/auth/registration/mfa/complete",
+                                "/api/auth/registration/review", "/api/auth/registration/review/**",
                                 "/api/auth/password-reset/request", "/api/auth/password-reset/complete",
                                 "/payment-status", "/payment-status/**", "/api/public/showcase/**", "/api/public/enquiry-view", "/api/public/enquiry-view/**", "/public/enquiry-view", "/public/enquiry-view/**", "/public/payment-status", "/public/payment-status/**", "/public/**", "/api/public/payment-status", "/api/public/payment-status/**", "/api/license/status", "/api/license/upi-payload",
                                 "/api/license/upi-qr-image", "/api/license/activate", "/api/license/catalog",
                                 "/api/license/self-register", "/api/license/check-lead", "/api/license/cloud-refresh",
-                                "/api/license/heartbeat", "/api/license/super/kick-client",
+                                "/api/license/heartbeat", "/api/license/bootstrap-notice", "/api/license/super/kick-client",
                                 "/api/security/emergency/action", "/api/security/emergency/status", "/api/auth/account-status")
                         .permitAll()
                         .requestMatchers("/api/license/super/**").hasAuthority("ROLE_SUPER_ADMIN")
