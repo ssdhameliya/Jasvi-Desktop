@@ -249,7 +249,7 @@
               <Label fx:id="lblTbTotalCredit" text="Total Credit: ₹ 0.00" styleClass="comm-section-heading,comm-heading-success"/>
               <Label fx:id="lblTbTotalClosing" text="Net Closing: ₹ 0.00" styleClass="comm-section-heading,comm-heading-amber"/>
               <Region HBox.hgrow="ALWAYS"/>
-              <Label fx:id="lblTbBalancePill" text="BALANCED (Dr = Cr)" styleClass="comm-status-badge,comm-status-sent"/>
+              <Label fx:id="lblTbBalancePill" text="BALANCED (Dr = Cr)" minWidth="USE_PREF_SIZE" styleClass="comm-status-badge,comm-status-sent"/>
             </HBox>
           </VBox>
         </Tab>
@@ -316,7 +316,7 @@
               <Label fx:id="lblBsTotalLiab" text="Liabilities: ₹ 0.00" styleClass="comm-section-heading,comm-heading-amber"/>
               <Label fx:id="lblBsTotalEquity" text="Equity + Net Profit: ₹ 0.00" styleClass="comm-section-heading,comm-heading-indigo"/>
               <Region HBox.hgrow="ALWAYS"/>
-              <Label fx:id="lblBsTallyPill" text="TALLIED (Assets = L + E)" styleClass="comm-status-badge,comm-status-sent"/>
+              <Label fx:id="lblBsTallyPill" text="TALLIED (Assets = L + E)" minWidth="USE_PREF_SIZE" styleClass="comm-status-badge,comm-status-sent"/>
             </HBox>
           </VBox>
         </Tab>

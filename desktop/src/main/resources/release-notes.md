@@ -1,3 +1,12 @@
+# What's New in DSE ERP v11.0.91
+
+### Executive 3D Animated & Glassmorphism Startup / Auth / Setup Experience
+- **Native JavaFX 25 3D & Aurora Glassmorphism Backdrop (`Auth3dMotionSupport.java`, `AuthExperienceEnhancer.java`)**:
+  - Added hardware-accelerated JavaFX 3D `SubScene` precision gyroscope geometry (`PerspectiveCamera`, multi-axis orbital `MeshView` rings, faceted prism core, dynamic lighting, and cursor-driven 3D parallax) plus smooth drifting aurora bokeh orbs behind frosted translucent cards across **Splash**, **Login**, **Forgot Password**, **Registration**, **Email Settings**, and **Setup Wizard** screens.
+  - Strictly theme-synchronized for both **Light** (sapphire crystalline frosted glass) and **Dark** (cosmic obsidian glass rim-lighting) modes, coexisting cleanly with Settings-managed panel wallpapers (`BrandImagePresenter`), with zero controller color leaks and automatic lifecycle disposal on screen exit.
+- **Smooth Choreography & Splash Progress Transitions (`SplashController.java`, `LoginController.java`, `SetupWizardController.java`, `light-theme.css`, `dark-theme.css`)**:
+  - Added staggered entrance animations (`Fade` + cubic-ease lift), smooth `Timeline`-interpolated Splash progress bar fill + active stage row highlight pulse, and fluid cross-fade/slide panel swaps for **Login ↔ Forgot Password**, **MFA OTP reveal**, and **Setup Wizard** steps.
+
 # What's New in DSE ERP v11.0.90
 
 ### Dedicated Feedback Reference (`FBK/`), Feedback Templates, Inline Signature Images & High-Contrast iOS Toggles

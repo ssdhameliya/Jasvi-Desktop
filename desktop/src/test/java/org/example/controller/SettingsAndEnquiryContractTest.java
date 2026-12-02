@@ -66,6 +66,14 @@ class SettingsAndEnquiryContractTest {
         assertFalse(controller.contains("buildShowcaseStudioPanel"), "Dead buildShowcaseStudioPanel must be removed");
         assertTrue(controller.contains("SettingsFieldImpactDecorator.attach(panel)"),
                 "SettingsController must attach SettingsFieldImpactDecorator on every loaded panel");
+
+        String securityPanelFxml = Files.readString(Path.of("src/main/resources/fxml/pages/settings/SecuritySettingsPanel.fxml"));
+        for (String toggleId : List.of("tglRegAdminNotifyEmail", "tglRegAdminNotifyWhatsapp", "tglRegUserNotifyEmail", "tglRegUserNotifyWhatsapp")) {
+            assertTrue(securityPanelFxml.contains("fx:id=\"" + toggleId + "\""), "Missing toggle in SecuritySettingsPanel.fxml: " + toggleId);
+            assertTrue(controller.contains(toggleId), "Missing controller binding for: " + toggleId);
+        }
+        assertTrue(securityPanelFxml.contains("apple-toggle-switch,ios-toggle-switch"),
+                "Security notification switches must use iPhone toggle styling");
     }
 
     @Test
@@ -77,6 +85,8 @@ class SettingsAndEnquiryContractTest {
                 "Sending Email Address", "SMTP Host", "Signature Block",
                 "WAHA Docker Endpoint", "Sales Invoices & Challans",
                 "Master Delivery Channels", "Session Timeout (minutes)", "Company Authentication / MFA Policy",
+                "Notify Admin by Email (Approval Link)", "Notify Admin by WhatsApp (Approval Link)",
+                "Notify Applicant by Email (Approved / Denied)", "Notify Applicant by WhatsApp (Approved / Denied)",
                 "Connection mode", "Logs retention", "Keyboard Shortcuts", "Update Channel",
                 "General Ledger & Double-Entry Accounting"
         );

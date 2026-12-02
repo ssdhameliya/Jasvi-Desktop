@@ -25,6 +25,7 @@ public class AdminService {
     private final TokenService tokens;
     private final RoleMasterService roleMaster;
     private final String workspacePath;
+    private final org.example.server.auth.RegistrationApprovalNotificationService regApprovalNotifier;
 
     private static final java.util.regex.Pattern SPRING_BOOT_LOG_PATTERN = java.util.regex.Pattern.compile(
             "^(\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?)\\s+(\\w+)\\s+(?:\\d+\\s+---\\s+)?(?:\\[(.*?)\\]\\s+)?\\[(.*?)\\]\\s+([^:]+?)\\s+:\\s+(.*)$"
@@ -35,18 +36,25 @@ public class AdminService {
 
     public AdminService(JpaNativeRepository jdbc, PasswordEncoder passwords, TokenService tokens,
                         RoleMasterService roleMaster) {
-        this(jdbc, passwords, tokens, roleMaster, "");
+        this(jdbc, passwords, tokens, roleMaster, "", null);
+    }
+
+    public AdminService(JpaNativeRepository jdbc, PasswordEncoder passwords, TokenService tokens,
+                        RoleMasterService roleMaster, String workspacePath) {
+        this(jdbc, passwords, tokens, roleMaster, workspacePath, null);
     }
 
     @Autowired
     public AdminService(JpaNativeRepository jdbc, PasswordEncoder passwords, TokenService tokens,
                         RoleMasterService roleMaster,
-                        @org.springframework.beans.factory.annotation.Value("${dse.workspace.path:}") String workspacePath) {
+                        @org.springframework.beans.factory.annotation.Value("${dse.workspace.path:}") String workspacePath,
+                        @org.springframework.beans.factory.annotation.Autowired(required = false) org.example.server.auth.RegistrationApprovalNotificationService regApprovalNotifier) {
         this.jdbc = jdbc;
         this.passwords = passwords;
         this.tokens = tokens;
         this.roleMaster = roleMaster;
         this.workspacePath = workspacePath != null ? workspacePath.trim() : "";
+        this.regApprovalNotifier = regApprovalNotifier;
     }
 
     @PostConstruct
@@ -675,27 +683,96 @@ public class AdminService {
 
     @Transactional
     public AdminDtos.Ok approveRegistration(long id, AdminDtos.RegistrationDecisionRequest request) {
-        var row=jdbc.queryForMap("SELECT id,username,password_hash,full_name,email,COALESCE(phone,'') phone,requested_role,totp_secret_enc,email_verified,mfa_verified,status,row_version FROM registration_request WHERE id=? FOR UPDATE",id);
-        long version=((Number)row.get("row_version")).longValue(); if(request==null||request.rowVersion()!=version)throw new ConcurrentEditException("Registration request");
-        if(!"PENDING_ADMIN_APPROVAL".equals(String.valueOf(row.get("status"))))throw new IllegalArgumentException("Registration request has already been processed");
-        if(!flag(row.get("email_verified"))||!flag(row.get("mfa_verified")))throw new IllegalArgumentException("Registration identity verification is incomplete");
-        String assigned=request.role()==null||request.role().isBlank()?String.valueOf(row.get("requested_role")):request.role().trim().toUpperCase();
-        if("ADMIN".equals(assigned))throw new SecurityException("Administrator accounts cannot be created from self-registration. Use User Management.");
-        var role=roleMaster.requireActive(assigned);
-        String username=String.valueOf(row.get("username")),email=String.valueOf(row.get("email")),phone=clean(String.valueOf(row.get("phone")));
-        Long duplicates=jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(username)=LOWER(?) OR LOWER(COALESCE(email,''))=LOWER(?)",Long.class,username,email);if(duplicates!=null&&duplicates>0)throw new IllegalArgumentException("Username or email is already registered");
-        boolean approvedMfa=effectiveMfa(role.code(),true);Integer userId=jdbc.queryForObject("INSERT INTO users(username,password,full_name,role,email,phone,active,locked,mfa_enabled,access_level,totp_secret_enc,approval_status,row_version) VALUES(?,?,?,?,?,?,1,0,?,'STANDARD',?,'APPROVED',0) RETURNING id",Integer.class,username,String.valueOf(row.get("password_hash")),String.valueOf(row.get("full_name")),role.code(),email,phone,approvedMfa?1:0,String.valueOf(row.get("totp_secret_enc")));
-        var actor=CurrentUser.require();jdbc.update("UPDATE registration_request SET status='APPROVED',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,rejection_reason=NULL,row_version=row_version+1 WHERE id=?",actor.id(),id);
-        jdbc.update("INSERT INTO activity_log(entity_type,entity_id,action,detail,created_by,created_at) VALUES('USER',?,?,?,?,?)",userId,"REGISTRATION_APPROVED","Self-registration approved with role "+role.code(),actor.username(),BusinessClock.nowUtcText());
-        return new AdminDtos.Ok(true,approvedMfa?"Registration approved. The user can now sign in with password + authenticator.":"Registration approved. Current MFA policy permits password-only sign in.");
+        if (request == null) throw new ConcurrentEditException("Registration request");
+        var actor = CurrentUser.require();
+        return approveRegistrationInternal(id, request.role(), request.rowVersion(), actor.id(), actor.username(), "DESKTOP_APP");
+    }
+
+    /** Approves a verified self-registration request on behalf of the tokenized email/WhatsApp Admin link. */
+    @Transactional
+    public AdminDtos.Ok approveRegistrationFromLink(long id, String requestedRole, Integer actorId, String actorName) {
+        return approveRegistrationInternal(id, requestedRole, null, actorId, actorName, "ONLINE_LINK");
+    }
+
+    private AdminDtos.Ok approveRegistrationInternal(long id, String requestedRole, Long expectedRowVersion,
+                                                     Integer actorId, String actorName, String channel) {
+        var row = jdbc.queryForMap("SELECT id,username,password_hash,full_name,email,COALESCE(phone,'') phone,requested_role,totp_secret_enc,email_verified,mfa_verified,status,row_version FROM registration_request WHERE id=? FOR UPDATE", id);
+        long version = ((Number) row.get("row_version")).longValue();
+        if (expectedRowVersion != null && expectedRowVersion != version) throw new ConcurrentEditException("Registration request");
+        if (!"PENDING_ADMIN_APPROVAL".equals(String.valueOf(row.get("status")))) throw new IllegalArgumentException("Registration request has already been processed");
+        if (!flag(row.get("email_verified")) || !flag(row.get("mfa_verified"))) throw new IllegalArgumentException("Registration identity verification is incomplete");
+        String origRequested = clean(String.valueOf(row.get("requested_role")));
+        String assigned = requestedRole == null || requestedRole.isBlank() ? origRequested : requestedRole.trim().toUpperCase();
+        if ("ADMIN".equals(assigned) || "SUPER_ADMIN".equals(assigned)) throw new SecurityException("Administrator accounts cannot be created from self-registration. Use User Management.");
+        var role = roleMaster.requireActive(assigned);
+        String username = String.valueOf(row.get("username")), fullName = clean(String.valueOf(row.get("full_name"))), email = clean(String.valueOf(row.get("email"))), phone = clean(String.valueOf(row.get("phone")));
+        Long duplicates = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(username)=LOWER(?) OR LOWER(COALESCE(email,''))=LOWER(?)", Long.class, username, email);
+        if (duplicates != null && duplicates > 0) throw new IllegalArgumentException("Username or email is already registered");
+        boolean approvedMfa = effectiveMfa(role.code(), true);
+        Integer userId = jdbc.queryForObject("INSERT INTO users(username,password,full_name,role,email,phone,active,locked,mfa_enabled,access_level,totp_secret_enc,approval_status,row_version) VALUES(?,?,?,?,?,?,1,0,?,'STANDARD',?,'APPROVED',0) RETURNING id",
+                Integer.class, username, String.valueOf(row.get("password_hash")), fullName, role.code(), email, phone, approvedMfa ? 1 : 0, String.valueOf(row.get("totp_secret_enc")));
+        String actorLabel = (actorName == null || actorName.isBlank()) ? "Company Admin" : actorName.trim();
+        jdbc.update("UPDATE registration_request SET status='APPROVED',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,rejection_reason=NULL,row_version=row_version+1 WHERE id=?", actorId, id);
+        jdbc.update("INSERT INTO activity_log(entity_type,entity_id,action,detail,created_by,created_at) VALUES('USER',?,?,?,?,?)",
+                userId, "REGISTRATION_APPROVED", "Self-registration approved via " + channel + " with role " + role.code(), actorLabel, BusinessClock.nowUtcText());
+        markRegistrationAlertsProcessed(id, "APPROVED", actorId, actorLabel, channel);
+        if (regApprovalNotifier != null) {
+            String mfaLabel = approvedMfa ? "Password + Authenticator MFA Required" : "Password Only (Per Company MFA Policy)";
+            regApprovalNotifier.scheduleUserDecisionNotification(new org.example.server.auth.RegistrationApprovalNotificationService.UserDecisionEvent(
+                    id, true, fullName, username, email, phone, origRequested, role.displayName(), mfaLabel, actorLabel, ""));
+        }
+        return new AdminDtos.Ok(true, approvedMfa
+                ? "Registration approved. The user can now sign in with password + authenticator."
+                : "Registration approved. Current MFA policy permits password-only sign in.");
     }
 
     @Transactional
     public AdminDtos.Ok rejectRegistration(long id, AdminDtos.RegistrationDecisionRequest request) {
-        var row=jdbc.queryForMap("SELECT username,status,row_version FROM registration_request WHERE id=? FOR UPDATE",id);long version=((Number)row.get("row_version")).longValue();if(request==null||request.rowVersion()!=version)throw new ConcurrentEditException("Registration request");
-        if(!"PENDING_ADMIN_APPROVAL".equals(String.valueOf(row.get("status"))))throw new IllegalArgumentException("Registration request has already been processed");
-        var actor=CurrentUser.require();String reason=request.reason()==null?"":request.reason().trim();jdbc.update("UPDATE registration_request SET status='REJECTED',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,rejection_reason=?,row_version=row_version+1 WHERE id=?",actor.id(),reason,id);
-        jdbc.update("INSERT INTO activity_log(entity_type,entity_id,action,detail,created_by,created_at) VALUES('REGISTRATION',?,?,?,?,?)",id,"REGISTRATION_REJECTED",reason.isBlank()?"Registration rejected":reason,actor.username(),BusinessClock.nowUtcText());return new AdminDtos.Ok(true,"Registration rejected");
+        if (request == null) throw new ConcurrentEditException("Registration request");
+        var actor = CurrentUser.require();
+        return rejectRegistrationInternal(id, request.reason(), request.rowVersion(), actor.id(), actor.username(), "DESKTOP_APP");
+    }
+
+    /** Rejects a self-registration request on behalf of the tokenized email/WhatsApp Admin link. */
+    @Transactional
+    public AdminDtos.Ok rejectRegistrationFromLink(long id, String reason, Integer actorId, String actorName) {
+        return rejectRegistrationInternal(id, reason, null, actorId, actorName, "ONLINE_LINK");
+    }
+
+    private AdminDtos.Ok rejectRegistrationInternal(long id, String rawReason, Long expectedRowVersion,
+                                                    Integer actorId, String actorName, String channel) {
+        var row = jdbc.queryForMap("SELECT username,COALESCE(full_name,'') full_name,COALESCE(email,'') email,COALESCE(phone,'') phone,COALESCE(requested_role,'') requested_role,status,row_version FROM registration_request WHERE id=? FOR UPDATE", id);
+        long version = ((Number) row.get("row_version")).longValue();
+        if (expectedRowVersion != null && expectedRowVersion != version) throw new ConcurrentEditException("Registration request");
+        if (!"PENDING_ADMIN_APPROVAL".equals(String.valueOf(row.get("status")))) throw new IllegalArgumentException("Registration request has already been processed");
+        String actorLabel = (actorName == null || actorName.isBlank()) ? "Company Admin" : actorName.trim();
+        String reason = rawReason == null ? "" : rawReason.trim();
+        jdbc.update("UPDATE registration_request SET status='REJECTED',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,rejection_reason=?,row_version=row_version+1 WHERE id=?", actorId, reason, id);
+        jdbc.update("INSERT INTO activity_log(entity_type,entity_id,action,detail,created_by,created_at) VALUES('REGISTRATION',?,?,?,?,?)",
+                id, "REGISTRATION_REJECTED", (reason.isBlank() ? "Registration rejected" : reason) + " via " + channel, actorLabel, BusinessClock.nowUtcText());
+        markRegistrationAlertsProcessed(id, "REJECTED", actorId, actorLabel, channel);
+        if (regApprovalNotifier != null) {
+            regApprovalNotifier.scheduleUserDecisionNotification(new org.example.server.auth.RegistrationApprovalNotificationService.UserDecisionEvent(
+                    id, false, clean(String.valueOf(row.get("full_name"))), String.valueOf(row.get("username")),
+                    clean(String.valueOf(row.get("email"))), clean(String.valueOf(row.get("phone"))),
+                    clean(String.valueOf(row.get("requested_role"))), "", "", actorLabel,
+                    reason.isBlank() ? "No specific remarks recorded." : reason));
+        }
+        return new AdminDtos.Ok(true, "Registration rejected");
+    }
+
+    private void markRegistrationAlertsProcessed(long registrationId, String outcome, Integer actorId, String actorLabel, String channel) {
+        jdbc.update("UPDATE notifications SET is_read=1 WHERE module_key='USER_REGISTRATION' AND record_id=?", registrationId);
+        jdbc.update("""
+                UPDATE registration_approval_action
+                   SET used_at = CURRENT_TIMESTAMP,
+                       used_action = ?,
+                       acted_by_user_id = COALESCE(acted_by_user_id, ?),
+                       acted_by_name = COALESCE(NULLIF(acted_by_name, ''), ?),
+                       acted_channel = COALESCE(NULLIF(acted_channel, ''), ?)
+                 WHERE registration_id = ?
+                   AND used_at IS NULL
+                """, outcome, actorId, actorLabel, channel, registrationId);
     }
 
 

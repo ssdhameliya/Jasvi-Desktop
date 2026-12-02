@@ -15,6 +15,7 @@ import javafx.util.Duration;
 import org.example.update.BuildInfo;
 import org.example.service.BrandingService;
 import org.example.service.BrandImagePresenter;
+import org.example.util.Auth3dMotionSupport;
 
 public class SplashController implements ScreenLifecycle {
     @FXML private ProgressBar progressBar;
@@ -119,9 +120,10 @@ public class SplashController implements ScreenLifecycle {
             case 4 -> 0.78;
             default -> 0.94;
         };
-        progressBar.setProgress(progress);
+        Auth3dMotionSupport.animateSplashProgress(progressBar, progress);
         progressPercent.setText(Math.round(progress * 100) + "%");
         markInProgress(activeStage);
+        Auth3dMotionSupport.updateSplashActiveRow(splashCenterHost == null ? null : splashCenterHost.getParent() instanceof javafx.scene.Parent p ? p : null, activeStage);
     }
 
     public void markReady(String message) {
@@ -130,10 +132,11 @@ public class SplashController implements ScreenLifecycle {
         applicationStatus.setText("Completed");
         setState(applicationStatus, "splash-state-complete");
         applicationTime.setText(elapsedSince(stageStartedNanos));
-        progressBar.setProgress(1.0);
+        Auth3dMotionSupport.animateSplashProgress(progressBar, 1.0);
         progressPercent.setText("100%");
         stageValue.setText("5 / 5");
         lblStatus.setText(message == null ? "Opening " + BrandingService.applicationName() + "..." : message);
+        Auth3dMotionSupport.updateSplashActiveRow(splashCenterHost == null ? null : splashCenterHost.getParent() instanceof javafx.scene.Parent p ? p : null, 6);
         refreshElapsed();
     }
 
@@ -205,6 +208,6 @@ public class SplashController implements ScreenLifecycle {
 
     @Override
     public void onScreenHidden() {
-        
+        if (clock != null) clock.stop();
     }
 }

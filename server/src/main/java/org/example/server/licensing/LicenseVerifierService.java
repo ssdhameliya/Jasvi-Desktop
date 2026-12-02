@@ -134,17 +134,17 @@ public class LicenseVerifierService {
 
         if (rows.isEmpty()) {
             return new LicenseStatus(
-                    Status.ACTIVE,
-                    "JASVI-EVALUATION-TRIAL",
-                    "Evaluation Copy (Jasvi Industries)",
+                    Status.UNLICENSED,
+                    "UNLICENSED",
+                    resolveConfiguredCompanyName(),
                     HardwareFingerprintUtil.getDisplayMachineId(),
                     HardwareFingerprintUtil.getDisplayMachineId(),
-                    "EVALUATION",
-                    Instant.now().plus(30, ChronoUnit.DAYS),
-                    30,
-                    true,
-                    "30-day software evaluation active. Please register your license.",
-                    fallbackTierFeatures("GOLD")
+                    "NONE",
+                    Instant.now(),
+                    0,
+                    false,
+                    "No active license found for this computer. Submit a license request or apply an approved license file.",
+                    List.of()
             );
         }
 
@@ -183,7 +183,7 @@ public class LicenseVerifierService {
 
         // 2. Machine Hardware Fingerprint Verification
         if (!isMachineMatch(machineHash)) {
-            if ("JASVI INDUSTRIES".equalsIgnoreCase(companyName) || "AUTO_BIND_HOST".equalsIgnoreCase(machineHash) || machineHash.contains("F12D")) {
+            if (isHqAutoBindEligible(companyName, machineHash)) {
                 log.info("[LicenseVerifier] Auto-binding anchor HQ license to host machine: {}", HardwareFingerprintUtil.getDisplayMachineId());
                 try {
                     autoBindHostMachine(licenseKey, companyName, tier, validUntil, gracePeriodDays);
@@ -217,6 +217,22 @@ public class LicenseVerifierService {
                     0,
                     false,
                     "This license is locked to another computer. Machine ID mismatch."
+            );
+        }
+
+        if ("AUTO_BIND_HOST".equalsIgnoreCase(machineHash) && !isHqCompanyContext()) {
+            return new LicenseStatus(
+                    Status.UNLICENSED,
+                    "UNLICENSED",
+                    resolveConfiguredCompanyName(),
+                    HardwareFingerprintUtil.getDisplayMachineId(),
+                    HardwareFingerprintUtil.getDisplayMachineId(),
+                    "NONE",
+                    Instant.now(),
+                    0,
+                    false,
+                    "Active license required for " + resolveConfiguredCompanyName() + ". Submit a purchase request or apply an approved license file.",
+                    List.of()
             );
         }
 
@@ -352,9 +368,7 @@ public class LicenseVerifierService {
         }
 
         if (!isMachineMatch(payload.machineHash())) {
-            if ("JASVI INDUSTRIES".equalsIgnoreCase(payload.companyName())
-                    || "AUTO_BIND_HOST".equalsIgnoreCase(payload.machineHash())
-                    || (payload.machineHash() != null && payload.machineHash().contains("F12D"))) {
+            if (isHqAutoBindEligible(payload.companyName(), payload.machineHash())) {
                 log.info("[LicenseVerifier] Auto-binding anchor HQ license to host machine during activation: {}", HardwareFingerprintUtil.getDisplayMachineId());
                 try {
                     autoBindHostMachine(payload.licenseKey(), payload.companyName(), payload.tier(), payload.validUntil(), payload.gracePeriodDays());
@@ -368,6 +382,13 @@ public class LicenseVerifierService {
                     "Hardware mismatch: License is locked to machine ID " + formatDisplayId(payload.machineHash()) +
                     ", but this computer's machine ID is " + HardwareFingerprintUtil.getDisplayMachineId() +
                     ". Please generate or request a license matching this computer's Machine ID."
+            );
+        }
+
+        if ("AUTO_BIND_HOST".equalsIgnoreCase(payload.machineHash()) && !isHqCompanyContext()) {
+            throw new IllegalArgumentException(
+                    "Placeholder HQ licenses cannot be activated for " + resolveConfiguredCompanyName() +
+                    ". Please activate a machine-bound license for Terminal ID " + HardwareFingerprintUtil.getDisplayMachineId() + "."
             );
         }
 
@@ -533,6 +554,43 @@ public class LicenseVerifierService {
             }
         }
         return Instant.now();
+    }
+
+    private String resolveConfiguredCompanyName() {
+        try {
+            List<String> rows = jdbc.query(
+                    "SELECT setting_value FROM application_setting WHERE setting_key = 'company.name' LIMIT 1",
+                    (rs, idx) -> rs.getString(1)
+            );
+            if (!rows.isEmpty() && rows.getFirst() != null && !rows.getFirst().isBlank()) {
+                return rows.getFirst().trim();
+            }
+        } catch (Exception ignored) {}
+        return "Unregistered Workstation";
+    }
+
+    private boolean isHqCompanyContext() {
+        try {
+            List<String> rows = jdbc.query(
+                    "SELECT setting_value FROM application_setting WHERE setting_key = 'company.name' LIMIT 1",
+                    (rs, idx) -> rs.getString(1)
+            );
+            if (rows.isEmpty() || rows.getFirst() == null || rows.getFirst().isBlank()) {
+                return true;
+            }
+            return "JASVI INDUSTRIES".equalsIgnoreCase(rows.getFirst().trim());
+        } catch (Exception ignored) {
+            return true;
+        }
+    }
+
+    private boolean isHqAutoBindEligible(String companyName, String machineHash) {
+        if (!isHqCompanyContext()) {
+            return false;
+        }
+        return "JASVI INDUSTRIES".equalsIgnoreCase(companyName)
+                || "AUTO_BIND_HOST".equalsIgnoreCase(machineHash)
+                || (machineHash != null && machineHash.contains("F12D"));
     }
 
     private static String formatDisplayId(String hash) {

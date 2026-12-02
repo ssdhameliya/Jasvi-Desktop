@@ -38,17 +38,25 @@ public class AuthService {
     private final TotpService totp;
     private final RegistrationCaptchaService captcha;
     private final org.example.server.security.SecurityIncidentNotifier securityIncidentNotifier;
+    private final RegistrationApprovalNotificationService registrationApprovalNotificationService;
     private TransactionTemplate isolatedReadWriteTx;
 
     public AuthService(UserRepository users, RoleMasterService roleMaster, PasswordEncoder passwords, TokenService tokens,
                        AuthOtpService otp, SmtpMailService mail, JpaNativeRepository db, TotpService totp, RegistrationCaptchaService captcha) {
-        this(users, roleMaster, passwords, tokens, otp, mail, db, totp, captcha, null);
+        this(users, roleMaster, passwords, tokens, otp, mail, db, totp, captcha, null, null);
+    }
+
+    public AuthService(UserRepository users, RoleMasterService roleMaster, PasswordEncoder passwords, TokenService tokens,
+                       AuthOtpService otp, SmtpMailService mail, JpaNativeRepository db, TotpService totp, RegistrationCaptchaService captcha,
+                       org.example.server.security.SecurityIncidentNotifier securityIncidentNotifier) {
+        this(users, roleMaster, passwords, tokens, otp, mail, db, totp, captcha, securityIncidentNotifier, null);
     }
 
     @Autowired
     public AuthService(UserRepository users, RoleMasterService roleMaster, PasswordEncoder passwords, TokenService tokens,
                        AuthOtpService otp, SmtpMailService mail, JpaNativeRepository db, TotpService totp, RegistrationCaptchaService captcha,
-                       org.example.server.security.SecurityIncidentNotifier securityIncidentNotifier) {
+                       org.example.server.security.SecurityIncidentNotifier securityIncidentNotifier,
+                       @Autowired(required = false) RegistrationApprovalNotificationService registrationApprovalNotificationService) {
         this.users = users;
         this.roleMaster = roleMaster;
         this.passwords = passwords;
@@ -59,6 +67,7 @@ public class AuthService {
         this.totp = totp;
         this.captcha = captcha;
         this.securityIncidentNotifier = securityIncidentNotifier;
+        this.registrationApprovalNotificationService = registrationApprovalNotificationService;
     }
 
     @Autowired(required = false)
@@ -455,7 +464,7 @@ public class AuthService {
             return new AuthDtos.OperationResponse(false,"Registration request is invalid");
         cleanupExpiredRegistrations();
         var row=db.queryForMap("""
-                SELECT id,totp_secret_enc,status,username,email,COALESCE(mfa_attempts,0) mfa_attempts,expires_at
+                SELECT id,totp_secret_enc,status,username,COALESCE(full_name,'') full_name,email,COALESCE(phone,'') phone,COALESCE(requested_role,'') requested_role,COALESCE(mfa_attempts,0) mfa_attempts,expires_at
                 FROM registration_request WHERE id=? FOR UPDATE
                 """,request.registrationId());
         String status=String.valueOf(row.get("status"));
@@ -484,6 +493,16 @@ public class AuthService {
                 "New User Approval Required", String.valueOf(row.get("username"))+" completed email and authenticator verification and is awaiting Admin approval.",
                 "INFO","SECURITY","/fxml/pages/RegistrationApprovals.fxml",String.valueOf(request.registrationId()),"USER_REGISTRATION",request.registrationId(),"REVIEW",System.currentTimeMillis());
         auditRegistration(request.registrationId(),"REGISTRATION_PENDING_APPROVAL","Email and authenticator verified; awaiting administrator approval",String.valueOf(row.get("username")));
+        if(registrationApprovalNotificationService!=null){
+            registrationApprovalNotificationService.issueTokensAndScheduleAdminAlerts(
+                    request.registrationId(),
+                    row.get("full_name")==null?"":String.valueOf(row.get("full_name")).trim(),
+                    String.valueOf(row.get("username")),
+                    row.get("email")==null?"":String.valueOf(row.get("email")).trim(),
+                    row.get("phone")==null?"":String.valueOf(row.get("phone")).trim(),
+                    row.get("requested_role")==null?"":String.valueOf(row.get("requested_role")).trim()
+            );
+        }
         return new AuthDtos.OperationResponse(true,"Registration submitted successfully. Your account is awaiting administrator approval. You cannot sign in until it is approved.");
     }
 

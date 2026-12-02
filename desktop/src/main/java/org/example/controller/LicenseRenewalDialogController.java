@@ -122,6 +122,51 @@ public class LicenseRenewalDialogController {
         refreshStatus();
     }
 
+    static String validatePurchaseRequestSelection(LicenseApiClient.LicenseStatusDto statusDto,
+                                                   PlanOption selectedPlan,
+                                                   String explicitTier) {
+        String requestedTier = selectedPlan != null && selectedPlan.tier() != null && !selectedPlan.tier().isBlank()
+                ? selectedPlan.tier().trim().toUpperCase(java.util.Locale.ROOT)
+                : (explicitTier != null ? explicitTier.trim().toUpperCase(java.util.Locale.ROOT) : "");
+        if (requestedTier.isBlank()) {
+            return "Please select a commercial plan before submitting a request.";
+        }
+        if (statusDto == null || !statusDto.isWriteAllowed() || statusDto.daysRemaining() <= 30) {
+            return null;
+        }
+        String currentTier = statusDto.tier() != null ? statusDto.tier().trim().toUpperCase(java.util.Locale.ROOT) : "";
+        if (currentTier.isBlank() || "NONE".equals(currentTier) || "EVALUATION".equals(currentTier) || "UNLICENSED".equals(currentTier)) {
+            return null;
+        }
+        String expiryText = statusDto.validUntil() != null
+                ? BusinessClock.formatDate(statusDto.validUntil().atZone(java.time.ZoneId.systemDefault()).toLocalDate())
+                : "current term";
+        if (currentTier.equalsIgnoreCase(requestedTier)) {
+            return "This computer already has an active " + currentTier + " subscription valid until "
+                    + expiryText + " (" + statusDto.daysRemaining() + " days remaining).\n\n"
+                    + "Duplicate " + currentTier + " purchase requests are not needed. Choose a higher tier to upgrade, or renew within 30 days of expiry.";
+        }
+        int currentRank = tierRank(currentTier);
+        int requestedRank = tierRank(requestedTier);
+        if (currentRank > 0 && requestedRank > 0 && requestedRank < currentRank) {
+            return "This computer has an active " + currentTier + " subscription valid until " + expiryText
+                    + " (" + statusDto.daysRemaining() + " days remaining). Downgrading to " + requestedTier
+                    + " is not permitted mid-term.";
+        }
+        return null;
+    }
+
+    private static int tierRank(String tier) {
+        if (tier == null) return 0;
+        return switch (tier.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "SILVER" -> 1;
+            case "GOLD" -> 2;
+            case "PLATINUM" -> 3;
+            case "ENTERPRISE" -> 4;
+            default -> 0;
+        };
+    }
+
     private void loadCatalogAsync() {
         UiTaskExecutor.submitAction(
                 "load-licensing-catalog",
@@ -467,6 +512,17 @@ public class LicenseRenewalDialogController {
 
     @FXML
     private void handleRegisterOnlineLead() {
+        PlanOption selectedPlan = cmbPlanChoice != null ? cmbPlanChoice.getValue() : null;
+        String chosenTier = selectedPlan != null ? selectedPlan.tier() : "GOLD";
+        int chosenDays = selectedPlan != null ? selectedPlan.validityDays() : 365;
+        String validationErr = validatePurchaseRequestSelection(currentStatusDto, selectedPlan, chosenTier);
+        if (validationErr != null) {
+            AppDialogService.warning(btnRegisterOnlineLead != null ? btnRegisterOnlineLead : btnClose,
+                    "Subscription Already Active",
+                    validationErr);
+            return;
+        }
+
         OwnedDialog<Map<String, Object>> dialog = new OwnedDialog<>(btnClose);
         dialog.setTitle("Register Online with Jasvi Cloud");
         dialog.setHeaderText("Submit your company details directly to Jasvi Support");
@@ -503,13 +559,15 @@ public class LicenseRenewalDialogController {
         dialog.getDialogPane().setContent(grid);
         dialog.setResultConverter(btn -> {
             if (btn == btnSubmit) {
-                return Map.of(
-                        "companyName", txtComp.getText().trim(),
-                        "contactPerson", txtContact.getText().trim(),
-                        "phone", txtPhone.getText().trim(),
-                        "email", txtEmail.getText().trim(),
-                        "machineId", HardwareFingerprintUtil.getDisplayMachineId()
-                );
+                Map<String, Object> payload = new java.util.LinkedHashMap<>();
+                payload.put("companyName", txtComp.getText().trim());
+                payload.put("contactPerson", txtContact.getText().trim());
+                payload.put("phone", txtPhone.getText().trim());
+                payload.put("email", txtEmail.getText().trim());
+                payload.put("machineId", HardwareFingerprintUtil.getDisplayMachineId());
+                payload.put("requestedTier", chosenTier);
+                payload.put("requestedDays", chosenDays);
+                return payload;
             }
             return null;
         });
@@ -540,6 +598,16 @@ public class LicenseRenewalDialogController {
 
     @FXML
     private void handleSubmitPaymentProof() {
+        PlanOption selectedPlan = cmbPlanChoice != null ? cmbPlanChoice.getValue() : null;
+        String tier = selectedPlan != null ? selectedPlan.tier()
+                : (lblTier != null && !lblTier.getText().isBlank() && !"-".equals(lblTier.getText()) ? lblTier.getText().trim() : "GOLD");
+        String validationErr = validatePurchaseRequestSelection(currentStatusDto, selectedPlan, tier);
+        if (validationErr != null) {
+            AppDialogService.warning(btnSubmitPaymentProof != null ? btnSubmitPaymentProof : btnClose,
+                    "Subscription Already Active",
+                    validationErr);
+            return;
+        }
         String utr = txtUtrReference == null || txtUtrReference.getText() == null ? "" : txtUtrReference.getText().trim();
         if (utr.length() < 6) {
             AppDialogService.warning(btnSubmitPaymentProof != null ? btnSubmitPaymentProof : btnClose,
@@ -547,13 +615,10 @@ public class LicenseRenewalDialogController {
                     "Please enter a valid 6+ character UPI UTR / transaction reference number.");
             return;
         }
-        PlanOption selectedPlan = cmbPlanChoice != null ? cmbPlanChoice.getValue() : null;
         String company = (lblCompany != null && !lblCompany.getText().isBlank() && !"-".equals(lblCompany.getText()))
                 ? lblCompany.getText().trim()
                 : (currentStatusDto != null && currentStatusDto.companyName() != null && !currentStatusDto.companyName().isBlank()
                         ? currentStatusDto.companyName().trim() : "Registered Client");
-        String tier = selectedPlan != null ? selectedPlan.tier()
-                : (lblTier != null && !lblTier.getText().isBlank() && !"-".equals(lblTier.getText()) ? lblTier.getText().trim() : "GOLD");
         int days = selectedPlan != null ? selectedPlan.validityDays() : 365;
         double gstPct = 18.0;
         try { gstPct = Double.parseDouble(gstRate); } catch (Exception ignored) {}

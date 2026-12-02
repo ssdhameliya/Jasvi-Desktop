@@ -128,4 +128,152 @@ class ClientRegistryRemediationTest {
         assertTrue(executedSql.stream().anyMatch(s -> s.contains("contact_person = COALESCE(?, contact_person)")),
                 "UTR update on pending lead must preserve existing contact_person when omitted/placeholder");
     }
+
+    @Test
+    void samePlanActiveRequestIsBlockedWhileUpgradeAndNearExpiryAreAllowedAndSuperAdminEmailed() throws Exception {
+        java.sql.Timestamp active200d = java.sql.Timestamp.from(Instant.now().plus(200, java.time.temporal.ChronoUnit.DAYS));
+        java.sql.Timestamp nearExpiry15d = java.sql.Timestamp.from(Instant.now().plus(15, java.time.temporal.ChronoUnit.DAYS));
+
+        JpaNativeRepository goldActiveJdbc = new JpaNativeRepository() {
+            @Override
+            public List<Map<String, Object>> queryForList(String sql, Object... args) {
+                if (sql.contains("FROM licensed_client_registry")) {
+                    return List.of(Map.of("company_name", "Apex Flows", "tier", "GOLD", "status", "ACTIVE", "valid_until", active200d));
+                }
+                return List.of();
+            }
+        };
+        SmtpMailService mail = mock(SmtpMailService.class);
+        when(mail.isConfigured()).thenReturn(true);
+        ClientRegistryService goldService = new ClientRegistryService(goldActiveJdbc, null, mail);
+        LicensingApiController api = new LicensingApiController(mock(LicenseVerifierService.class), goldService);
+
+        var conflict = api.selfRegister(Map.of(
+                "companyName", "Apex Flows",
+                "machineId", "AAAA-BBBB-CCCC-0001",
+                "requestedTier", "GOLD",
+                "utrReference", "UTR123456"
+        ), new MockHttpServletRequest());
+        assertEquals(HttpStatus.CONFLICT, conflict.getStatusCode());
+
+        var downgradeConflict = api.selfRegister(Map.of(
+                "companyName", "Apex Flows",
+                "machineId", "AAAA-BBBB-CCCC-0001",
+                "requestedTier", "SILVER",
+                "utrReference", "UTR123456"
+        ), new MockHttpServletRequest());
+        assertEquals(HttpStatus.CONFLICT, downgradeConflict.getStatusCode());
+
+        java.util.concurrent.CountDownLatch mailLatch = new java.util.concurrent.CountDownLatch(1);
+        SmtpMailService upgradeMail = mock(SmtpMailService.class);
+        when(upgradeMail.isConfigured()).thenReturn(true);
+        doAnswer(inv -> {
+            mailLatch.countDown();
+            return null;
+        }).when(upgradeMail).sendBusiness(eq("super@jasvi.in"), contains("PLATINUM"), anyString());
+
+        JpaNativeRepository upgradeJdbc = new JpaNativeRepository() {
+            @Override
+            public List<Map<String, Object>> queryForList(String sql, Object... args) {
+                if (sql.contains("WHERE UPPER(REPLACE(machine_id")) {
+                    return List.of(Map.of("company_name", "Apex Flows", "tier", "GOLD", "status", "ACTIVE", "valid_until", active200d));
+                }
+                if (sql.contains("WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES'")) {
+                    return List.of(Map.of("email", "super@jasvi.in", "phone", "9876543210"));
+                }
+                if (sql.contains("FROM licensing_registration_lead WHERE machine_id = ? ORDER BY id DESC")) {
+                    return List.of(Map.of("id", 42L, "status", "PENDING", "company_name", "Apex Flows", "requested_tier", "PLATINUM"));
+                }
+                return List.of();
+            }
+
+            @Override
+            public int update(String sql, Object... args) {
+                return 1;
+            }
+        };
+        ClientRegistryService upgradeService = new ClientRegistryService(upgradeJdbc, null, upgradeMail);
+        upgradeService.registerLead(Map.of(
+                "companyName", "Apex Flows",
+                "machineId", "AAAABBBBCCCC0001",
+                "requestedTier", "PLATINUM",
+                "utrReference", "UTR998877"
+        ));
+        assertTrue(mailLatch.await(3, java.util.concurrent.TimeUnit.SECONDS),
+                "Super Admin must receive an email when an upgrade/purchase request is submitted");
+
+        JpaNativeRepository renewalJdbc = new JpaNativeRepository() {
+            @Override
+            public List<Map<String, Object>> queryForList(String sql, Object... args) {
+                if (sql.contains("WHERE UPPER(REPLACE(machine_id")) {
+                    return List.of(Map.of("company_name", "Apex Flows", "tier", "GOLD", "status", "ACTIVE", "valid_until", nearExpiry15d));
+                }
+                if (sql.contains("FROM licensing_registration_lead WHERE machine_id = ? ORDER BY id DESC")) {
+                    return List.of(Map.of("id", 43L, "status", "PENDING", "company_name", "Apex Flows", "requested_tier", "GOLD"));
+                }
+                return List.of();
+            }
+
+            @Override
+            public int update(String sql, Object... args) {
+                return 1;
+            }
+        };
+        ClientRegistryService renewalService = new ClientRegistryService(renewalJdbc, null, null);
+        Map<String, Object> renewedLead = renewalService.registerLead(Map.of(
+                "companyName", "Apex Flows",
+                "machineId", "AAAABBBBCCCC0001",
+                "requestedTier", "GOLD",
+                "utrReference", "UTR555666"
+        ));
+        assertEquals(43L, renewedLead.get("id"));
+    }
+
+    @Test
+    void unlicensedLocalInstallReturnsUnlicensedAndBlocksNonHqBootstrapUntilActivated() {
+        List<String> sqlLog = new ArrayList<>();
+        org.springframework.transaction.PlatformTransactionManager txMgr = mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(txMgr.getTransaction(any())).thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
+
+        JpaNativeRepository emptyLicenseJdbc = new JpaNativeRepository() {
+            @Override
+            public <T> List<T> query(String sql, java.util.function.BiFunction<NativeRow, Integer, T> mapper, Object... args) {
+                return List.of();
+            }
+
+            @Override
+            public List<Map<String, Object>> queryForList(String sql, Object... args) {
+                return List.of();
+            }
+
+            @Override
+            public int update(String sql, Object... args) {
+                sqlLog.add(sql);
+                return 1;
+            }
+        };
+        LicenseVerifierService verifier = new LicenseVerifierService(emptyLicenseJdbc, txMgr, false);
+        LicenseVerifierService.LicenseStatus status = verifier.checkLicense();
+        assertEquals(LicenseVerifierService.Status.UNLICENSED, status.status());
+        assertFalse(status.isWriteAllowed());
+
+        org.example.server.setup.SetupService setup = new org.example.server.setup.SetupService(
+                emptyLicenseJdbc,
+                mock(org.springframework.security.crypto.password.PasswordEncoder.class),
+                mock(org.example.server.master.RoleMasterService.class),
+                verifier,
+                null
+        );
+        var wsResp = setup.initializeWorkspace(new org.example.server.setup.SetupDtos.WorkspaceInitRequest(
+                "External Buyer Pvt Ltd", "9999988888", "buyer@example.com", "", "Mumbai"
+        ));
+        assertTrue(wsResp.success());
+        assertTrue(sqlLog.stream().anyMatch(s -> s.contains("DELETE FROM app_license WHERE license_key = 'JASVI-GOLD-628898'")),
+                "Non-HQ workspace init must purge pre-seeded JASVI-GOLD placeholder row");
+
+        assertThrows(IllegalStateException.class, () -> setup.bootstrap(new org.example.server.setup.SetupDtos.BootstrapRequest(
+                "External Buyer Pvt Ltd", "9999988888", "buyer@example.com", "", "Mumbai",
+                "Buyer Admin", "admin", "admin@example.com", "AdminPass123"
+        )), "Creating initial Admin before license activation must be rejected on non-HQ workstations");
+    }
 }

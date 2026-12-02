@@ -104,4 +104,35 @@ class LoginResetLayoutContractTest {
         assertTrue(enhancer.contains("Boolean.TRUE.equals(button.getProperties().get(\"erp.refresh.managed\"))"),
                 "Pre-managed refresh controls must skip the blind 950ms generic refresh timer");
     }
+
+    @Test
+    void authAndSetupScreensWire3dGlassmorphismBackdropAcrossBothThemes() throws Exception {
+        String authEnhancer = Files.readString(resolveDesktopFile("src/main/java/org/example/util/AuthExperienceEnhancer.java"));
+        String motionSupport = Files.readString(resolveDesktopFile("src/main/java/org/example/util/Auth3dMotionSupport.java"));
+        String loginController = Files.readString(resolveDesktopFile("src/main/java/org/example/controller/LoginController.java"));
+        String splashController = Files.readString(resolveDesktopFile("src/main/java/org/example/controller/SplashController.java"));
+        String setupController = Files.readString(resolveDesktopFile("src/main/java/org/example/controller/SetupWizardController.java"));
+
+        assertTrue(authEnhancer.contains("Auth3dMotionSupport.enhanceAuthRoot(root)"),
+                "AuthExperienceEnhancer must delegate 3D & aurora glass backdrop setup centrally");
+        assertTrue(authEnhancer.contains("setup-page"),
+                "SetupWizard screen must participate in the cohesive startup/auth glass experience");
+        assertTrue(motionSupport.contains("PerspectiveCamera") && motionSupport.contains("buildTorusRing")
+                        && motionSupport.contains("GaussianBlur") && motionSupport.contains("transitionPanels"),
+                "Auth3dMotionSupport must own native 3D gyroscope geometry, blurred aurora orbs, and smooth panel transitions");
+        assertTrue(loginController.contains("Auth3dMotionSupport.transitionPanels(loginPanel, resetPanel)"),
+                "Forgot password transition must use smooth panel choreography");
+        assertTrue(splashController.contains("Auth3dMotionSupport.animateSplashProgress("),
+                "Splash startup stages must interpolate progress smoothly");
+        assertTrue(setupController.contains("Auth3dMotionSupport.transitionPanels("),
+                "Setup wizard steps must animate cleanly on transition");
+
+        for (String theme : new String[]{"light-theme.css", "dark-theme.css"}) {
+            String css = Files.readString(resolveDesktopFile("src/main/resources/css/" + theme));
+            assertTrue(css.contains(".auth-aurora-orb-primary") && css.contains(".auth-experience-v2 .auth-card"),
+                    theme + " must style 3D glassmorphism surfaces and aurora orbs");
+            assertTrue(css.contains(".setup-experience-v2 .setup-card"),
+                    theme + " must style Setup Wizard frosted glass cards");
+        }
+    }
 }

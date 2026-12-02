@@ -5,12 +5,18 @@ import javafx.scene.Parent;
 import javafx.scene.control.Label;
 import javafx.scene.layout.StackPane;
 
-/** Presentation-only owner for the startup/authentication family. */
+/** Presentation-only owner for the startup, setup, and authentication family. */
 public final class AuthExperienceEnhancer {
     private AuthExperienceEnhancer() {}
     public static void enhance(Parent root) {
-        if (root == null || !root.getStyleClass().contains("auth-page")) return;
-        if (!root.getStyleClass().contains("auth-experience-v2")) root.getStyleClass().add("auth-experience-v2");
+        if (root == null) return;
+        boolean authPage = root.getStyleClass().contains("auth-page");
+        boolean setupPage = root.getStyleClass().contains("setup-page");
+        if (!authPage && !setupPage) return;
+
+        Auth3dMotionSupport.enhanceAuthRoot(root);
+        if (!authPage) return;
+
         root.lookupAll(".auth-section-icon").forEach(n -> install(n, semantic(root), 28));
         root.lookupAll(".splash-stage-icon").forEach(n -> {
             String semantic = n.getStyleClass().stream().filter(c -> c.startsWith("splash-icon-")).findFirst()
