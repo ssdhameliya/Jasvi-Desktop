@@ -91,11 +91,15 @@ public final class UpdateService {
     }
 
     public Path download(UpdateRelease.Asset asset, DownloadListener progress) throws Exception {
-        Path target=downloadTarget(asset); Path partial=partialPath(target);
+        Path target = downloadTarget(asset);
         Files.deleteIfExists(target);
+        return downloadToTarget(asset, target, progress);
+    }
+
+    Path downloadToTarget(UpdateRelease.Asset asset, Path target, DownloadListener progress) throws Exception {
+        Path partial=partialPath(target);
         discardImpossiblePartial(target,asset.size());
         Exception last=null;
-        long startTime = System.nanoTime();
         for(int attempt=1;attempt<=3;attempt++){
             long existing=Files.isRegularFile(partial)?Files.size(partial):0;
             HttpRequest.Builder builder=HttpRequest.newBuilder(asset.downloadUrl()).timeout(Duration.ofMinutes(45)).header("User-Agent","DSE-ERP-Updater");
@@ -111,13 +115,14 @@ public final class UpdateService {
                     : new StandardOpenOption[]{StandardOpenOption.CREATE,StandardOpenOption.TRUNCATE_EXISTING};
                 long copied=existing;
                 try(var in=response.body();var out=Files.newOutputStream(partial,options)){
+                    long streamStartNanos = System.nanoTime();
                     byte[] b=new byte[131072];
                     int n;
                     while((n=in.read(b))>=0){
                         if(n==0)continue;
                         out.write(b,0,n);
                         copied+=n;
-                        double elapsedSec = Math.max(0.001, (System.nanoTime() - startTime) / 1_000_000_000.0);
+                        double elapsedSec = Math.max(0.05, (System.nanoTime() - streamStartNanos) / 1_000_000_000.0);
                         double speed = (copied - existing) / elapsedSec;
                         double fraction = total > 0 ? Math.min(1d, (double) copied / total) : -1d;
                         progress.onProgress(fraction, copied, total, speed);

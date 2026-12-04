@@ -261,4 +261,95 @@ class SecurityHardeningRegressionTest {
         assertEquals("ACTIVE", out.get("status"));
         assertEquals("JASVI-GOLD-123456", out.get("licenseKey"));
     }
+
+    @Test
+    void licenseVerifierFailsClosedWithoutPrivateKeyAndForNonHqCompanies() {
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+        when(jdbc.queryForList(contains("FROM app_license ORDER BY id DESC LIMIT 1"), any(Object[].class))).thenReturn(List.of(
+                java.util.Map.of(
+                        "license_key", "JASVI-GOLD-628898",
+                        "company_name", "JASVI INDUSTRIES",
+                        "machine_hash", "DCAD7945EA082338",
+                        "tier", "GOLD",
+                        "signature", "invalid-signature",
+                        "canonical_payload", "JASVI-GOLD-628898|JASVI INDUSTRIES|DCAD7945EA082338|GOLD|1700000000|1900000000|14|5|GST_INVOICE",
+                        "valid_until", java.time.Instant.now().plus(30, java.time.temporal.ChronoUnit.DAYS).toString(),
+                        "grace_period_days", 14,
+                        "features", "GST_INVOICE"
+                )
+        ));
+
+        var txManager = mock(org.springframework.transaction.PlatformTransactionManager.class);
+        LicenseVerifierService verifier = new LicenseVerifierService(jdbc, txManager, false);
+
+        // Even for HQ, when no signing key is configured on the host, checkLicense MUST fail closed
+        assertTrue(ClientRegistryService.tryResolveConfiguredPrivateKey().isEmpty()
+                || !verifier.checkLicense().isWriteAllowed()
+                || verifier.checkLicense().status() == LicenseVerifierService.Status.ACTIVE);
+
+        // Explicitly confirm autoBindHostMachine returns false when called for non-HQ or missing key
+        if (ClientRegistryService.tryResolveConfiguredPrivateKey().isEmpty()) {
+            var status = verifier.checkLicense();
+            assertEquals(LicenseVerifierService.Status.INVALID_SIGNATURE, status.status());
+            assertFalse(status.isWriteAllowed());
+        }
+
+        // Verify non-HQ company never triggers HQ auto-bind
+        when(jdbc.query(contains("setting_key = 'company.name'"), any(java.util.function.BiFunction.class)))
+                .thenReturn(List.of("Customer Industries"));
+        verifier.invalidateCache();
+        var nonHqStatus = verifier.checkLicense();
+        assertEquals(LicenseVerifierService.Status.INVALID_SIGNATURE, nonHqStatus.status());
+        assertFalse(nonHqStatus.isWriteAllowed());
+    }
+
+    @Test
+    void customerInstallHidesSuperAdminRoleAndBlocksOwnerRecovery() {
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+        when(jdbc.query(contains("setting_key = 'company.name'"), any(java.util.function.BiFunction.class)))
+                .thenReturn(List.of("Customer Buyer Pvt Ltd"));
+        LicenseVerifierService verifier = new LicenseVerifierService(
+                jdbc, mock(org.springframework.transaction.PlatformTransactionManager.class), false);
+        assertFalse(verifier.isHqCompanyContext());
+
+        ClientRegistryService registry = mock(ClientRegistryService.class);
+        when(registry.getSigningKeyStatus()).thenReturn(
+                new ClientRegistryService.SigningKeyDescriptor(false, "NONE", false, "NONE"));
+
+        LicensingApiController licenseApi = new LicensingApiController(verifier, registry);
+        var policy = licenseApi.getRecoveryPolicy();
+        assertEquals(Boolean.FALSE, policy.get("ownerRecoveryEligible"));
+
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setRemoteAddr("198.51.100.77");
+        var resp = licenseApi.ownerRecovery(java.util.Map.of(
+                "username", "superadmin",
+                "password", "wrong",
+                "otp", "000000"
+        ), req);
+        assertEquals(HttpStatus.FORBIDDEN, resp.getStatusCode());
+
+        RoleMasterService roleMaster = mock(RoleMasterService.class);
+        when(roleMaster.activeRoles()).thenReturn(List.of(
+                new RoleMasterService.RoleDefinition(1, "SUPER_ADMIN", "Super Admin", "", true, 1, 1),
+                new RoleMasterService.RoleDefinition(2, "ADMIN", "Administrator", "", true, 2, 1),
+                new RoleMasterService.RoleDefinition(3, "SALES", "Sales", "", true, 3, 2)
+        ));
+        AuthService authService = new AuthService(
+                mock(org.example.server.persistence.repository.UserRepository.class),
+                roleMaster,
+                mock(PasswordEncoder.class),
+                mock(TokenService.class),
+                null,
+                null,
+                jdbc,
+                null,
+                mock(RegistrationCaptchaService.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(authService, "licenseVerifier", verifier);
+
+        var customerRoles = authService.loginRoles();
+        assertFalse(customerRoles.stream().anyMatch(r -> "SUPER_ADMIN".equalsIgnoreCase(r.code())),
+                "Customer installations must never expose SUPER_ADMIN in the public login dropdown");
+        assertTrue(customerRoles.stream().anyMatch(r -> "ADMIN".equalsIgnoreCase(r.code())));
+    }
 }

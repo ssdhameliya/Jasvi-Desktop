@@ -41,6 +41,11 @@ public class AuthService {
     private final RegistrationApprovalNotificationService registrationApprovalNotificationService;
     private TransactionTemplate isolatedReadWriteTx;
 
+    @Autowired(required = false)
+    private org.example.server.licensing.LicenseVerifierService licenseVerifier;
+
+    public record RecoveryAuthResult(boolean authenticated, String message, String username) {}
+
     public AuthService(UserRepository users, RoleMasterService roleMaster, PasswordEncoder passwords, TokenService tokens,
                        AuthOtpService otp, SmtpMailService mail, JpaNativeRepository db, TotpService totp, RegistrationCaptchaService captcha) {
         this(users, roleMaster, passwords, tokens, otp, mail, db, totp, captcha, null, null);
@@ -214,6 +219,16 @@ public class AuthService {
         String role = normalizeRole(user.getRoleName());
         if (role.isBlank() || !roleMaster.isActive(role))
             return failedLogin("This account role is not active in Role Master.");
+
+        if (!"SUPER_ADMIN".equalsIgnoreCase(role) && licenseVerifier != null) {
+            var lic = licenseVerifier.checkLicense();
+            boolean expiredRenewalEligible = lic != null
+                    && lic.status() == org.example.server.licensing.LicenseVerifierService.Status.EXPIRED
+                    && users.count() > 0;
+            if (lic == null || (!lic.isWriteAllowed() && !expiredRenewalEligible)) {
+                return failedLogin("Terminal license activation is required before signing in.");
+            }
+        }
 
         if (!"SUPER_ADMIN".equalsIgnoreCase(role)) {
             try {
@@ -895,9 +910,60 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public List<AuthDtos.RoleOption> loginRoles() {
+        boolean includeSuperAdmin = licenseVerifier == null || licenseVerifier.isHqCompanyContext();
         return roleMaster.activeRoles().stream()
+                .filter(value -> includeSuperAdmin || !"SUPER_ADMIN".equalsIgnoreCase(value.code()))
                 .map(value -> new AuthDtos.RoleOption(value.code(), value.displayName()))
                 .toList();
+    }
+
+    @Transactional
+    public RecoveryAuthResult verifySuperAdminRecoveryCredentials(String rawIdentity, String rawPassword, String otpCode, String sourceAddress) {
+        String identity = rawIdentity == null ? "" : rawIdentity.trim();
+        String password = rawPassword == null ? "" : rawPassword;
+        String source = normalizeLoginSource(sourceAddress);
+        if (identity.isBlank() || password.isBlank()) {
+            recordLoginFailure(source, identity);
+            return new RecoveryAuthResult(false, "SuperAdmin username and password are required.", null);
+        }
+        UserEntity user = users.findForAuthentication(identity).orElse(null);
+        if (user == null) {
+            if (loginBlocked(source, identity)) {
+                return new RecoveryAuthResult(false, "Too many attempts. Try again later.", null);
+            }
+            recordLoginFailure(source, identity);
+            return new RecoveryAuthResult(false, "Invalid SuperAdmin credentials.", null);
+        }
+        if (user.isLocked()) {
+            return new RecoveryAuthResult(false, "Account is locked. Use security recovery link or wait before trying again.", null);
+        }
+        if (!"APPROVED".equals(user.getApprovalStatus()) || !user.isActive()) {
+            return new RecoveryAuthResult(false, "SuperAdmin account is inactive.", null);
+        }
+        if (!isBcrypt(user.getPassword()) || !passwordMatches(password, user.getPassword())) {
+            if (loginBlocked(source, identity)) {
+                return new RecoveryAuthResult(false, "Too many attempts. Try again later.", null);
+            }
+            recordLoginFailure(source, identity);
+            return new RecoveryAuthResult(false, failedPassword(user, cleanClientIp(sourceAddress)).message(), null);
+        }
+        clearLoginThrottle(source, identity);
+        String role = normalizeRole(user.getRoleName());
+        if (!"SUPER_ADMIN".equalsIgnoreCase(role)) {
+            audit(user.getId(), "OWNER_RECOVERY_DENIED", "Non-SuperAdmin attempted owner license recovery", user.getUsername());
+            return new RecoveryAuthResult(false, "Access restricted to Platform Super Admin account.", null);
+        }
+        boolean hasTotp = user.getTotpSecretEnc() != null && !user.getTotpSecretEnc().isBlank();
+        if (hasTotp || user.isMfaEnabled()) {
+            if (otpCode == null || otpCode.isBlank() || !hasTotp || !totp.verifyEncrypted(user.getTotpSecretEnc(), otpCode.trim())) {
+                failedMfa(user, cleanClientIp(sourceAddress));
+                return new RecoveryAuthResult(false, "Valid 6-digit authenticator code is required for SuperAdmin recovery.", null);
+            }
+            user.resetMfaFailures();
+        }
+        user.resetPasswordFailures();
+        audit(user.getId(), "OWNER_RECOVERY_AUTHENTICATED", "SuperAdmin verified credentials for terminal recovery", user.getUsername());
+        return new RecoveryAuthResult(true, "Verified", user.getUsername());
     }
 
     @Transactional(readOnly = true)

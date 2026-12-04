@@ -305,26 +305,9 @@ public final class UpdateDialogs {
         Task<Path> task = new Task<>() {
             @Override protected Path call() throws Exception {
                 updateMessage("Checking cache and downloading official installer if required...");
-                UpdateService.VerifiedDownload verified = service.downloadVerified(release, asset, (fraction, copied, total, speed) -> {
-                    updateProgress(fraction >= 0 ? fraction : 0, 1);
-                    Platform.runLater(() -> {
-                        if (fraction >= 0) {
-                            bar.setProgress(fraction);
-                            percentLabel.setText(String.format(Locale.ROOT, "%.0f%%", fraction * 100));
-                        } else {
-                            bar.setProgress(-1);
-                            percentLabel.setText("...");
-                        }
-                        if (total > 0) {
-                            bytesLabel.setText(humanSize(copied) + " / " + humanSize(total));
-                        } else if (copied > 0) {
-                            bytesLabel.setText(humanSize(copied) + " downloaded");
-                        }
-                        if (speed > 0) {
-                            speedLabel.setText(humanSize((long) speed) + "/s");
-                        }
-                    });
-                });
+                UpdateService.VerifiedDownload verified = service.downloadVerified(release, asset, downloadProgressListener(
+                        fraction -> updateProgress(fraction >= 0 ? fraction : 0, 1),
+                        bar, percentLabel, bytesLabel, speedLabel));
                 Path file = verified.file();
                 UpdateHistoryStore.append(release.version().toString(), ConfigManager.getEffectiveUpdateChannel(),
                         "VERIFIED", "Installer=" + file.getFileName() + "; SHA256=" + verified.checksum()
@@ -402,26 +385,9 @@ public final class UpdateDialogs {
         Task<Path> task = new Task<>() {
             @Override protected Path call() throws Exception {
                 updateMessage("Checking cache and downloading installer if required...");
-                UpdateService.VerifiedDownload verified = service.downloadVerified(release, asset, (fraction, copied, total, speed) -> {
-                    updateProgress(fraction >= 0 ? fraction : 0, 1);
-                    Platform.runLater(() -> {
-                        if (fraction >= 0) {
-                            bar.setProgress(fraction);
-                            percentLabel.setText(String.format(Locale.ROOT, "%.0f%%", fraction * 100));
-                        } else {
-                            bar.setProgress(-1);
-                            percentLabel.setText("...");
-                        }
-                        if (total > 0) {
-                            bytesLabel.setText(humanSize(copied) + " / " + humanSize(total));
-                        } else if (copied > 0) {
-                            bytesLabel.setText(humanSize(copied) + " downloaded");
-                        }
-                        if (speed > 0) {
-                            speedLabel.setText(humanSize((long) speed) + "/s");
-                        }
-                    });
-                });
+                UpdateService.VerifiedDownload verified = service.downloadVerified(release, asset, downloadProgressListener(
+                        fraction -> updateProgress(fraction >= 0 ? fraction : 0, 1),
+                        bar, percentLabel, bytesLabel, speedLabel));
                 Path file = verified.file();
                 UpdateHistoryStore.append(release.version().toString(), ConfigManager.getEffectiveUpdateChannel(),
                         "VERIFIED", "Installer=" + file.getFileName() + "; SHA256=" + verified.checksum()
@@ -568,6 +534,42 @@ public final class UpdateDialogs {
         card.getStyleClass().add("erp-update-progress-container");
         card.setPadding(new Insets(16));
         return card;
+    }
+
+    /** Throttles JavaFX progress repaints to ~10 Hz so high-speed CDN downloads never flood the FX thread. */
+    private static UpdateService.DownloadListener downloadProgressListener(
+            java.util.function.DoubleConsumer taskProgress,
+            ProgressBar bar,
+            Label percentLabel,
+            Label bytesLabel,
+            Label speedLabel) {
+        final long[] lastPaintNanos = {0L};
+        return (fraction, copied, total, speed) -> {
+            long now = System.nanoTime();
+            boolean terminal = fraction == 0d || fraction >= 1d;
+            if (!terminal && now - lastPaintNanos[0] < 100_000_000L) {
+                return;
+            }
+            lastPaintNanos[0] = now;
+            taskProgress.accept(fraction);
+            Platform.runLater(() -> {
+                if (fraction >= 0) {
+                    bar.setProgress(fraction);
+                    percentLabel.setText(String.format(Locale.ROOT, "%.0f%%", fraction * 100));
+                } else {
+                    bar.setProgress(-1);
+                    percentLabel.setText("...");
+                }
+                if (total > 0) {
+                    bytesLabel.setText(humanSize(copied) + " / " + humanSize(total));
+                } else if (copied > 0) {
+                    bytesLabel.setText(humanSize(copied) + " downloaded");
+                }
+                if (speed > 0) {
+                    speedLabel.setText(humanSize((long) speed) + "/s");
+                }
+            });
+        };
     }
 
     private static <T> TableColumn<T,String> column(String title, java.util.function.Function<T,String> getter) { TableColumn<T,String> c=new TableColumn<>(title); c.setCellValueFactory(v->new javafx.beans.property.SimpleStringProperty(getter.apply(v.getValue()))); return c; }

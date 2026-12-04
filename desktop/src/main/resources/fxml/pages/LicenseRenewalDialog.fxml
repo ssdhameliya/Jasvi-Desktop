@@ -109,6 +109,8 @@
                                         styleClass="approved-button,approved-secondary-button" maxWidth="Infinity" managed="false" visible="false"/>
                                 <Button fx:id="btnSelfActivateNow" text="Activate Locally" onAction="#handleSelfActivateNow"
                                         styleClass="approved-button,approved-secondary-button" maxWidth="Infinity"/>
+                                <Button fx:id="btnOwnerRecovery" text="Platform Owner Recovery" onAction="#handleOwnerRecovery"
+                                        styleClass="approved-button,approved-secondary-button" maxWidth="Infinity" managed="false" visible="false"/>
                             </VBox>
 
                             <Separator/>

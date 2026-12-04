@@ -105,6 +105,40 @@ class UpdateDistributionServiceTest {
     }
 
     @Test
+    void resolveAssetReturnsValidatedCdnRedirectWithoutProxyingBody() throws Exception {
+        AtomicReference<Boolean> cdnHit = new AtomicReference<>(false);
+        asset = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        asset.createContext("/signed-asset", exchange -> {
+            cdnHit.set(true);
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        asset.start();
+
+        api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        api.createContext("/repos/ssdhameliya/DSE-ERP/releases", exchange -> {
+            byte[] body = "[{\"draft\":false,\"assets\":[{\"id\":42}]}]".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        api.createContext("/repos/ssdhameliya/DSE-ERP/releases/assets/42", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:" + asset.getAddress().getPort() + "/signed-asset?sig=abc");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        api.start();
+
+        UpdateDistributionService service = service("server-secret", api.getAddress().getPort());
+        var resolution = service.resolveAsset(42, "bytes=10-");
+
+        var redirect = assertInstanceOf(UpdateDistributionService.AssetResolution.Redirect.class, resolution);
+        assertEquals("http://127.0.0.1:" + asset.getAddress().getPort() + "/signed-asset?sig=abc", redirect.location().toString());
+        assertFalse(cdnHit.get(), "Server redirect resolution must not download the asset body through the backend");
+    }
+
+    @Test
     void assetProxyRejectsAssetsThatAreNotInPublishedReleases() throws Exception {
         api = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         api.createContext("/repos/ssdhameliya/DSE-ERP/releases", exchange -> {

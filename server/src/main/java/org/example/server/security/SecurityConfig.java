@@ -74,6 +74,7 @@ public class SecurityConfig {
                                 "/payment-status", "/payment-status/**", "/api/public/showcase/**", "/api/public/enquiry-view", "/api/public/enquiry-view/**", "/public/enquiry-view", "/public/enquiry-view/**", "/public/payment-status", "/public/payment-status/**", "/api/public/payment-status", "/api/public/payment-status/**", "/api/license/status", "/api/license/upi-payload",
                                 "/api/license/upi-qr-image", "/api/license/activate", "/api/license/catalog",
                                 "/api/license/self-register", "/api/license/check-lead", "/api/license/cloud-refresh",
+                                "/api/license/recovery-policy", "/api/license/owner-recovery",
                                 "/api/license/heartbeat", "/api/license/bootstrap-notice", "/api/license/super/kick-client",
                                 "/api/security/emergency/action", "/api/security/emergency/status", "/api/auth/account-status")
                         .permitAll()

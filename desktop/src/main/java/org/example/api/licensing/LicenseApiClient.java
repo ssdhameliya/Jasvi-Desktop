@@ -100,6 +100,18 @@ public class LicenseApiClient {
         return post("/api/license/cloud-refresh", Map.of(), new TypeReference<>() {});
     }
 
+    public Map<String, Object> getRecoveryPolicy() {
+        try {
+            return get("/api/license/recovery-policy", new TypeReference<>() {});
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
+    public Map<String, Object> ownerRecovery(Map<String, Object> request) {
+        return post("/api/license/owner-recovery", request, new TypeReference<>() {});
+    }
+
     private <T> T get(String path, Class<T> clazz) {
         return req("GET", path, null, clazz, null);
     }

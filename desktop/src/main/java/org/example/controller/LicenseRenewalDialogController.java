@@ -66,6 +66,7 @@ public class LicenseRenewalDialogController {
     @FXML private Label lblDaysRemaining;
 
     @FXML private Button btnSelfActivateNow;
+    @FXML private Button btnOwnerRecovery;
     @FXML private Button btnTrackPendingRequest;
     @FXML private Button btnCloudRefresh;
     @FXML private Button btnSendEmailLead;
@@ -123,6 +124,7 @@ public class LicenseRenewalDialogController {
         if (btnClose != null) UiActionIcons.apply(btnClose, "cancel", "Close");
         if (btnSendEmailLead != null) UiActionIcons.apply(btnSendEmailLead, "email", "Send Machine ID via Email");
         if (btnSendWhatsAppLead != null) UiActionIcons.apply(btnSendWhatsAppLead, "communication", "Send via WhatsApp");
+        if (btnOwnerRecovery != null) UiActionIcons.apply(btnOwnerRecovery, "security", "Platform Owner Recovery");
         if (btnRegisterOnlineLead != null) UiActionIcons.apply(btnRegisterOnlineLead, "link", "Register Online");
         if (btnCloudRefresh != null) UiActionIcons.apply(btnCloudRefresh, "refresh", "Sync Cloud License");
         if (btnTrackPendingRequest != null) UiActionIcons.apply(btnTrackPendingRequest, "refresh", "Track Pending Super Admin Review");
@@ -146,6 +148,7 @@ public class LicenseRenewalDialogController {
         }
         loadCatalogAsync();
         refreshStatus();
+        loadRecoveryPolicyAsync();
         probePendingLeadAsync();
     }
 
@@ -372,6 +375,7 @@ public class LicenseRenewalDialogController {
     private void applyStatus(LicenseApiClient.LicenseStatusDto dto) {
         if (dto == null) return;
         this.currentStatusDto = dto;
+        updateOwnerRecoveryButtonVisibility();
 
         if (cmbPlanChoice != null && cmbPlanChoice.getItems() != null && !cmbPlanChoice.getItems().isEmpty()
                 && dto.tier() != null && !dto.tier().isBlank()) {
@@ -820,6 +824,174 @@ public class LicenseRenewalDialogController {
                 },
                 err -> AppDialogService.error(btnClose, "Activation Failed", "Could not generate client license", err.getMessage())
         );
+    }
+
+    private volatile Map<String, Object> recoveryPolicy = Map.of();
+
+    private void loadRecoveryPolicyAsync() {
+        UiTaskExecutor.submitLatest(
+                "license-recovery-policy",
+                api::getRecoveryPolicy,
+                policy -> {
+                    this.recoveryPolicy = policy != null ? policy : Map.of();
+                    updateOwnerRecoveryButtonVisibility();
+                },
+                err -> updateOwnerRecoveryButtonVisibility()
+        );
+    }
+
+    private void updateOwnerRecoveryButtonVisibility() {
+        if (btnOwnerRecovery == null) return;
+        boolean localHost = !org.example.config.ConfigManager.isSharedClient();
+        boolean eligible = Boolean.TRUE.equals(recoveryPolicy.get("ownerRecoveryEligible"));
+        boolean needsRecovery = currentStatusDto == null || !currentStatusDto.isWriteAllowed();
+        boolean show = localHost && eligible && needsRecovery;
+        btnOwnerRecovery.setManaged(show);
+        btnOwnerRecovery.setVisible(show);
+    }
+
+    @FXML
+    private void handleOwnerRecovery() {
+        if (org.example.config.ConfigManager.isSharedClient() || !Boolean.TRUE.equals(recoveryPolicy.get("ownerRecoveryEligible"))) {
+            AppDialogService.warning(btnClose, "Unavailable", "Platform Owner Recovery is available only on the Master Workstation host.");
+            return;
+        }
+
+        boolean keyConfigured = Boolean.TRUE.equals(recoveryPolicy.get("signingKeyConfigured"));
+        boolean keyEditable = !recoveryPolicy.containsKey("signingKeyEditable")
+                || Boolean.TRUE.equals(recoveryPolicy.get("signingKeyEditable"));
+
+        OwnedDialog<Map<String, Object>> dialog = new OwnedDialog<>(btnOwnerRecovery != null ? btnOwnerRecovery : btnClose);
+        dialog.setTitle("Platform Owner Recovery");
+        dialog.setHeaderText("Verify SuperAdmin identity, Authenticator code, and Master Signing Key");
+        AppDialogRenderer.configureCompact(dialog, "security");
+
+        ButtonType btnRecover = new ButtonType("Verify & Activate Terminal", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().setAll(btnRecover, ButtonType.CANCEL);
+        dialog.getDialogPane().getStyleClass().addAll("premium-entity-dialog", "approved-ui");
+
+        javafx.scene.layout.GridPane grid = new javafx.scene.layout.GridPane();
+        grid.setHgap(12);
+        grid.setVgap(10);
+        grid.setMinWidth(540);
+        grid.setPrefWidth(580);
+
+        var col1 = new javafx.scene.layout.ColumnConstraints();
+        col1.setMinWidth(185);
+        var col2 = new javafx.scene.layout.ColumnConstraints();
+        col2.setHgrow(javafx.scene.layout.Priority.ALWAYS);
+        col2.setFillWidth(true);
+        grid.getColumnConstraints().addAll(col1, col2);
+
+        TextField txtUser = new TextField();
+        txtUser.setPromptText("SuperAdmin username or email");
+        txtUser.getStyleClass().add("approved-input");
+
+        PasswordField txtPass = new PasswordField();
+        txtPass.setPromptText("SuperAdmin password");
+        txtPass.getStyleClass().add("approved-input");
+
+        TextField txtOtp = new TextField();
+        txtOtp.setPromptText("6-digit Authenticator code (if MFA enabled)");
+        txtOtp.getStyleClass().add("approved-input");
+
+        PasswordField txtSigningKey = new PasswordField();
+        txtSigningKey.getStyleClass().add("approved-input");
+        txtSigningKey.setPromptText(keyConfigured
+                ? "Master signing key already loaded on host (optional override)"
+                : (keyEditable
+                        ? "Pick master-license-signing.key or paste PKCS#8 Base64 key"
+                        : "Managed by server environment (JASVI_LICENSE_PRIVATE_KEY)"));
+        txtSigningKey.setDisable(!keyEditable);
+
+        Button btnImportKey = new Button("Import Key File...");
+        btnImportKey.getStyleClass().addAll("approved-button", "approved-secondary-button");
+        btnImportKey.setMinWidth(javafx.scene.layout.Region.USE_PREF_SIZE);
+        UiActionIcons.apply(btnImportKey, "folder", "Import Master Signing Key File");
+        btnImportKey.setDisable(!keyEditable);
+        btnImportKey.setOnAction(e -> {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Select Master Ed25519 Signing Key File");
+            chooser.getExtensionFilters().addAll(
+                    new FileChooser.ExtensionFilter("Master Signing Key (*.key, *.txt)", "*.key", "*.txt"),
+                    new FileChooser.ExtensionFilter("All Files", "*.*")
+            );
+            File chosen = chooser.showOpenDialog(dialog.getDialogPane().getScene() != null
+                    ? dialog.getDialogPane().getScene().getWindow() : null);
+            if (chosen != null) {
+                try {
+                    String keyText = Files.readString(chosen.toPath(), StandardCharsets.UTF_8).replaceAll("\\s+", "");
+                    txtSigningKey.setText(keyText);
+                } catch (Exception ex) {
+                    AppDialogService.error(btnImportKey, "Read Error", "Could not read key file", ex.getMessage());
+                }
+            }
+        });
+
+        HBox keyRow = new HBox(8, txtSigningKey, btnImportKey);
+        javafx.scene.layout.HBox.setHgrow(txtSigningKey, javafx.scene.layout.Priority.ALWAYS);
+
+        int r = 0;
+        Label lUser = new Label("SuperAdmin Account *:");
+        lUser.getStyleClass().add("field-label");
+        grid.add(lUser, 0, r);
+        grid.add(txtUser, 1, r++);
+
+        Label lPass = new Label("Password *:");
+        lPass.getStyleClass().add("field-label");
+        grid.add(lPass, 0, r);
+        grid.add(txtPass, 1, r++);
+
+        Label lOtp = new Label("Authenticator Code:");
+        lOtp.getStyleClass().add("field-label");
+        grid.add(lOtp, 0, r);
+        grid.add(txtOtp, 1, r++);
+
+        Label lKey = new Label("Master Signing Key:");
+        lKey.getStyleClass().add("field-label");
+        grid.add(lKey, 0, r);
+        grid.add(keyRow, 1, r++);
+
+        Label note = new Label("Only the Platform SuperAdmin possessing the Ed25519 Master Signing Key can recover this host.");
+        note.setWrapText(true);
+        note.getStyleClass().add("settings-help-text");
+        grid.add(note, 0, r, 2, 1);
+
+        dialog.getDialogPane().setContent(grid);
+        dialog.setResultConverter(btn -> {
+            if (btn == btnRecover) {
+                Map<String, Object> req = new java.util.LinkedHashMap<>();
+                req.put("username", txtUser.getText() != null ? txtUser.getText().trim() : "");
+                req.put("password", txtPass.getText() != null ? txtPass.getText() : "");
+                req.put("otp", txtOtp.getText() != null ? txtOtp.getText().trim() : "");
+                String keyVal = txtSigningKey.getText() != null ? txtSigningKey.getText().trim() : "";
+                if (!keyVal.isBlank()) {
+                    req.put("signingPrivateKey", keyVal);
+                }
+                return req;
+            }
+            return null;
+        });
+
+        dialog.showAndWait().ifPresent(req -> {
+            if (String.valueOf(req.get("username")).isBlank() || String.valueOf(req.get("password")).isBlank()) {
+                AppDialogService.warning(btnClose, "Validation", "SuperAdmin username and password are required.");
+                return;
+            }
+            UiTaskExecutor.submitActionWithOverlay(
+                    btnClose,
+                    "Verifying SuperAdmin & Signing Host License...",
+                    "owner-license-recovery",
+                    () -> api.ownerRecovery(req),
+                    res -> {
+                        refreshStatus();
+                        loadRecoveryPolicyAsync();
+                        AppDialogService.success(btnClose, "Terminal Recovered",
+                                String.valueOf(res.getOrDefault("message", "Platform license activated successfully.")));
+                    },
+                    err -> AppDialogService.error(btnClose, "Recovery Failed", "Could not activate terminal", err.getMessage())
+            );
+        });
     }
 
     @FXML

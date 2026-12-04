@@ -1,3 +1,10 @@
+# What's New in DSE ERP v11.0.92
+
+### Full-Speed Direct CDN Update Downloads (`UpdateDistributionService.java`, `UpdateDistributionController.java`, `UpdateService.java`, `UpdateDialogs.java`)
+- **Zero-Relay Signed CDN Redirection (`/api/updates/assets/{assetId}`)**: Updated `UpdateDistributionService.resolveAsset(...)` and `UpdateDistributionController.asset(...)` to return GitHub's validated `302` signed CDN `Location` (`*.githubusercontent.com`) directly to Desktop clients instead of proxying installer bytes through the server VM, eliminating the `~5 MB/s` server relay cap while preserving server-only `DSE_GITHUB_UPDATE_TOKEN` isolation and SHA-256 verification.
+- **Throttled Updater Progress & Accurate Transfer Speed (`UpdateService.java`, `UpdateDialogs.java`)**: Reset stream timing after HTTP headers/redirects finish and throttled JavaFX progress repaints to ~10 Hz so high-speed downloads stay responsive without UI-thread flooding.
+- **Compact Security Notification iPhone Pill Sizing (`SecuritySettingsPanel.fxml`, `light-theme.css`, `dark-theme.css`)**: Removed full-width stretching on the Self-Registration Admin/Applicant Email and WhatsApp toggle buttons and enforced crisp white icon contrast on selected green pills across Light and Dark themes.
+
 # What's New in DSE ERP v11.0.91
 
 ### Executive 3D Animated & Glassmorphism Startup / Auth / Setup Experience

@@ -1579,6 +1579,62 @@ public class ClientRegistryController implements ScreenLifecycle {
         String tipSigningKey = "Write-only Ed25519 PKCS#8 private key verified against this build's Master Public Key and stored strictly in this host's restricted Config file (never returned over HTTP or committed to source).";
         signingKeyField.setTooltip(new Tooltip(tipSigningKey));
 
+        Button btnImportSigningKey = new Button("Import Key File...");
+        btnImportSigningKey.getStyleClass().addAll("approved-button", "approved-secondary-button");
+        btnImportSigningKey.setMinWidth(Region.USE_PREF_SIZE);
+        UiActionIcons.apply(btnImportSigningKey, "folder", "Import Master Signing Key File");
+        btnImportSigningKey.setDisable(!signingEditable);
+        btnImportSigningKey.setOnAction(ev -> {
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Select Master Ed25519 Signing Key File");
+            chooser.getExtensionFilters().addAll(
+                    new FileChooser.ExtensionFilter("Master Signing Key (*.key, *.txt)", "*.key", "*.txt"),
+                    new FileChooser.ExtensionFilter("All Files", "*.*")
+            );
+            File chosen = chooser.showOpenDialog(pane.getScene() != null ? pane.getScene().getWindow() : null);
+            if (chosen != null) {
+                try {
+                    signingKeyField.setText(Files.readString(chosen.toPath(), StandardCharsets.UTF_8).replaceAll("\\s+", ""));
+                } catch (Exception ex) {
+                    AppDialogService.error(tablePlans, "Read Error", "Could not read key file", ex.getMessage());
+                }
+            }
+        });
+
+        java.nio.file.Path localSigningKeyPath = !org.example.config.ConfigManager.isSharedClient()
+                && org.example.config.WorkspaceManager.isConfigured()
+                ? org.example.config.WorkspaceManager.getConfigurationFolder().resolve("master-license-signing.key")
+                : null;
+        boolean canBackupLocalKey = localSigningKeyPath != null && Files.isRegularFile(localSigningKeyPath);
+        Button btnBackupSigningKey = new Button("Backup Local Key...");
+        btnBackupSigningKey.getStyleClass().addAll("approved-button", "approved-secondary-button");
+        btnBackupSigningKey.setMinWidth(Region.USE_PREF_SIZE);
+        UiActionIcons.apply(btnBackupSigningKey, "download", "Save Backup Copy of Local Signing Key");
+        btnBackupSigningKey.setManaged(canBackupLocalKey);
+        btnBackupSigningKey.setVisible(canBackupLocalKey);
+        btnBackupSigningKey.setOnAction(ev -> {
+            if (localSigningKeyPath == null || !Files.isRegularFile(localSigningKeyPath)) {
+                AppDialogService.warning(tablePlans, "Unavailable", "Local signing key file was not found on this workstation.");
+                return;
+            }
+            FileChooser chooser = new FileChooser();
+            chooser.setTitle("Save Encrypted Drive Backup Copy of Master Signing Key");
+            chooser.setInitialFileName("master-license-signing-backup.key");
+            chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("Signing Key File (*.key)", "*.key"));
+            File target = chooser.showSaveDialog(pane.getScene() != null ? pane.getScene().getWindow() : null);
+            if (target != null) {
+                try {
+                    Files.copy(localSigningKeyPath, target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    AppDialogService.success(tablePlans, "Backup Saved", "Saved local signing key backup to " + target.getAbsolutePath());
+                } catch (Exception ex) {
+                    AppDialogService.error(tablePlans, "Backup Failed", "Could not write signing key backup", ex.getMessage());
+                }
+            }
+        });
+
+        HBox signingInputRow = new HBox(8, signingKeyField, btnImportSigningKey, btnBackupSigningKey);
+        HBox.setHgrow(signingKeyField, Priority.ALWAYS);
+
         // 2. Commercial UPI Payments & Billing
         TextField phoneField = new TextField(String.valueOf(comm.getOrDefault("supportPhone", "9537544008")));
         phoneField.setPromptText("e.g. 9537544008");
@@ -1637,7 +1693,7 @@ public class ClientRegistryController implements ScreenLifecycle {
         grid.add(signingStatusBox, 1, row++);
 
         grid.add(createFieldLabelWithInfo("Configure Master Signing Key (Write-Only):", tipSigningKey), 0, row);
-        grid.add(signingKeyField, 1, row++);
+        grid.add(signingInputRow, 1, row++);
 
         // Header Section 2: Commercial UPI Payments & Billing
         Label sec2 = new Label("💳 Commercial UPI Payments & Billing Details");

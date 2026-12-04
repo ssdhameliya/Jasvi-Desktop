@@ -559,20 +559,20 @@ public class ClientRegistryService {
                         "AND id NOT IN (SELECT id FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' ORDER BY valid_until DESC, id DESC LIMIT 1)"
         ));
 
+        final Instant resolvedValidFrom = payload.validFrom();
         final Instant resolvedValidUntil = validUntil;
+        final String resolvedLicenseKey = licenseKey;
         final String resolvedContact = contactPerson;
         final String resolvedEmail = email;
         final String resolvedPhone = phone;
         runOptionalIsolated(() -> {
+            syncHostAppLicenseIfLocalMachine(
+                    machineId, resolvedLicenseKey, companyName, tier, maxUsers,
+                    resolvedValidFrom, resolvedValidUntil, featuresStr, companyCode,
+                    signature, payload.toCanonicalString()
+            );
             String hostClean = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").toUpperCase(Locale.ROOT);
             if (machineId.equalsIgnoreCase(hostClean) || "JASVI INDUSTRIES".equalsIgnoreCase(companyName)) {
-                jdbc.update(
-                        "UPDATE app_license SET tier = ?, max_users = ?, valid_until = ?, features = ?, company_code = COALESCE(NULLIF(?, ''), company_code), signature = ?, canonical_payload = ?, " +
-                                "last_verified_at = CURRENT_TIMESTAMP, status = 'ACTIVE' WHERE UPPER(TRIM(company_name)) = ?",
-                        tier, maxUsers, java.util.Date.from(resolvedValidUntil), featuresStr, companyCode, signature, payload.toCanonicalString(),
-                        companyName.toUpperCase(Locale.ROOT)
-                );
-
                 // Rule 17 (Zero Mock Data): Dynamically cascade Master Organization Contact from Tab 1 to SuperAdmin identity & alerts
                 if (resolvedEmail != null && !resolvedEmail.isBlank()) {
                     jdbc.update(
@@ -590,8 +590,6 @@ public class ClientRegistryService {
                     );
                     saveSetting("licensing.superadmin_whatsapp", resolvedPhone.trim());
                 }
-                LicenseVerifierService verifier = verifierProvider != null ? verifierProvider.getIfAvailable() : null;
-                if (verifier != null) verifier.invalidateCache();
             }
         });
 
@@ -602,6 +600,45 @@ public class ClientRegistryService {
             rows = jdbc.queryForList("SELECT * FROM licensed_client_registry WHERE machine_id = ?", machineId);
         }
         return rows.isEmpty() ? getClients(null, "ALL").getFirst() : rows.getFirst();
+    }
+
+    private void syncHostAppLicenseIfLocalMachine(
+            String machineId,
+            String licenseKey,
+            String companyName,
+            String tier,
+            int maxUsers,
+            Instant validFrom,
+            Instant validUntil,
+            String featuresStr,
+            String companyCode,
+            String signature,
+            String canonicalPayload
+    ) {
+        String hostClean = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").toUpperCase(Locale.ROOT);
+        if (machineId == null || !machineId.equalsIgnoreCase(hostClean)) {
+            return;
+        }
+        jdbc.update(
+                "UPDATE app_license SET license_key = ?, machine_hash = ?, tier = ?, max_users = ?, valid_from = ?, valid_until = ?, features = ?, " +
+                        "company_code = COALESCE(NULLIF(?, ''), company_code), signature = ?, canonical_payload = ?, " +
+                        "last_verified_at = CURRENT_TIMESTAMP, status = 'ACTIVE' WHERE UPPER(TRIM(company_name)) = ?",
+                licenseKey,
+                machineId,
+                tier,
+                maxUsers,
+                java.util.Date.from(validFrom),
+                java.util.Date.from(validUntil),
+                featuresStr,
+                companyCode,
+                signature,
+                canonicalPayload,
+                companyName.toUpperCase(Locale.ROOT)
+        );
+        LicenseVerifierService verifier = verifierProvider != null ? verifierProvider.getIfAvailable() : null;
+        if (verifier != null) {
+            verifier.invalidateCache();
+        }
     }
 
     String resolveOrGenerateCompanyCode(Object rawRequested, String companyName, Long existingId) {
@@ -722,19 +759,11 @@ public class ClientRegistryService {
                 id
         );
 
-        runOptionalIsolated(() -> {
-            String hostClean = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").toUpperCase(Locale.ROOT);
-            if (machineId.equalsIgnoreCase(hostClean) || "JASVI INDUSTRIES".equalsIgnoreCase(companyName)) {
-                jdbc.update(
-                        "UPDATE app_license SET tier = ?, max_users = ?, valid_until = ?, features = ?, signature = ?, canonical_payload = ?, " +
-                                "last_verified_at = CURRENT_TIMESTAMP, status = 'ACTIVE' WHERE UPPER(TRIM(company_name)) = ?",
-                        tier, maxUsers, java.util.Date.from(newExpiry), featuresStr, signature, payload.toCanonicalString(),
-                        companyName.toUpperCase(Locale.ROOT)
-                );
-                LicenseVerifierService verifier = verifierProvider != null ? verifierProvider.getIfAvailable() : null;
-                if (verifier != null) verifier.invalidateCache();
-            }
-        });
+        runOptionalIsolated(() -> syncHostAppLicenseIfLocalMachine(
+                machineId, licenseKey, companyName, tier, maxUsers,
+                payload.validFrom(), newExpiry, featuresStr, null,
+                signature, payload.toCanonicalString()
+        ));
 
         final int daysForAudit = days;
         runOptionalIsolated(() -> {

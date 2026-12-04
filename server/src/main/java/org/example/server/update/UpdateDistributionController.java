@@ -57,14 +57,22 @@ public final class UpdateDistributionController {
     public void asset(@PathVariable long assetId, HttpServletRequest request, HttpServletResponse response) throws Exception {
         enforceRate(request, "updates.asset", 20);
         String range = request.getHeader("Range");
-        HttpResponse<InputStream> upstream = updates.openAsset(assetId, range);
-        response.setStatus(upstream.statusCode());
-        upstream.headers().map().forEach((name, values) -> {
-            if (!FORWARDED_HEADERS.contains(name.toLowerCase())) return;
-            for (String value : values) response.addHeader(name, value);
-        });
-        try (InputStream input = upstream.body()) {
-            input.transferTo(response.getOutputStream());
+        switch (updates.resolveAsset(assetId, range)) {
+            case UpdateDistributionService.AssetResolution.Redirect(var location) -> {
+                response.setStatus(HttpStatus.FOUND.value());
+                response.setHeader("Location", location.toString());
+                response.setHeader("Cache-Control", "no-store");
+            }
+            case UpdateDistributionService.AssetResolution.Stream(var upstream) -> {
+                response.setStatus(upstream.statusCode());
+                upstream.headers().map().forEach((name, values) -> {
+                    if (!FORWARDED_HEADERS.contains(name.toLowerCase())) return;
+                    for (String value : values) response.addHeader(name, value);
+                });
+                try (InputStream input = upstream.body()) {
+                    input.transferTo(response.getOutputStream());
+                }
+            }
         }
     }
 
