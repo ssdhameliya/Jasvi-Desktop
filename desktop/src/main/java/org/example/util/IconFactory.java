@@ -1366,7 +1366,7 @@ public final class IconFactory {
         if (value.contains("remote access") || value.contains("remote sharing") || value.contains("tunnel")) return "server";
         if (value.contains("use my company") || value.contains("my company")) return "business";
         if (value.contains("current machine") || value.contains("machine id")) return "application";
-        if (value.contains("license") || value.contains("licensing") || value.contains("subscription") || value.contains("activate") || value.contains("rogue") || value.contains("alert") || value.contains("two-factor") || value.contains("mfa")) return "security";
+        if (value.contains("license") || value.contains("licensing") || value.contains("subscription") || value.contains("activate") || value.contains("recovery") || value.contains("rogue") || value.contains("alert") || value.contains("two-factor") || value.contains("mfa")) return "security";
         if (value.contains("3d showcase") || value.contains("showcase")) return "showcase";
         if (value.contains("studio")) return "view";
         if (value.contains("system diagnostics") || value.contains("diagnostics") || value.contains("diagnostic")) return "diagnostic";

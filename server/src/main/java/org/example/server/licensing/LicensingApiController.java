@@ -39,9 +39,72 @@ public class LicensingApiController {
     private final ClientRegistryService registryService;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper = new com.fasterxml.jackson.databind.ObjectMapper();
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.example.server.auth.AuthService authService;
+
     public LicensingApiController(LicenseVerifierService verifier, ClientRegistryService registryService) {
         this.verifier = verifier;
         this.registryService = registryService;
+    }
+
+    @GetMapping("/recovery-policy")
+    public Map<String, Object> getRecoveryPolicy() {
+        var keyStatus = registryService.getSigningKeyStatus();
+        return Map.of(
+                "ownerRecoveryEligible", verifier.isHqCompanyContext(),
+                "signingKeyConfigured", keyStatus.configured(),
+                "signingKeyEditable", keyStatus.editable(),
+                "signingKeySource", keyStatus.source()
+        );
+    }
+
+    @PostMapping("/owner-recovery")
+    public ResponseEntity<?> ownerRecovery(
+            @RequestBody(required = false) Map<String, Object> body,
+            HttpServletRequest request
+    ) {
+        if (!EndpointRateLimiter.allow("license.owner-recovery", request, 5, 300_000L)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(Map.of("error", "Too many recovery attempts. Please wait a few minutes before retrying."));
+        }
+        if (!verifier.isHqCompanyContext()) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Platform Owner Recovery is not available on customer deployments."));
+        }
+        if (authService == null || body == null) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of("error", "SuperAdmin credentials are required."));
+        }
+        String username = body.get("username") != null ? String.valueOf(body.get("username")).trim() : "";
+        String password = body.get("password") != null ? String.valueOf(body.get("password")) : "";
+        String otp = body.get("otp") != null ? String.valueOf(body.get("otp")).trim() : "";
+        String sourceIp = request != null ? request.getRemoteAddr() : "";
+        var authRes = authService.verifySuperAdminRecoveryCredentials(username, password, otp, sourceIp);
+        if (!authRes.authenticated()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", authRes.message()));
+        }
+
+        String rawKey = body.get("signingPrivateKey") != null ? String.valueOf(body.get("signingPrivateKey")).trim() : "";
+        if (!rawKey.isBlank()) {
+            if (!registryService.getSigningKeyStatus().editable()) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(Map.of("error", "On cloud servers, configure JASVI_LICENSE_PRIVATE_KEY in /etc/dse-erp/ rather than importing via UI."));
+            }
+            registryService.saveSigningPrivateKey(rawKey);
+        }
+        if (ClientRegistryService.tryResolveConfiguredPrivateKey().isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Master Ed25519 Signing Key is not configured yet on this host. Import your master-license-signing.key file first."));
+        }
+        String tier = body.get("tier") != null ? String.valueOf(body.get("tier")) : "GOLD";
+        int days = body.get("days") instanceof Number n ? n.intValue() : 365;
+        var activated = verifier.recoverOrIssueHqLicense(tier, days);
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Platform license recovered and activated for this computer.",
+                "status", activated
+        ));
     }
 
     @GetMapping("/status")

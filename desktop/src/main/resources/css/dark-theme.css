@@ -19434,6 +19434,7 @@
 }
 /* 15. iOS / Apple Style Turn ON-OFF Toggle Switches */
 .toggle-button.apple-toggle-switch, .toggle-button.ios-toggle-switch {
+    -fx-max-width: -1;
     -fx-font-weight: bold;
     -fx-font-size: 12px;
     -fx-padding: 5px 14px;
@@ -19455,6 +19456,9 @@
     -fx-text-fill: #ffffff;
     -fx-border-color: #34d399;
     -fx-effect: dropshadow(gaussian, rgba(16, 185, 129, 0.40), 8, 0, 0, 2);
+}
+.toggle-button.apple-toggle-switch:selected SVGPath, .toggle-button.ios-toggle-switch:selected SVGPath {
+    -fx-fill: #ffffff;
 }
 .toggle-button.apple-toggle-switch:selected:hover, .toggle-button.ios-toggle-switch:selected:hover {
     -fx-background-color: linear-gradient(to right, #04805a, #047857);

@@ -127,12 +127,16 @@ public final class UpdateDistributionService {
     }
 
     /**
-     * Opens a private GitHub release asset for streaming. Authorization is sent only
-     * to api.github.com. If GitHub redirects to its signed asset CDN, the second
-     * request deliberately omits Authorization so the repository token is never
-     * forwarded to another host.
+     * Resolves a published GitHub release asset either directly to its short-lived signed
+     * CDN redirect location or, when upstream serves the asset without redirecting, opens the
+     * upstream response stream. GitHub authorization is sent only to {@code apiBase}.
      */
-    public HttpResponse<InputStream> openAsset(long assetId, String range) throws Exception {
+    public sealed interface AssetResolution permits AssetResolution.Redirect, AssetResolution.Stream {
+        record Redirect(URI location) implements AssetResolution { }
+        record Stream(HttpResponse<InputStream> response) implements AssetResolution { }
+    }
+
+    public AssetResolution resolveAsset(long assetId, String range) throws Exception {
         if (assetId <= 0) throw new IllegalArgumentException("Invalid update asset id.");
         ensurePublishedAsset(assetId);
         String path = "/repos/%s/%s/releases/assets/%d".formatted(owner, repository, assetId);
@@ -148,14 +152,29 @@ public final class UpdateDistributionService {
             if (!isAllowedAssetRedirect(redirect)) {
                 throw new IllegalStateException("Blocked untrusted redirect host from release gateway.");
             }
-            HttpRequest.Builder redirected = HttpRequest.newBuilder(redirect)
-                    .timeout(Duration.ofMinutes(45))
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept", "application/octet-stream");
-            applyRange(redirected, range);
-            return http.send(redirected.GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+            return new AssetResolution.Redirect(redirect);
         }
-        return response;
+        return new AssetResolution.Stream(response);
+    }
+
+    /**
+     * Opens a private GitHub release asset for streaming. Authorization is sent only
+     * to api.github.com. If GitHub redirects to its signed asset CDN, the second
+     * request deliberately omits Authorization so the repository token is never
+     * forwarded to another host.
+     */
+    public HttpResponse<InputStream> openAsset(long assetId, String range) throws Exception {
+        return switch (resolveAsset(assetId, range)) {
+            case AssetResolution.Stream(var response) -> response;
+            case AssetResolution.Redirect(var redirect) -> {
+                HttpRequest.Builder redirected = HttpRequest.newBuilder(redirect)
+                        .timeout(Duration.ofMinutes(45))
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept", "application/octet-stream");
+                applyRange(redirected, range);
+                yield http.send(redirected.GET().build(), HttpResponse.BodyHandlers.ofInputStream());
+            }
+        };
     }
 
     private JsonNode requestJson(String path) throws Exception {

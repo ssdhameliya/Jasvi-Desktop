@@ -166,6 +166,11 @@ public class LicenseVerifierService {
         // 1. Cryptographic Signature Verification
         boolean sigValid = Ed25519CryptoUtil.verifyStringWithEmbeddedKey(canonicalPayload, signature);
         if (!sigValid) {
+            Optional<LicenseStatus> recovered = tryHqAutoBindActiveStatus(
+                    licenseKey, companyName, machineHash, tier, validUntil, gracePeriodDays, features);
+            if (recovered.isPresent()) {
+                return recovered.get();
+            }
             log.error("[LicenseVerifier] Cryptographic signature check FAILED for key: {}", licenseKey);
             return new LicenseStatus(
                     Status.INVALID_SIGNATURE,
@@ -183,26 +188,10 @@ public class LicenseVerifierService {
 
         // 2. Machine Hardware Fingerprint Verification
         if (!isMachineMatch(machineHash)) {
-            if (isHqAutoBindEligible(companyName, machineHash)) {
-                log.info("[LicenseVerifier] Auto-binding anchor HQ license to host machine: {}", HardwareFingerprintUtil.getDisplayMachineId());
-                try {
-                    autoBindHostMachine(licenseKey, companyName, tier, validUntil, gracePeriodDays);
-                    return new LicenseStatus(
-                            Status.ACTIVE,
-                            licenseKey,
-                            companyName,
-                            HardwareFingerprintUtil.getDisplayMachineId(),
-                            HardwareFingerprintUtil.getDisplayMachineId(),
-                            tier,
-                            validUntil,
-                            Math.max(1, ChronoUnit.DAYS.between(Instant.now(), validUntil)),
-                            true,
-                            "License active and bound to this computer.",
-                            features
-                    );
-                } catch (Exception ex) {
-                    log.warn("[LicenseVerifier] Auto-bind error: {}", ex.getMessage());
-                }
+            Optional<LicenseStatus> recovered = tryHqAutoBindActiveStatus(
+                    licenseKey, companyName, machineHash, tier, validUntil, gracePeriodDays, features);
+            if (recovered.isPresent()) {
+                return recovered.get();
             }
 
             log.warn("[LicenseVerifier] Machine mismatch. Expected {}, Current {}", machineHash, HardwareFingerprintUtil.getMachineHash());
@@ -453,19 +442,56 @@ public class LicenseVerifierService {
         return true;
     }
 
+    private Optional<LicenseStatus> tryHqAutoBindActiveStatus(
+            String licenseKey,
+            String companyName,
+            String machineHash,
+            String tier,
+            Instant validUntil,
+            int gracePeriodDays,
+            List<String> features
+    ) {
+        if (!isHqAutoBindEligible(companyName, machineHash)) {
+            return Optional.empty();
+        }
+        if (validUntil != null && Instant.now().isAfter(validUntil.plus(gracePeriodDays, ChronoUnit.DAYS))) {
+            return Optional.empty();
+        }
+        log.info("[LicenseVerifier] Attempting HQ license auto-bind/repair for host: {}", HardwareFingerprintUtil.getDisplayMachineId());
+        if (!autoBindHostMachine(licenseKey, companyName, tier, validUntil, gracePeriodDays)) {
+            return Optional.empty();
+        }
+        long remaining = validUntil != null ? Math.max(1, ChronoUnit.DAYS.between(Instant.now(), validUntil)) : 365;
+        return Optional.of(new LicenseStatus(
+                Status.ACTIVE,
+                licenseKey,
+                companyName,
+                HardwareFingerprintUtil.getDisplayMachineId(),
+                HardwareFingerprintUtil.getDisplayMachineId(),
+                tier,
+                validUntil,
+                remaining,
+                true,
+                "License active and bound to this computer.",
+                features
+        ));
+    }
+
     @Transactional
-    public void autoBindHostMachine(String licenseKey, String companyName, String tier, Instant validUntil, int gracePeriodDays) {
+    public boolean autoBindHostMachine(String licenseKey, String companyName, String tier, Instant validUntil, int gracePeriodDays) {
         try {
             String currentMachineId = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").trim().toUpperCase(Locale.ROOT);
             int maxUsers = resolveExistingMaxUsers(licenseKey, companyName, tier);
             List<String> resolvedFeatures = resolveClientOrTierFeatures(companyName, tier);
+            Instant effectiveFrom = Instant.now().minus(1, ChronoUnit.DAYS);
+            Instant effectiveUntil = validUntil != null ? validUntil : Instant.now().plus(365, ChronoUnit.DAYS);
             LicensePayload payload = new LicensePayload(
                     licenseKey,
                     companyName,
                     currentMachineId,
                     tier,
-                    Instant.now().minus(1, ChronoUnit.DAYS),
-                    validUntil != null ? validUntil : Instant.now().plus(365, ChronoUnit.DAYS),
+                    effectiveFrom,
+                    effectiveUntil,
                     gracePeriodDays,
                     maxUsers,
                     resolvedFeatures
@@ -473,16 +499,17 @@ public class LicenseVerifierService {
             Optional<String> optPrivKey = ClientRegistryService.tryResolveConfiguredPrivateKey();
             if (optPrivKey.isEmpty()) {
                 log.warn("[LicenseVerifier] Skipping local HQ auto-bind signing because JASVI_LICENSE_PRIVATE_KEY / local signing key is not configured.");
-                return;
+                return false;
             }
             java.security.PrivateKey privateKey = Ed25519CryptoUtil.loadPrivateKey(optPrivKey.get());
             String sig = Ed25519CryptoUtil.signString(payload.toCanonicalString(), privateKey);
 
             requiresNewTx.executeWithoutResult(status -> {
                 jdbc.update(
-                        "UPDATE app_license SET machine_hash = ?, features = ?, signature = ?, canonical_payload = ?, " +
+                        "UPDATE app_license SET machine_hash = ?, tier = ?, valid_from = ?, valid_until = ?, features = ?, signature = ?, canonical_payload = ?, " +
                                 "last_verified_at = CURRENT_TIMESTAMP, status = 'ACTIVE' WHERE license_key = ?",
-                        currentMachineId, String.join(",", resolvedFeatures), sig, payload.toCanonicalString(), licenseKey
+                        currentMachineId, tier, java.util.Date.from(effectiveFrom), java.util.Date.from(effectiveUntil),
+                        String.join(",", resolvedFeatures), sig, payload.toCanonicalString(), licenseKey
                 );
                 jdbc.update(
                         "UPDATE licensed_client_registry SET machine_id = ?, status = 'ACTIVE' WHERE company_name = ?",
@@ -490,8 +517,10 @@ public class LicenseVerifierService {
                 );
             });
             invalidateCache();
+            return true;
         } catch (Exception e) {
             log.error("[LicenseVerifier] Could not auto-bind host: {}", e.getMessage(), e);
+            return false;
         }
     }
 
@@ -604,7 +633,7 @@ public class LicenseVerifierService {
         return "Unregistered Workstation";
     }
 
-    private boolean isHqCompanyContext() {
+    public boolean isHqCompanyContext() {
         try {
             List<String> rows = jdbc.query(
                     "SELECT setting_value FROM application_setting WHERE setting_key = 'company.name' LIMIT 1",
@@ -616,6 +645,64 @@ public class LicenseVerifierService {
             return "JASVI INDUSTRIES".equalsIgnoreCase(rows.getFirst().trim());
         } catch (Exception ignored) {
             return true;
+        }
+    }
+
+    @Transactional
+    public LicenseStatus recoverOrIssueHqLicense(String requestedTier, int requestedDays) {
+        if (!isHqCompanyContext()) {
+            throw new SecurityException("Platform Owner Recovery is restricted to Master HQ instances.");
+        }
+        String cleanMachineId = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").trim().toUpperCase(Locale.ROOT);
+        String tier = (requestedTier == null || requestedTier.isBlank()) ? "GOLD" : requestedTier.trim().toUpperCase(Locale.ROOT);
+        int days = requestedDays <= 0 ? 365 : Math.min(requestedDays, 3650);
+        String licenseKey = "JASVI-" + tier + "-" + (System.currentTimeMillis() % 1000000);
+        String companyName = "JASVI INDUSTRIES";
+
+        List<Map<String, Object>> existingRows = List.of();
+        try {
+            existingRows = jdbc.queryForList(
+                    "SELECT license_key, company_name, tier FROM app_license ORDER BY id DESC LIMIT 1"
+            );
+        } catch (Exception ignored) {}
+        if (!existingRows.isEmpty()) {
+            Map<String, Object> row = existingRows.getFirst();
+            if ("JASVI INDUSTRIES".equalsIgnoreCase(String.valueOf(row.getOrDefault("company_name", "")).trim())) {
+                String existingKey = String.valueOf(row.getOrDefault("license_key", "")).trim();
+                if (!existingKey.isBlank()) licenseKey = existingKey;
+                String existingTier = String.valueOf(row.getOrDefault("tier", "")).trim();
+                if ((requestedTier == null || requestedTier.isBlank()) && !existingTier.isBlank()) {
+                    tier = existingTier.toUpperCase(Locale.ROOT);
+                }
+            }
+        }
+
+        int maxUsers = resolveExistingMaxUsers(licenseKey, companyName, tier);
+        List<String> resolvedFeatures = resolveClientOrTierFeatures(companyName, tier);
+        Instant effectiveFrom = Instant.now().minus(1, ChronoUnit.DAYS);
+        Instant effectiveUntil = Instant.now().plus(days, ChronoUnit.DAYS);
+        LicensePayload payload = new LicensePayload(
+                licenseKey,
+                companyName,
+                cleanMachineId,
+                tier,
+                effectiveFrom,
+                effectiveUntil,
+                14,
+                maxUsers,
+                resolvedFeatures
+        );
+        String privKeyB64 = ClientRegistryService.resolveConfiguredPrivateKey();
+        try {
+            java.security.PrivateKey privateKey = Ed25519CryptoUtil.loadPrivateKey(privKeyB64);
+            String sig = Ed25519CryptoUtil.signString(payload.toCanonicalString(), privateKey);
+            activateLicense(payload, sig);
+            invalidateCache();
+            return checkLicense();
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not sign HQ license during owner recovery: " + e.getMessage(), e);
         }
     }
 

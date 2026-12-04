@@ -1,10 +1,15 @@
 package org.example.update;
 
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -94,6 +99,56 @@ class UpdateCacheIntegrityTest {
         assertFalse(Files.exists(oldMac));
         assertTrue(Files.exists(newerPs1));
         assertTrue(Files.exists(customScript));
+    }
+
+    @Test
+    void downloadFollowsCdnRedirectAndPreservesPartialRangeResume() throws Exception {
+        byte[] full = "HEADER-INSTALLER-PAYLOAD".getBytes(StandardCharsets.UTF_8);
+        AtomicReference<String> cdnRange = new AtomicReference<>();
+        HttpServer cdn = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        cdn.createContext("/cdn/installer.exe", exchange -> {
+            String range = exchange.getRequestHeaders().getFirst("Range");
+            cdnRange.set(range);
+            if ("bytes=6-".equals(range)) {
+                byte[] tail = new byte[full.length - 6];
+                System.arraycopy(full, 6, tail, 0, tail.length);
+                exchange.getResponseHeaders().add("Content-Range", "bytes 6-" + (full.length - 1) + "/" + full.length);
+                exchange.sendResponseHeaders(206, tail.length);
+                exchange.getResponseBody().write(tail);
+            } else {
+                exchange.sendResponseHeaders(200, full.length);
+                exchange.getResponseBody().write(full);
+            }
+            exchange.close();
+        });
+        cdn.start();
+
+        HttpServer gateway = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        gateway.createContext("/api/updates/assets/42", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://127.0.0.1:" + cdn.getAddress().getPort() + "/cdn/installer.exe");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        gateway.start();
+
+        try {
+            Path target = temp.resolve("DSE-ERP-2.0.2-Windows-x64.exe");
+            Files.write(target.resolveSibling(target.getFileName() + ".part"), "HEADER".getBytes(StandardCharsets.UTF_8));
+            var asset = new UpdateRelease.Asset(
+                    target.getFileName().toString(),
+                    full.length,
+                    URI.create("http://127.0.0.1:" + gateway.getAddress().getPort() + "/api/updates/assets/42"),
+                    "application/octet-stream");
+            AtomicReference<Double> lastFraction = new AtomicReference<>(0d);
+            Path downloaded = new UpdateService().downloadToTarget(asset, target, (fraction, copied, total, speed) -> lastFraction.set(fraction));
+
+            assertEquals("bytes=6-", cdnRange.get(), "CDN redirect target must receive the partial Range resume header");
+            assertArrayEquals(full, Files.readAllBytes(downloaded));
+            assertEquals(1d, lastFraction.get());
+        } finally {
+            gateway.stop(0);
+            cdn.stop(0);
+        }
     }
 
     private static String sha256(Path file,byte[] bytes) throws Exception {

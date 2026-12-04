@@ -74,6 +74,10 @@ class SettingsAndEnquiryContractTest {
         }
         assertTrue(securityPanelFxml.contains("apple-toggle-switch,ios-toggle-switch"),
                 "Security notification switches must use iPhone toggle styling");
+        assertFalse(securityPanelFxml.lines()
+                        .filter(line -> line.contains("apple-toggle-switch"))
+                        .anyMatch(line -> line.contains("maxWidth=\"Infinity\"")),
+                "Security notification iPhone toggle buttons must size compactly to their label rather than stretching full column width");
     }
 
     @Test
