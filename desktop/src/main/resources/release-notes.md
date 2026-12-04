@@ -1,3 +1,11 @@
+# What's New in DSE ERP v11.0.93
+
+### Zero-Hardcode Multi-Company SuperAdmin Access, Stealth Login & MFA Alignment (`MasterDataService.java`, `LicenseVerifierService.java`, `AuthService.java`, `AdminService.java`, `LoginController.java`)
+- **`SUPER ADMIN ACCESS` Master Data Lookup (`MasterDataService.java`, `MasterDataController.java`)**: Added a protected `SUPERADMIN_ACCESS` (`SAA`) Master Lookup category where `Value` = Company Name (e.g., `Jasvi Creation`, `JASVI INDUSTRIES`, `D.S. Engineering`) and `Description` = Machine ID (or `*` for any workstation). Invisible in UI and `403`-blocked across all Master APIs for every non-`SUPER_ADMIN` role.
+- **Zero Hardcoded Company Names (`LicenseVerifierService.java`, `SetupService.java`)**: Removed literal `"JASVI INDUSTRIES"` ownership checks; owner/HQ context now resolves dynamically from the `SUPER ADMIN ACCESS` lookup, Master Ed25519 Private Signing Key possession, or `JASVI_MASTER_HQ=true`.
+- **User-Defined `SUPER_ADMIN` Accounts & Full Login Role Hiding (`AdminService.java`, `AuthService.java`, `LoginController.java`)**: `GET /api/auth/login-roles` now hides `SUPER_ADMIN` everywhere on every deployment, while `AdminService.roles()` allows logged-in SuperAdmins to create custom-named SuperAdmin accounts in User Management. Added in-memory **Owner Stealth Mode** on Login (`Ctrl+Shift+S` or 5 quick clicks on the top Login emblem) with zero `Remember Me` persistence.
+- **SuperAdmin MFA Recovery Consistency (`AuthService.java`, `LicensingApiController.java`, `LicenseRenewalDialogController.java`)**: Unified pre-login Platform Owner Recovery with `security.superadmin.mfa.enabled` (`NO` vs `YES`) so turning SuperAdmin MFA OFF skips OTP checks cleanly, turning MFA ON before QR scan never deadlocks recovery, and `/api/license/recovery-policy` exposes `superAdminMfaRequired`.
+
 # What's New in DSE ERP v11.0.92
 
 ### Full-Speed Direct CDN Update Downloads (`UpdateDistributionService.java`, `UpdateDistributionController.java`, `UpdateService.java`, `UpdateDialogs.java`)

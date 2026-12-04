@@ -891,8 +891,11 @@ public class LicenseRenewalDialogController {
         txtPass.setPromptText("SuperAdmin password");
         txtPass.getStyleClass().add("approved-input");
 
+        boolean mfaRequired = Boolean.TRUE.equals(recoveryPolicy.get("superAdminMfaRequired"));
         TextField txtOtp = new TextField();
-        txtOtp.setPromptText("6-digit Authenticator code (if MFA enabled)");
+        txtOtp.setPromptText(mfaRequired
+                ? "6-digit Authenticator code (if enrolled)"
+                : "Optional — SuperAdmin MFA is currently OFF");
         txtOtp.getStyleClass().add("approved-input");
 
         PasswordField txtSigningKey = new PasswordField();
@@ -942,7 +945,7 @@ public class LicenseRenewalDialogController {
         grid.add(lPass, 0, r);
         grid.add(txtPass, 1, r++);
 
-        Label lOtp = new Label("Authenticator Code:");
+        Label lOtp = new Label(mfaRequired ? "Authenticator Code (If Enrolled):" : "Authenticator Code (MFA OFF):");
         lOtp.getStyleClass().add("field-label");
         grid.add(lOtp, 0, r);
         grid.add(txtOtp, 1, r++);

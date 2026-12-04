@@ -281,8 +281,9 @@ public class AdminService {
     /** Role options are projected directly from Master Data ROLE lookups. */
     @Transactional(readOnly = true)
     public List<AdminDtos.RoleDto> roles() {
+        boolean superAdmin = isSuperAdminCaller();
         return roleMaster.activeRoles().stream()
-                .filter(role -> !"SUPER_ADMIN".equalsIgnoreCase(role.code()))
+                .filter(role -> superAdmin || !"SUPER_ADMIN".equalsIgnoreCase(role.code()))
                 .map(role -> new AdminDtos.RoleDto(role.id(), role.code(), role.displayName(), role.description(),
                         role.active(), role.userCount()))
                 .toList();
@@ -397,6 +398,13 @@ public class AdminService {
         if (isTargetSuperAdmin && isSuperAdminCaller()) {
             jdbc.update("INSERT INTO application_setting(setting_key,setting_value,updated_at) VALUES('security.superadmin.mfa.enabled',?,?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=excluded.updated_at",
                     request.mfaEnabled() ? "YES" : "NO", BusinessClock.nowUtcText());
+            if (request.mfaEnabled()) {
+                jdbc.update("UPDATE users SET mfa_enabled=1,mfa_failed_attempts=0 WHERE UPPER(TRIM(COALESCE(role,'')))='SUPER_ADMIN' OR LOWER(TRIM(username))='superadmin'");
+            } else {
+                jdbc.update("DELETE FROM auth_totp_enrollment_pending WHERE user_id IN (SELECT id FROM users WHERE UPPER(TRIM(COALESCE(role,'')))='SUPER_ADMIN' OR LOWER(TRIM(username))='superadmin')");
+                jdbc.update("DELETE FROM auth_totp_login_challenge WHERE user_id IN (SELECT id FROM users WHERE UPPER(TRIM(COALESCE(role,'')))='SUPER_ADMIN' OR LOWER(TRIM(username))='superadmin')");
+                jdbc.update("UPDATE users SET mfa_enabled=0,mfa_failed_attempts=0,totp_secret_enc=NULL WHERE UPPER(TRIM(COALESCE(role,'')))='SUPER_ADMIN' OR LOWER(TRIM(username))='superadmin'");
+            }
         }
         boolean enforcedMfa = effectiveMfa(assignedRole, request.username(), request.mfaEnabled(), isSuperAdminMfaEnabled(), mfaPolicy());
         String encoded = null;

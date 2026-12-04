@@ -108,6 +108,11 @@ public class LoginController implements ScreenLifecycle {
     private volatile org.example.api.licensing.LicenseApiClient.LicenseStatusDto currentLicenseStatus;
     private volatile org.example.api.setup.SetupApiClient.SetupStatusDto currentSetupStatus;
     private Boolean lastInstalledOtpActive;
+    private ListCell<String> roleButtonCell;
+    private boolean ownerStealthMode;
+    private int logoTapCount;
+    private long lastLogoTapNanos;
+    private static final long LOGO_TAP_WINDOW_NANOS = 2_000_000_000L;
 
     record LoginLicenseGateDecision(boolean lockStandardControls, boolean openAdminBootstrapModal, boolean errorTone, String bannerMessage) {}
 
@@ -130,30 +135,36 @@ public class LoginController implements ScreenLifecycle {
         // Some JavaFX skins do not repaint the button cell reliably after a
         // popup selection.  Binding the button-cell text directly to the
         // ComboBox value avoids that skin issue completely.
-        ListCell<String> roleButtonCell = new ListCell<>() {
+        ListCell<String> roleCell = new ListCell<>() {
             @Override
             protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
                 setGraphic(null);
             }
         };
-        roleButtonCell.getStyleClass().add("auth-role-selected-cell");
-        roleButtonCell.setMinWidth(0);
-        roleButtonCell.setMaxWidth(Double.MAX_VALUE);
+        this.roleButtonCell = roleCell;
+        roleCell.getStyleClass().add("auth-role-selected-cell");
+        roleCell.setMinWidth(0);
+        roleCell.setMaxWidth(Double.MAX_VALUE);
         // Reserve the ComboBox arrow/padding instead of letting the custom button cell
         // keep its computed width. This keeps long role values inside the visible field.
-        roleButtonCell.prefWidthProperty().bind(cmbRole.widthProperty().subtract(48));
-        roleButtonCell.setTextOverrun(OverrunStyle.ELLIPSIS);
-        roleButtonCell.setText("Select your role");
-        cmbRole.setButtonCell(roleButtonCell);
+        roleCell.prefWidthProperty().bind(cmbRole.widthProperty().subtract(48));
+        roleCell.setTextOverrun(OverrunStyle.ELLIPSIS);
+        roleCell.setText("Select your role");
+        cmbRole.setButtonCell(roleCell);
 
         // Keep the visible button-cell text synchronized with the selected
         // value rather than relying on the skin to copy the popup item text.
         cmbRole.valueProperty().addListener((obs, oldRole, newRole) -> {
-            String visibleRole = newRole == null || newRole.isBlank() ? "Select your role" : newRole;
-            roleButtonCell.setText(visibleRole);
-            roleButtonCell.setTooltip(newRole == null || newRole.isBlank() ? null : new Tooltip(newRole));
-            roleButtonCell.requestLayout();
+            if (ownerStealthMode) {
+                roleCell.setText("Platform Owner Mode (Hidden)");
+                roleCell.setTooltip(new Tooltip("Owner Stealth Sign-In active (press Ctrl+Shift+S to cancel)"));
+            } else {
+                String visibleRole = newRole == null || newRole.isBlank() ? "Select your role" : newRole;
+                roleCell.setText(visibleRole);
+                roleCell.setTooltip(newRole == null || newRole.isBlank() ? null : new Tooltip(newRole));
+            }
+            roleCell.requestLayout();
         });
 
         // Fast keyboard commit: Enter on role submits credentials immediately if popup is closed
@@ -202,6 +213,21 @@ public class LoginController implements ScreenLifecycle {
         btnLogin.setDefaultButton(true);
         txtPassword.setOnAction(event -> login());
         txtOtp.setOnAction(event -> login());
+
+        if (rootPane != null) {
+            rootPane.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (event.isControlDown() && event.isShiftDown() && event.getCode() == KeyCode.S) {
+                    event.consume();
+                    toggleOwnerStealthMode(!ownerStealthMode);
+                } else if (event.getCode() == KeyCode.ESCAPE && ownerStealthMode) {
+                    event.consume();
+                    toggleOwnerStealthMode(false);
+                }
+            });
+        }
+        if (loginSectionIconBox != null) {
+            loginSectionIconBox.setOnMouseClicked(event -> handleOwnerEmblemTap());
+        }
 
         refreshThemeButton();
         updateLoginMode();
@@ -330,6 +356,21 @@ public class LoginController implements ScreenLifecycle {
 
     @FXML private void toggleTheme() {
         ThemeManager.toggle(btnTheme.getScene());
+        if (rootPane != null) {
+            rootPane.addEventFilter(KeyEvent.KEY_PRESSED, event -> {
+                if (event.isControlDown() && event.isShiftDown() && event.getCode() == KeyCode.S) {
+                    event.consume();
+                    toggleOwnerStealthMode(!ownerStealthMode);
+                } else if (event.getCode() == KeyCode.ESCAPE && ownerStealthMode) {
+                    event.consume();
+                    toggleOwnerStealthMode(false);
+                }
+            });
+        }
+        if (loginSectionIconBox != null) {
+            loginSectionIconBox.setOnMouseClicked(event -> handleOwnerEmblemTap());
+        }
+
         refreshThemeButton();
     }
 
@@ -459,7 +500,7 @@ public class LoginController implements ScreenLifecycle {
             showFieldError(txtPassword, lblPasswordError, "Password is required.");
             valid = false;
         }
-        if (cmbRole.getValue() == null || cmbRole.getValue().isBlank()) {
+        if (!ownerStealthMode && (cmbRole.getValue() == null || cmbRole.getValue().isBlank())) {
             showFieldError(cmbRole, lblRoleError, "Role is required.");
             valid = false;
         }
@@ -760,6 +801,7 @@ public class LoginController implements ScreenLifecycle {
             return;
         }
         startPostLoginSyncAndOpenDashboard(user);
+        toggleOwnerStealthMode(false);
     }
 
     private void startPostLoginSyncAndOpenDashboard(AppUser user) {
@@ -1053,6 +1095,7 @@ public class LoginController implements ScreenLifecycle {
     }
 
     private void showResetPanel() {
+        toggleOwnerStealthMode(false);
         Auth3dMotionSupport.transitionPanels(loginPanel, resetPanel);
         WorkflowFocusManager.install(java.util.List.of(
                 txtResetIdentity, txtResetCaptcha, btnRefreshResetCaptcha, btnSendResetOtp,
@@ -1063,10 +1106,65 @@ public class LoginController implements ScreenLifecycle {
     }
 
     private String selectedDatabaseRole() {
+        if (ownerStealthMode) return "SUPER_ADMIN";
         String display = cmbRole == null ? null : cmbRole.getValue();
         if (display == null) return "";
         String code = loginRoleCodes.get(display);
         return normalizeRole(code == null ? display : code);
+    }
+
+    private void handleOwnerEmblemTap() {
+        long now = System.nanoTime();
+        if (now - lastLogoTapNanos > LOGO_TAP_WINDOW_NANOS) {
+            logoTapCount = 0;
+        }
+        lastLogoTapNanos = now;
+        logoTapCount++;
+        if (logoTapCount >= 5) {
+            logoTapCount = 0;
+            toggleOwnerStealthMode(!ownerStealthMode);
+        }
+    }
+
+    private void toggleOwnerStealthMode(boolean enabled) {
+        if (enabled && loginLockedByLicense) {
+            return;
+        }
+        this.ownerStealthMode = enabled;
+        clearFieldError(cmbRole, lblRoleError);
+        if (cmbRole != null) {
+            cmbRole.getStyleClass().remove("auth-owner-stealth-role");
+            if (enabled) {
+                cmbRole.getStyleClass().add("auth-owner-stealth-role");
+                cmbRole.setDisable(true);
+            } else {
+                cmbRole.setDisable(loginLockedByLicense || loginRoleCodes.isEmpty());
+            }
+        }
+        if (roleButtonCell != null) {
+            if (enabled) {
+                roleButtonCell.setText("Platform Owner Mode (Hidden)");
+                roleButtonCell.setTooltip(new Tooltip("Owner Stealth Sign-In active (press Ctrl+Shift+S to cancel)"));
+            } else {
+                String current = cmbRole != null ? cmbRole.getValue() : null;
+                String visibleRole = current == null || current.isBlank() ? "Select your role" : current;
+                roleButtonCell.setText(visibleRole);
+                roleButtonCell.setTooltip(current == null || current.isBlank() ? null : new Tooltip(current));
+            }
+            roleButtonCell.requestLayout();
+        }
+        if (chkRemember != null) {
+            if (enabled) {
+                chkRemember.setSelected(false);
+                chkRemember.setDisable(true);
+            } else {
+                chkRemember.setDisable(loginLockedByLicense);
+            }
+        }
+        updateLoginMode();
+        if (enabled) {
+            message("Platform Owner Sign-In enabled. Enter SuperAdmin credentials (Ctrl+Shift+S to exit).", false);
+        }
     }
 
     private String normalizeRole(String role) {
@@ -1089,7 +1187,7 @@ public class LoginController implements ScreenLifecycle {
                 }
             }
             cmbRole.getItems().setAll(loginRoleCodes.keySet());
-            cmbRole.setDisable(loginLockedByLicense);
+            cmbRole.setDisable(loginLockedByLicense || ownerStealthMode);
             restoreRememberedRole();
             if (cmbRole.getItems().isEmpty()) {
                 showFieldError(cmbRole, lblRoleError, "No active roles are available in Role Master.");
@@ -1225,7 +1323,7 @@ public class LoginController implements ScreenLifecycle {
     }
 
     private void saveRememberedLogin() {
-        if (!chkRemember.isSelected()) {
+        if (!chkRemember.isSelected() || ownerStealthMode || "SUPER_ADMIN".equals(selectedDatabaseRole())) {
             clearRememberedLogin();
             return;
         }
@@ -1244,7 +1342,10 @@ public class LoginController implements ScreenLifecycle {
         PREFS.remove(PREF_PASSWORD);
     }
 
-    @FXML private void register() { SceneManager.showRegistration(); }
+    @FXML private void register() {
+        toggleOwnerStealthMode(false);
+        SceneManager.showRegistration();
+    }
     @FXML private void openEmailSettings() {
         if (ConfigManager.isSharedClient()) {
             message("Company email settings are managed after Admin sign-in under Settings → Email.", false);
@@ -1332,8 +1433,8 @@ public class LoginController implements ScreenLifecycle {
 
         if (txtUsername != null) txtUsername.setDisable(locked);
         if (txtPassword != null) txtPassword.setDisable(locked);
-        if (cmbRole != null) cmbRole.setDisable(locked || loginRoleCodes.isEmpty());
-        if (chkRemember != null) chkRemember.setDisable(locked);
+        if (cmbRole != null) cmbRole.setDisable(locked || loginRoleCodes.isEmpty() || ownerStealthMode);
+        if (chkRemember != null) chkRemember.setDisable(locked || ownerStealthMode);
         if (btnLogin != null) btnLogin.setDisable(locked);
         if (btnRegister != null) btnRegister.setDisable(locked);
         if (btnForgotPassword != null) btnForgotPassword.setDisable(locked);

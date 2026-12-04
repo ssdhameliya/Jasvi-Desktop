@@ -50,11 +50,13 @@ public class LicensingApiController {
     @GetMapping("/recovery-policy")
     public Map<String, Object> getRecoveryPolicy() {
         var keyStatus = registryService.getSigningKeyStatus();
+        boolean saMfaRequired = authService != null && authService.isSuperAdminMfaEnabled();
         return Map.of(
                 "ownerRecoveryEligible", verifier.isHqCompanyContext(),
                 "signingKeyConfigured", keyStatus.configured(),
                 "signingKeyEditable", keyStatus.editable(),
-                "signingKeySource", keyStatus.source()
+                "signingKeySource", keyStatus.source(),
+                "superAdminMfaRequired", saMfaRequired
         );
     }
 

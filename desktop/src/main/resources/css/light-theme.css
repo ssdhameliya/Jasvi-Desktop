@@ -18379,6 +18379,13 @@
     -fx-text-fill: #0f172a;
 }
 
+.auth-input.auth-owner-stealth-role {
+    -fx-background-color: #eef2ff;
+    -fx-border-color: #4f46e5;
+    -fx-border-width: 1.5px;
+    -fx-text-fill: #312e81;
+}
+
 /* Autonomous Emergency Incident Banner (Light Theme) */
 .auth-incident-banner {
     -fx-background-color: #fffbeb;

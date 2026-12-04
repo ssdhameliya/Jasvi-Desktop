@@ -107,9 +107,16 @@ public class LookupDialogController implements ScreenLifecycle {
         WorkflowFocusManager.excludeFromTab(btnCancel);
     }
 
+    private static boolean isSuperAdminAccessType(String type) {
+        if (type == null) return false;
+        String clean = type.trim().toUpperCase(Locale.ROOT).replace('_', ' ');
+        return "SUPER ADMIN ACCESS".equals(clean) || "SUPERADMIN ACCESS".equals(clean);
+    }
+
     public void setLookupType(String type) {
         this.lookupType = type;
         this.roleMode = isRoleType(type);
+        boolean ownerAccessMode = isSuperAdminAccessType(type);
         txtCode.clear();
         if (!roleMode) {
             UiTaskExecutor.submitLatest(
@@ -120,9 +127,13 @@ public class LookupDialogController implements ScreenLifecycle {
             );
         }
         lblTitle.setText("Add " + (roleMode ? "Role" : type) + " Value");
-        lblSubtitle.setText(roleMode ? "Add an application role. Role Name is the security identity used by Login, User Access and Permissions." : "Add a reusable value to " + type);
+        lblSubtitle.setText(roleMode
+                ? "Add an application role. Role Name is the security identity used by Login, User Access and Permissions."
+                : (ownerAccessMode
+                        ? "Authorize a Company Name and Machine ID (or * for any workstation) for Platform Super Admin access."
+                        : "Add a reusable value to " + type));
         if (lblCodeLabel != null) lblCodeLabel.setText(roleMode ? "Role Code" : "Master Code *");
-        if (lblValueLabel != null) lblValueLabel.setText(roleMode ? "Role Name *" : "Display Value *");
+        if (lblValueLabel != null) lblValueLabel.setText(roleMode ? "Role Name *" : (ownerAccessMode ? "Company Name *" : "Display Value *"));
         if (lblCodeHint != null) lblCodeHint.setText(roleMode ? "Derived from Role Name; the internal master ID is hidden." : "System-generated master identifier");
         if (lblStatusBadge != null) {
             lblStatusBadge.setText("NEW " + (type != null ? type.toUpperCase() : "MASTER") + " DRAFT");
@@ -131,7 +142,12 @@ public class LookupDialogController implements ScreenLifecycle {
         }
         txtCode.setEditable(!roleMode);
         txtCode.setFocusTraversable(!roleMode);
-        txtValue.setPromptText(roleMode ? "Example: Purchase" : "Enter a meaningful value");
+        txtValue.setPromptText(roleMode
+                ? "Example: Purchase"
+                : (ownerAccessMode ? "e.g. Jasvi Creation, JASVI INDUSTRIES, D.S. Engineering (or *)" : "Enter a meaningful value"));
+        if (txtDescription != null && ownerAccessMode) {
+            txtDescription.setPromptText("Machine ID (e.g. " + org.example.shared.licensing.HardwareFingerprintUtil.getDisplayMachineId() + ") — or * / blank for any machine");
+        }
         btnSave.setText("Save Master");
     }
 
@@ -139,16 +155,27 @@ public class LookupDialogController implements ScreenLifecycle {
         this.editingLookup = lookup;
         this.lookupType = lookup.getLookupType();
         this.roleMode = isRoleType(lookupType);
+        boolean ownerAccessMode = isSuperAdminAccessType(lookupType);
         txtValue.setText(lookup.getLookupValue());
         txtCode.setText(roleMode ? roleDisplayCode(lookup.getLookupValue()) : lookup.getLookupCode());
         txtDescription.setText(lookup.getDescription());
         spnOrder.getValueFactory().setValue(lookup.getDisplayOrder());
         chkActive.setSelected(lookup.isActive());
         lblTitle.setText("Edit " + (roleMode ? "Role" : lookupType) + " Value");
-        lblSubtitle.setText(roleMode ? "Update the Role Name. Assigned users and permissions are migrated atomically when a role is renamed." : "Update the selected " + lookupType + " value");
+        lblSubtitle.setText(roleMode
+                ? "Update the Role Name. Assigned users and permissions are migrated atomically when a role is renamed."
+                : (ownerAccessMode
+                        ? "Update the authorized Company Name or Machine ID (* allows any workstation)."
+                        : "Update the selected " + lookupType + " value"));
         if (lblCodeLabel != null) lblCodeLabel.setText(roleMode ? "Role Code" : "Master Code *");
-        if (lblValueLabel != null) lblValueLabel.setText(roleMode ? "Role Name *" : "Display Value *");
+        if (lblValueLabel != null) lblValueLabel.setText(roleMode ? "Role Name *" : (ownerAccessMode ? "Company Name *" : "Display Value *"));
         if (lblCodeHint != null) lblCodeHint.setText(roleMode ? "Derived from Role Name; the internal master ID is hidden." : "System-generated master identifier");
+        if (ownerAccessMode) {
+            txtValue.setPromptText("e.g. Jasvi Creation, JASVI INDUSTRIES, D.S. Engineering (or *)");
+            if (txtDescription != null) {
+                txtDescription.setPromptText("Machine ID (e.g. " + org.example.shared.licensing.HardwareFingerprintUtil.getDisplayMachineId() + ") — or * / blank for any machine");
+            }
+        }
         if (lblStatusBadge != null) {
             lblStatusBadge.setText("EDIT " + (lookupType != null ? lookupType.toUpperCase() : "MASTER") + " (" + (lookup.getLookupCode() != null ? lookup.getLookupCode() : "") + ")");
             lblStatusBadge.getStyleClass().removeAll("status-info", "status-success");
