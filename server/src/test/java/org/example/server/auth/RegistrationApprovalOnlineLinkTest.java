@@ -110,15 +110,21 @@ class RegistrationApprovalOnlineLinkTest {
 
         ArgumentCaptor<EmailOutboxService.OutboxSendRequest> emailCaptor =
                 ArgumentCaptor.forClass(EmailOutboxService.OutboxSendRequest.class);
-        verify(outbox).sendWithOutbox(emailCaptor.capture());
-        assertEquals("admin@company.in", emailCaptor.getValue().recipientTo());
-        assertTrue(emailCaptor.getValue().body().contains("https://erp.jasviindustries.in/api/auth/registration/review?token="));
-        assertFalse(emailCaptor.getValue().body().contains(storedHash), "Raw token URL must not contain DB SHA-256 hash");
+        verify(outbox, times(2)).sendWithOutbox(emailCaptor.capture());
+        List<EmailOutboxService.OutboxSendRequest> sentEmails = emailCaptor.getAllValues();
+        var adminEmail = sentEmails.stream().filter(e -> "admin@company.in".equals(e.recipientTo())).findFirst().orElseThrow();
+        assertEquals("registration_admin_approval_request", adminEmail.templateKey());
+        assertTrue(adminEmail.body().contains("https://erp.jasviindustries.in/api/auth/registration/review?token="));
+        assertFalse(adminEmail.body().contains(storedHash), "Raw token URL must not contain DB SHA-256 hash");
+        var userReceiptEmail = sentEmails.stream().filter(e -> "aarav@company.in".equals(e.recipientTo())).findFirst().orElseThrow();
+        assertEquals("registration_user_submitted", userReceiptEmail.templateKey());
 
         ArgumentCaptor<WahaDtos.TextSendRequest> waCaptor = ArgumentCaptor.forClass(WahaDtos.TextSendRequest.class);
-        verify(waha).sendText(waCaptor.capture());
-        assertEquals("+919876543210", waCaptor.getValue().recipientPhone());
-        assertTrue(waCaptor.getValue().message().contains("https://erp.jasviindustries.in/api/auth/registration/review?token="));
+        verify(waha, times(2)).sendText(waCaptor.capture());
+        List<WahaDtos.TextSendRequest> sentWa = waCaptor.getAllValues();
+        var adminWa = sentWa.stream().filter(w -> "+919876543210".equals(w.recipientPhone())).findFirst().orElseThrow();
+        assertTrue(adminWa.message().contains("https://erp.jasviindustries.in/api/auth/registration/review?token="));
+        assertTrue(sentWa.stream().anyMatch(w -> "+919111222333".equals(w.recipientPhone())));
     }
 
     @Test
@@ -154,15 +160,21 @@ class RegistrationApprovalOnlineLinkTest {
                 jdbc, outbox, null, waha, null, Runnable::run);
 
         notifier.issueTokensAndScheduleAdminAlerts(88L, "Neha Shah", "neha.shah", "neha@company.in", "+919000111222", "ACCOUNTS");
-        verify(outbox, never()).sendWithOutbox(any());
-        verify(waha, times(1)).sendText(any());
+        verify(outbox, times(1)).sendWithOutbox(argThat(r ->
+                "neha@company.in".equals(r.recipientTo()) && "registration_user_submitted".equals(r.templateKey())));
+        verify(outbox, never()).sendWithOutbox(argThat(r -> "admin@company.in".equals(r.recipientTo())));
+        verify(waha, times(1)).sendText(argThat(w -> "+919876543210".equals(w.recipientPhone())));
+        verify(waha, never()).sendText(argThat(w -> "+919000111222".equals(w.recipientPhone())));
 
         reset(outbox, waha);
         notifier.scheduleUserDecisionNotification(new RegistrationApprovalNotificationService.UserDecisionEvent(
                 88L, true, "Neha Shah", "neha.shah", "neha@company.in", "+919000111222",
                 "ACCOUNTS", "Accounts", "Password + Authenticator MFA Required", "Admin", ""));
-        verify(outbox, times(1)).sendWithOutbox(any());
-        verify(waha, never()).sendText(any());
+        verify(outbox, times(1)).sendWithOutbox(argThat(r ->
+                "neha@company.in".equals(r.recipientTo()) && "registration_user_approved".equals(r.templateKey())));
+        verify(waha, times(1)).sendText(argThat(w ->
+                "+919876543210".equals(w.recipientPhone()) && w.message().contains("Action Confirmed")));
+        verify(waha, never()).sendText(argThat(w -> "+919000111222".equals(w.recipientPhone())));
     }
 
     @Test
@@ -254,6 +266,20 @@ class RegistrationApprovalOnlineLinkTest {
             String key = inv.getArgument(2);
             return key != null && key.startsWith("registration.") ? List.of("true") : List.of();
         }).when(jdbc).query(contains("FROM application_setting"), any(BiFunction.class), anyString());
+        doAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("FROM users") && sql.contains("UPPER(TRIM(COALESCE(role")) {
+                @SuppressWarnings("unchecked")
+                BiFunction<JpaNativeRepository.NativeRow, Integer, Object> mapper = inv.getArgument(1);
+                JpaNativeRepository.NativeRow row = mock(JpaNativeRepository.NativeRow.class);
+                when(row.getInt(1)).thenReturn(11);
+                when(row.getString(2)).thenReturn("Company Admin");
+                when(row.getString(3)).thenReturn("admin@company.in");
+                when(row.getString(4)).thenReturn("+919876543210");
+                return List.of(mapper.apply(row, 0));
+            }
+            return List.of();
+        }).when(jdbc).query(anyString(), any(BiFunction.class));
         RegistrationApprovalNotificationService notifier = new RegistrationApprovalNotificationService(
                 jdbc, outbox, null, waha, null, Runnable::run);
         AdminService adminService = new AdminService(jdbc, encoder, tokenService, roleMaster, "", notifier);
@@ -287,7 +313,90 @@ class RegistrationApprovalOnlineLinkTest {
         verify(jdbc).update(contains("UPDATE notifications SET is_read=1 WHERE module_key='USER_REGISTRATION'"), eq(91L));
         verify(jdbc).update(contains("UPDATE registration_approval_action"), eq("APPROVED"), eq(1), eq("admin"), eq("DESKTOP_APP"), eq(91L));
         verify(outbox).sendWithOutbox(argThat(req -> "rohan@company.in".equals(req.recipientTo()) && "registration_user_approved".equals(req.templateKey())));
+        verify(outbox).sendWithOutbox(argThat(req -> "admin@company.in".equals(req.recipientTo()) && "registration_admin_action_confirmation".equals(req.templateKey())));
         verify(waha).sendText(argThat(req -> "+919998887776".equals(req.recipientPhone()) && req.message().contains("APPROVED")));
+        verify(waha).sendText(argThat(req -> "+919876543210".equals(req.recipientPhone()) && req.message().contains("Action Confirmed")));
+    }
+
+    @Test
+    void loginRecoversPendingAndRejectedRegistrationsOnlyOnPasswordMatch() {
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        RoleMasterService roleMaster = mock(RoleMasterService.class);
+        String signingSecretBase64 = java.util.Base64.getEncoder().encodeToString(new byte[48]);
+        TokenService tokenService = new TokenService(8, jdbc);
+        UserRepository users = mock(UserRepository.class);
+
+        when(users.findForAuthentication(anyString())).thenReturn(java.util.Optional.empty());
+        when(roleMaster.requireActive("SALES"))
+                .thenReturn(new RoleMasterService.RoleDefinition(2, "SALES", "Sales Executive", "", true, 2, 3));
+        when(encoder.matches("Correct@123", "$2a$hash")).thenReturn(true);
+        when(encoder.matches("Wrong@123", "$2a$hash")).thenReturn(false);
+
+        doAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("auth_signing_key")) return List.of(signingSecretBase64);
+            return List.of();
+        }).when(jdbc).query(anyString(), any(BiFunction.class));
+        doAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("auth_signing_key")) return List.of(signingSecretBase64);
+            return List.of();
+        }).when(jdbc).query(anyString(), any(BiFunction.class), any());
+
+        when(jdbc.queryForList(contains("FROM registration_request"), eq("pending.user"), eq("pending.user"), any(), any()))
+                .thenReturn(List.of(Map.ofEntries(
+                        Map.entry("id", 95L),
+                        Map.entry("username", "pending.user"),
+                        Map.entry("full_name", "Pending User"),
+                        Map.entry("email", "pending@company.in"),
+                        Map.entry("requested_role", "SALES"),
+                        Map.entry("password_hash", "$2a$hash"),
+                        Map.entry("status", "PENDING_ADMIN_APPROVAL"),
+                        Map.entry("rejection_reason", ""),
+                        Map.entry("requested_at_txt", "2026-12-03T05:00:00Z"),
+                        Map.entry("reviewed_at_txt", "")
+                )));
+        when(jdbc.queryForList(contains("FROM registration_request"), eq("rejected.user"), eq("rejected.user"), any(), any()))
+                .thenReturn(List.of(Map.ofEntries(
+                        Map.entry("id", 96L),
+                        Map.entry("username", "rejected.user"),
+                        Map.entry("full_name", "Rejected User"),
+                        Map.entry("email", "rejected@company.in"),
+                        Map.entry("requested_role", "SALES"),
+                        Map.entry("password_hash", "$2a$hash"),
+                        Map.entry("status", "REJECTED"),
+                        Map.entry("rejection_reason", "Department verification failed"),
+                        Map.entry("requested_at_txt", "2026-12-03T04:00:00Z"),
+                        Map.entry("reviewed_at_txt", "2026-12-03T04:30:00Z")
+                )));
+
+        AuthService authService = new AuthService(
+                users, roleMaster, encoder, tokenService,
+                mock(AuthOtpService.class), mock(SmtpMailService.class),
+                jdbc, mock(TotpService.class), mock(RegistrationCaptchaService.class));
+
+        // 1. Wrong password must NOT expose registration status or receipt
+        var badPwd = authService.login(new AuthDtos.LoginRequest("pending.user", "Wrong@123"), "127.0.0.1", "M1");
+        assertFalse(badPwd.success());
+        assertNull(badPwd.pendingRegistrationId());
+        assertNull(badPwd.pendingRegistrationStatusToken());
+
+        // 2. Valid password for PENDING_ADMIN_APPROVAL returns signed tracking receipt
+        var pendingResp = authService.login(new AuthDtos.LoginRequest("pending.user", "Correct@123"), "127.0.0.1", "M1");
+        assertFalse(pendingResp.success());
+        assertEquals(95L, pendingResp.pendingRegistrationId());
+        assertEquals("PENDING_ADMIN_APPROVAL", pendingResp.pendingRegistrationStatus());
+        assertEquals("Sales Executive", pendingResp.pendingRegistrationRole());
+        assertTrue(tokenService.verifyPurposeSignature("REG_STATUS", "95:pending.user", pendingResp.pendingRegistrationStatusToken()));
+
+        // 3. Valid password for REJECTED returns declined receipt & rejection reason
+        var rejectedResp = authService.login(new AuthDtos.LoginRequest("rejected.user", "Correct@123"), "127.0.0.1", "M1");
+        assertFalse(rejectedResp.success());
+        assertEquals(96L, rejectedResp.pendingRegistrationId());
+        assertEquals("REJECTED", rejectedResp.pendingRegistrationStatus());
+        assertEquals("Department verification failed", rejectedResp.pendingRegistrationRejectionReason());
+        assertTrue(tokenService.verifyPurposeSignature("REG_STATUS", "96:rejected.user", rejectedResp.pendingRegistrationStatusToken()));
     }
 
     @Test
@@ -306,5 +415,79 @@ class RegistrationApprovalOnlineLinkTest {
         verify(jdbc).update(contains("INSERT INTO application_setting"), eq("registration.approval.notifyAdminEmail"), eq("false"));
         verify(jdbc).update(contains("INSERT INTO activity_log"), eq("SECURITY"), eq("REGISTRATION_NOTIFICATION_POLICY_CHANGED"),
                 contains("registration.approval.notifyAdminEmail=false"), eq("admin"), anyString());
+    }
+
+    @Test
+    void registrationStatusRequiresValidHmacProofAndReturnsApprovedDecision() {
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+        RoleMasterService roleMaster = mock(RoleMasterService.class);
+        when(roleMaster.requireActive("SALES"))
+                .thenReturn(new RoleMasterService.RoleDefinition(2, "SALES", "Sales Executive", "", true, 2, 3));
+
+        String signingSecretBase64 = java.util.Base64.getEncoder().encodeToString(new byte[48]);
+        TokenService tokenService = new TokenService(8, jdbc);
+
+        doAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("auth_signing_key")) {
+                return List.of(signingSecretBase64);
+            }
+            if (sql.contains("FROM registration_request WHERE id=?")) {
+                @SuppressWarnings("unchecked")
+                BiFunction<JpaNativeRepository.NativeRow, Integer, Object> mapper = inv.getArgument(1);
+                JpaNativeRepository.NativeRow row = mock(JpaNativeRepository.NativeRow.class);
+                when(row.getLong(1)).thenReturn(95L);
+                when(row.getString(2)).thenReturn("trisha.d");
+                when(row.getString(3)).thenReturn("Trisha Dhameliya");
+                when(row.getString(4)).thenReturn("SALES");
+                when(row.getString(5)).thenReturn("APPROVED");
+                when(row.getString(6)).thenReturn("");
+                when(row.getString(7)).thenReturn("2026-12-03T05:00:00Z");
+                when(row.getString(8)).thenReturn("2026-12-03T05:05:00Z");
+                return List.of(mapper.apply(row, 0));
+            }
+            if (sql.contains("FROM users WHERE")) {
+                @SuppressWarnings("unchecked")
+                BiFunction<JpaNativeRepository.NativeRow, Integer, Object> mapper = inv.getArgument(1);
+                JpaNativeRepository.NativeRow row = mock(JpaNativeRepository.NativeRow.class);
+                when(row.getString(1)).thenReturn("SALES");
+                when(row.getInt(2)).thenReturn(1);
+                return List.of(mapper.apply(row, 0));
+            }
+            return List.of();
+        }).when(jdbc).query(anyString(), any(BiFunction.class), any());
+        doAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("auth_signing_key")) {
+                return List.of(signingSecretBase64);
+            }
+            return List.of();
+        }).when(jdbc).query(anyString(), any(BiFunction.class));
+        when(jdbc.queryForObject(contains("FROM registration_approval_action"), eq(Long.class), eq(95L))).thenReturn(2L);
+
+        AuthService authService = new AuthService(
+                mock(UserRepository.class), roleMaster, mock(PasswordEncoder.class), tokenService,
+                mock(AuthOtpService.class), mock(org.example.server.auth.SmtpMailService.class),
+                jdbc, mock(TotpService.class), mock(RegistrationCaptchaService.class));
+        AuthController controller = new AuthController(
+                authService,
+                mock(org.example.server.security.PermissionAuthorityService.class));
+
+        // Tampered / missing proof token must return 403 unauthorized without leaking user identity
+        var forbidden = controller.registrationStatus(95L, "tampered-proof");
+        assertEquals(403, forbidden.getStatusCode().value());
+        assertNotNull(forbidden.getBody());
+        assertFalse(forbidden.getBody().found());
+        assertEquals("UNAUTHORIZED", forbidden.getBody().status());
+
+        // Valid HMAC proof bound to (95, trisha.d) succeeds cleanly
+        String validToken = tokenService.signPurposePayload("REG_STATUS", "95:trisha.d");
+        var ok = controller.registrationStatus(95L, validToken);
+        assertEquals(200, ok.getStatusCode().value());
+        assertNotNull(ok.getBody());
+        assertTrue(ok.getBody().found());
+        assertEquals("APPROVED", ok.getBody().status());
+        assertEquals("Sales Executive", ok.getBody().assignedRole());
+        assertTrue(ok.getBody().adminAlertsDispatched());
     }
 }

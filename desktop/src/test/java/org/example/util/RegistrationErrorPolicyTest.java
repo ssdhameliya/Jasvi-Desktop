@@ -19,4 +19,18 @@ class RegistrationErrorPolicyTest {
         assertTrue(RegistrationErrorPolicy.isCaptchaFailure(failure));
         assertTrue(RegistrationErrorPolicy.userMessage(failure).contains("CAPTCHA"));
     }
+
+    @Test
+    void http409ReloadTipAppliesOnlyToConcurrentEdits() {
+        String businessConflict = org.example.api.ApiRuntime.userMessage(
+                "ClientRegistry", 409,
+                "{\"status\":409,\"code\":\"BUSINESS_CONFLICT\",\"message\":\"JASVI_LICENSE_PRIVATE_KEY is not configured.\"}");
+        assertEquals("JASVI_LICENSE_PRIVATE_KEY is not configured.", businessConflict);
+        assertFalse(businessConflict.contains("Reload the record"));
+
+        String concurrentEdit = org.example.api.ApiRuntime.userMessage(
+                "ClientRegistry", 409,
+                "{\"status\":409,\"code\":\"CONCURRENT_EDIT\",\"message\":\"This record was changed by another user.\"}");
+        assertTrue(concurrentEdit.contains("Tip: Reload the record to view current edits."));
+    }
 }

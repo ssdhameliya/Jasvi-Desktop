@@ -94,6 +94,7 @@
                         <Region HBox.hgrow="ALWAYS" styleClass="auth-divider"/>
                     </HBox>
                     <Button fx:id="btnRegister" text="Create a new User account" onAction="#register" maxWidth="360" styleClass="auth-secondary-button,btn-register-emerald"/>
+                    <Button fx:id="btnTrackRegistration" text="Track Pending Registration" managed="false" visible="false" onAction="#openTrackedRegistration" maxWidth="360" styleClass="auth-secondary-button,btn-license-purple"/>
                     <Button fx:id="btnLicenseActivation" text="Terminal License &amp; Machine Activation" onAction="#openLicenseActivation" maxWidth="360" styleClass="auth-secondary-button,btn-license-purple"/>
                     <Button fx:id="btnEmailSettings" text="Configure Email / OTP Settings" onAction="#openEmailSettings" maxWidth="360" styleClass="auth-secondary-button,btn-email-sky"/>
                     <Button fx:id="btnForgotPassword" text="Forgot Password?" onAction="#forgotPassword" maxWidth="360" styleClass="auth-secondary-button,btn-forgot-amber"/>

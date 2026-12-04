@@ -103,7 +103,7 @@ public class RuntimeController {
         result.put("minimumSupportedIosVersion", minimumSupportedIosVersion);
         result.put("latestIosVersion", latestIosVersion);
         result.put("environment", environment);
-        if (!devSourceFingerprint.isBlank()) {
+        if (!devSourceFingerprint.isBlank() && !"PROD".equals(environment)) {
             result.put("devSourceFingerprint", devSourceFingerprint);
         }
     }

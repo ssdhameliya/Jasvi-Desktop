@@ -291,7 +291,11 @@ public final class SecurityFinancialMigrationRunner implements ApplicationRunner
             new Migration("V11_0_101__reconcile_gl_balances_from_journal_lines",
                     "db/migration/V11_0_101__reconcile_gl_balances_from_journal_lines.sql"),
             new Migration("V11_0_102__registration_approval_tokens",
-                    "db/migration/V11_0_102__registration_approval_tokens.sql")
+                    "db/migration/V11_0_102__registration_approval_tokens.sql"),
+            new Migration("V11_0_103__license_lead_rejection_metadata",
+                    "db/migration/V11_0_103__license_lead_rejection_metadata.sql"),
+            new Migration("V11_0_104__company_scoped_registration_visibility",
+                    "db/migration/V11_0_104__company_scoped_registration_visibility.sql")
     );
     private static final long MIGRATION_LOCK = 51018001L;
     private final JpaNativeRepository database;

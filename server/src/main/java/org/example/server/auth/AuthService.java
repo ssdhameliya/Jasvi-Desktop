@@ -166,7 +166,28 @@ public class AuthService {
             var pending = pendingRegistration(identity);
             if (pending != null && passwordMatches(raw, String.valueOf(pending.get("password_hash")))) {
                 clearLoginThrottle(source, identity);
-                return failedLogin("Account Approval Pending. Your verified registration is awaiting administrator approval. You cannot sign in until an administrator approves your account.");
+                long regId = pending.get("id") instanceof Number n ? n.longValue() : 0L;
+                String regStatus = String.valueOf(pending.getOrDefault("status", "PENDING_ADMIN_APPROVAL")).trim().toUpperCase(Locale.ROOT);
+                String regUser = String.valueOf(pending.getOrDefault("username", identity));
+                String regFullName = String.valueOf(pending.getOrDefault("full_name", ""));
+                String regEmail = String.valueOf(pending.getOrDefault("email", ""));
+                String reqRoleCode = String.valueOf(pending.getOrDefault("requested_role", ""));
+                String regRoleDisplay = reqRoleCode;
+                try {
+                    if (!reqRoleCode.isBlank()) regRoleDisplay = roleMaster.requireActive(reqRoleCode).displayName();
+                } catch (Exception ignored) {}
+                String regReason = String.valueOf(pending.getOrDefault("rejection_reason", "")).trim();
+                String submittedAt = formatDbTimestamp(String.valueOf(pending.getOrDefault("requested_at_txt", "")));
+                String reviewedAt = formatDbTimestamp(String.valueOf(pending.getOrDefault("reviewed_at_txt", "")));
+                String statusToken = (tokens == null || regId <= 0) ? null : safeSignRegistrationStatus(regId, regUser);
+                String msg = "REJECTED".equals(regStatus)
+                        ? ("Registration Request Declined." + (regReason.isBlank() ? "" : " Reason: " + regReason))
+                        : "Account Approval Pending. Your verified registration is awaiting administrator approval. You cannot sign in until an administrator approves your account.";
+                return new AuthDtos.LoginResponse(
+                        false, null, msg, null, null, false, null, null, null,
+                        regId > 0 ? regId : null, regStatus, statusToken,
+                        regUser, regFullName, regEmail, regRoleDisplay, regReason, submittedAt, reviewedAt
+                );
             }
             recordLoginFailure(source, identity);
             return failedLogin("Invalid email/username or password.");
@@ -422,11 +443,76 @@ public class AuthService {
     @Transactional(readOnly = true)
     public AuthDtos.CaptchaResponse registrationCaptcha(){ return captcha.issue(); }
 
+    @Transactional(readOnly = true)
+    public AuthDtos.CompanyResolutionResponse resolveRegistrationCompany(String code) {
+        String cleanCode = code == null ? "" : code.trim().toUpperCase(Locale.ROOT);
+        List<java.util.Map<String, Object>> activeClients = List.of();
+        try {
+            activeClients = db.queryForList(
+                    "SELECT company_name, COALESCE(company_code, '') AS company_code, COALESCE(remote_url, '') AS remote_url, status " +
+                            "FROM licensed_client_registry " +
+                            "WHERE UPPER(COALESCE(status, 'ACTIVE')) NOT IN ('BLOCKED', 'REVOKED', 'RELEASED') " +
+                            "ORDER BY id ASC"
+            );
+        } catch (Exception ignored) {}
+
+        String licensedCompany = null;
+        String licensedCode = null;
+        try {
+            List<java.util.Map<String, Object>> licRows = db.queryForList(
+                    "SELECT company_name, COALESCE(company_code, '') AS company_code FROM app_license WHERE status = 'ACTIVE' ORDER BY id DESC LIMIT 1"
+            );
+            if (!licRows.isEmpty() && licRows.getFirst().get("company_name") != null) {
+                licensedCompany = String.valueOf(licRows.getFirst().get("company_name")).trim();
+                licensedCode = String.valueOf(licRows.getFirst().getOrDefault("company_code", "")).trim();
+            }
+        } catch (Exception ignored) {}
+
+        if (cleanCode.isBlank()) {
+            if (activeClients.size() <= 1) {
+                String compName = !activeClients.isEmpty()
+                        ? String.valueOf(activeClients.getFirst().get("company_name")).trim()
+                        : (licensedCompany != null && !licensedCompany.isBlank() ? licensedCompany : mail.companyName());
+                String compCode = !activeClients.isEmpty()
+                        ? String.valueOf(activeClients.getFirst().getOrDefault("company_code", "")).trim()
+                        : (licensedCode == null ? "" : licensedCode);
+                return new AuthDtos.CompanyResolutionResponse(true, compCode, compName, "SINGLE", "", false,
+                        "Company locked to " + compName);
+            }
+            return new AuthDtos.CompanyResolutionResponse(false, "", "", "MULTI", "", true,
+                    "Enter the Company Code provided by your Company Administrator.");
+        }
+
+        for (var c : activeClients) {
+            String rowCode = String.valueOf(c.getOrDefault("company_code", "")).trim();
+            if (!rowCode.isBlank() && rowCode.equalsIgnoreCase(cleanCode)) {
+                String rowName = String.valueOf(c.getOrDefault("company_name", "")).trim();
+                String rowUrl = String.valueOf(c.getOrDefault("remote_url", "")).trim();
+                boolean isLocalOnly = rowUrl.isBlank() || rowUrl.contains("localhost") || rowUrl.contains("127.0.0.1");
+                String depMode = (licensedCompany != null && licensedCompany.equalsIgnoreCase(rowName))
+                        ? "CURRENT" : (isLocalOnly ? "LOCAL" : "CLOUD");
+                return new AuthDtos.CompanyResolutionResponse(true, rowCode, rowName, depMode, rowUrl,
+                        activeClients.size() > 1, "Verified company: " + rowName);
+            }
+        }
+        if (licensedCode != null && !licensedCode.isBlank() && licensedCode.equalsIgnoreCase(cleanCode)) {
+            return new AuthDtos.CompanyResolutionResponse(true, licensedCode,
+                    licensedCompany == null ? mail.companyName() : licensedCompany, "CURRENT", "", false,
+                    "Verified company: " + (licensedCompany == null ? mail.companyName() : licensedCompany));
+        }
+        return new AuthDtos.CompanyResolutionResponse(false, cleanCode, "", "MULTI", "",
+                activeClients.size() > 1, "No active company matched Company Code '" + cleanCode + "'. Check with your Administrator.");
+    }
+
     @Transactional
     public AuthDtos.ChallengeResponse requestRegistrationOtp(AuthDtos.RegistrationOtpRequest request) {
         cleanupExpiredRegistrations();
         String validation=publicRegistrationError(request==null?null:request.username(),request==null?null:request.fullName(),request==null?null:request.email(),request==null?null:request.phone(),request==null?null:request.role());
         if(validation!=null)return new AuthDtos.ChallengeResponse(false,null,validation);
+        var resolvedCompany = resolveRegistrationCompany(request == null ? null : request.companyCode());
+        if (resolvedCompany.codeRequired() && !resolvedCompany.found()) {
+            return new AuthDtos.ChallengeResponse(false, null, resolvedCompany.message());
+        }
         if(request==null || !captcha.verify(request.captchaChallengeId(),request.captchaAnswer()))
             return new AuthDtos.ChallengeResponse(false,null,"CAPTCHA verification failed or expired. Refresh the CAPTCHA and try again.");
         String username=request.username().trim(), email=request.email().trim(), role=normalizeRole(request.role());
@@ -442,9 +528,24 @@ public class AuthService {
 
     @Transactional
     public AuthDtos.RegistrationMfaSetupResponse verifyRegistrationEmail(AuthDtos.RegistrationEmailVerifyRequest request) {
+        return verifyRegistrationEmail(request, null);
+    }
+
+    @Transactional
+    public AuthDtos.RegistrationMfaSetupResponse verifyRegistrationEmail(AuthDtos.RegistrationEmailVerifyRequest request, String machineId) {
         cleanupExpiredRegistrations();
         String validation=publicRegistrationError(request==null?null:request.username(),request==null?null:request.fullName(),request==null?null:request.email(),request==null?null:request.phone(),request==null?null:request.role());
         if(validation!=null)throw new IllegalArgumentException(validation);
+        var resolvedCompany = resolveRegistrationCompany(request == null ? null : request.companyCode());
+        if (resolvedCompany.codeRequired() && !resolvedCompany.found()) {
+            throw new IllegalArgumentException(resolvedCompany.message());
+        }
+        String companyName = resolvedCompany.found() && !resolvedCompany.companyName().isBlank()
+                ? resolvedCompany.companyName()
+                : (request != null && request.companyName() != null && !request.companyName().isBlank() ? request.companyName().trim() : mail.companyName());
+        String companyCode = resolvedCompany.found() ? resolvedCompany.companyCode()
+                : (request != null && request.companyCode() != null ? request.companyCode().trim().toUpperCase(Locale.ROOT) : "");
+        String cleanMachineId = machineId == null ? "" : machineId.trim();
         String passwordError=passwordError(request.password());if(passwordError!=null)throw new IllegalArgumentException(passwordError);
         String username=request.username().trim(),email=request.email().trim(),role=normalizeRole(request.role());
         if("ADMIN".equals(role))throw new SecurityException("Administrator accounts cannot be created through self-registration.");
@@ -454,8 +555,8 @@ public class AuthService {
         String phone=request.phone()==null?"":request.phone().trim();
         if(users.existsByPhone(phone)||openRegistrationExists("phone",phone))throw new IllegalArgumentException("Phone number is already registered or awaiting approval");
         var setup=totp.createSetup(username,email);
-        Long id=db.queryForObject("INSERT INTO registration_request(username,password_hash,full_name,email,phone,requested_role,totp_secret_enc,email_verified,mfa_verified,status,requested_at,expires_at,mfa_attempts,row_version) VALUES(?,?,?,?,?,?,?,1,0,'MFA_ENROLLMENT_PENDING',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '30 minutes',0,0) RETURNING id",Long.class,username,passwords.encode(request.password()),request.fullName().trim(),email,clean(request.phone()),role,setup.encryptedSecret());
-        return new AuthDtos.RegistrationMfaSetupResponse(true,id,setup.manualSecret(),setup.provisioningUri(),"Email verified. Add " + mail.companyName() + " to Google Authenticator or Microsoft Authenticator, then enter the current 6-digit code.");
+        Long id=db.queryForObject("INSERT INTO registration_request(username,password_hash,full_name,email,phone,requested_role,totp_secret_enc,email_verified,mfa_verified,status,requested_at,expires_at,mfa_attempts,row_version,company_name,company_code,machine_id) VALUES(?,?,?,?,?,?,?,1,0,'MFA_ENROLLMENT_PENDING',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP + INTERVAL '30 minutes',0,0,?,?,?) RETURNING id",Long.class,username,passwords.encode(request.password()),request.fullName().trim(),email,clean(request.phone()),role,setup.encryptedSecret(),companyName,companyCode,cleanMachineId);
+        return new AuthDtos.RegistrationMfaSetupResponse(true,id,setup.manualSecret(),setup.provisioningUri(),"Email verified. Add " + companyName + " to Google Authenticator or Microsoft Authenticator, then enter the current 6-digit code.");
     }
 
     @Transactional
@@ -464,7 +565,7 @@ public class AuthService {
             return new AuthDtos.OperationResponse(false,"Registration request is invalid");
         cleanupExpiredRegistrations();
         var row=db.queryForMap("""
-                SELECT id,totp_secret_enc,status,username,COALESCE(full_name,'') full_name,email,COALESCE(phone,'') phone,COALESCE(requested_role,'') requested_role,COALESCE(mfa_attempts,0) mfa_attempts,expires_at
+                SELECT id,totp_secret_enc,status,username,COALESCE(full_name,'') full_name,email,COALESCE(phone,'') phone,COALESCE(requested_role,'') requested_role,COALESCE(mfa_attempts,0) mfa_attempts,expires_at,COALESCE(company_name,'') company_name,COALESCE(company_code,'') company_code
                 FROM registration_request WHERE id=? FOR UPDATE
                 """,request.registrationId());
         String status=String.valueOf(row.get("status"));
@@ -493,17 +594,75 @@ public class AuthService {
                 "New User Approval Required", String.valueOf(row.get("username"))+" completed email and authenticator verification and is awaiting Admin approval.",
                 "INFO","SECURITY","/fxml/pages/RegistrationApprovals.fxml",String.valueOf(request.registrationId()),"USER_REGISTRATION",request.registrationId(),"REVIEW",System.currentTimeMillis());
         auditRegistration(request.registrationId(),"REGISTRATION_PENDING_APPROVAL","Email and authenticator verified; awaiting administrator approval",String.valueOf(row.get("username")));
+        String username=String.valueOf(row.get("username"));
+        boolean alertsDispatched=false;
         if(registrationApprovalNotificationService!=null){
-            registrationApprovalNotificationService.issueTokensAndScheduleAdminAlerts(
+            alertsDispatched=registrationApprovalNotificationService.issueTokensAndScheduleAdminAlerts(
                     request.registrationId(),
                     row.get("full_name")==null?"":String.valueOf(row.get("full_name")).trim(),
-                    String.valueOf(row.get("username")),
+                    username,
                     row.get("email")==null?"":String.valueOf(row.get("email")).trim(),
                     row.get("phone")==null?"":String.valueOf(row.get("phone")).trim(),
-                    row.get("requested_role")==null?"":String.valueOf(row.get("requested_role")).trim()
+                    row.get("requested_role")==null?"":String.valueOf(row.get("requested_role")).trim(),
+                    row.get("company_name")==null?"":String.valueOf(row.get("company_name")).trim(),
+                    row.get("company_code")==null?"":String.valueOf(row.get("company_code")).trim()
             );
         }
-        return new AuthDtos.OperationResponse(true,"Registration submitted successfully. Your account is awaiting administrator approval. You cannot sign in until it is approved.");
+        String statusToken=tokens==null?null:safeSignRegistrationStatus(request.registrationId(),username);
+        String submittedAt=BusinessClock.formatTimestamp(BusinessClock.nowUtc());
+        return new AuthDtos.OperationResponse(true,"Registration submitted successfully. Your account is awaiting administrator approval. You cannot sign in until it is approved.",null,statusToken,alertsDispatched,submittedAt);
+    }
+
+    /** Returns live approval status for a submitted self-registration after verifying the HMAC status proof. */
+    @Transactional(readOnly=true)
+    public AuthDtos.RegistrationStatusResponse getRegistrationStatus(long registrationId,String statusToken){
+        if(registrationId<=0||statusToken==null||statusToken.isBlank()){
+            return new AuthDtos.RegistrationStatusResponse(false,registrationId,"UNAUTHORIZED","","","", "","","",false,"","");
+        }
+        List<AuthDtos.RegistrationStatusResponse> rows=db.query("""
+                SELECT id,username,COALESCE(full_name,''),COALESCE(requested_role,''),status,COALESCE(rejection_reason,''),COALESCE(CAST(requested_at AS TEXT),''),COALESCE(CAST(reviewed_at AS TEXT),''),COALESCE(company_name,''),COALESCE(company_code,''),COALESCE(notified_admins,'')
+                  FROM registration_request WHERE id=?
+                """,(r,idx)->new AuthDtos.RegistrationStatusResponse(
+                true,r.getLong(1),r.getString(5),r.getString(2),r.getString(3),
+                r.getString(4),"","",r.getString(6),false,
+                formatDbTimestamp(r.getString(7)),formatDbTimestamp(r.getString(8)),
+                safeStr(r.getString(9)),safeStr(r.getString(10)),safeStr(r.getString(11))),registrationId);
+        if(rows.isEmpty()){
+            return new AuthDtos.RegistrationStatusResponse(false,registrationId,"NOT_FOUND","","","","","","",false,"","");
+        }
+        var base=rows.getFirst();
+        if(tokens==null||!tokens.verifyPurposeSignature("REG_STATUS",registrationId+":"+base.username(),statusToken.trim())){
+            return new AuthDtos.RegistrationStatusResponse(false,registrationId,"UNAUTHORIZED","","","","","","",false,"","");
+        }
+        String assignedRole=base.requestedRole();
+        String mfaReq="Password + Authenticator MFA";
+        if("APPROVED".equalsIgnoreCase(base.status())){
+            List<String[]> userInfo=db.query("SELECT COALESCE(role,''),COALESCE(mfa_enabled,1) FROM users WHERE LOWER(username)=LOWER(?) LIMIT 1",
+                    (r,i)->new String[]{r.getString(1),r.getInt(2)==1?"Password + Authenticator MFA Required":"Password Only (Per Company MFA Policy)"},base.username());
+            if(!userInfo.isEmpty()){
+                String roleCode=userInfo.getFirst()[0];
+                try{assignedRole=roleMaster.requireActive(roleCode).displayName();}catch(Exception ignored){assignedRole=roleCode;}
+                mfaReq=userInfo.getFirst()[1];
+            }
+        }
+        Long tokenCount=db.queryForObject("SELECT COUNT(*) FROM registration_approval_action WHERE registration_id=?",Long.class,registrationId);
+        boolean dispatched=tokenCount!=null&&tokenCount>0;
+        return new AuthDtos.RegistrationStatusResponse(true,base.registrationId(),base.status(),base.username(),base.fullName(),
+                base.requestedRole(),assignedRole,mfaReq,base.rejectionReason(),dispatched,base.submittedAt(),base.reviewedAt(),
+                base.companyName(),base.companyCode(),base.notifiedAdmins());
+    }
+
+    private static String safeStr(String s) { return s == null ? "" : s.trim(); }
+
+    private String safeSignRegistrationStatus(long registrationId,String username){
+        try{return tokens.signPurposePayload("REG_STATUS",registrationId+":"+(username==null?"":username));}
+        catch(Exception ignored){return null;}
+    }
+
+    private static String formatDbTimestamp(String raw){
+        if(raw==null||raw.isBlank())return "";
+        try{return BusinessClock.formatTimestamp(BusinessClock.parseTimestamp(raw));}
+        catch(Exception ignored){return BusinessClock.formatDate(raw);}
     }
 
     private boolean isSuperAdminUser(UserEntity user) {
@@ -841,13 +1000,19 @@ public class AuthService {
             String reason = isResetToday(user.getLastPasswordResetUtc())
                     ? "Daily password reset limit reached."
                     : "No registered email address is available for self-service recovery.";
-            return failedLogin(prefix + "Your " + accountLabel + " has been locked. Self-service reset is unavailable ("
-                    + reason + ") — please contact " + contact + " to unlock your account.");
+            return new AuthDtos.LoginResponse(false, null,
+                    prefix + "Your " + accountLabel + " has been locked. Self-service reset is unavailable ("
+                    + reason + ") — please contact " + contact + " to unlock your account.",
+                    null, null, false, null, null, ticketId,
+                    null, null, null, null, null, null, null, null, null, null, safeSignLockStatus(user));
         }
         String recoveryNote = isAdmin && !isSuperAdminUser(user)
                 ? "Use Forgot Password to reset it once today (1 attempt — failing once will permanently lock your ID and notify Super Admin), or contact Super Admin."
                 : "You may reset it once today via Forgot Password, or contact " + contact + ".";
-        return failedLogin(prefix + "Your " + accountLabel + " has been locked. " + recoveryNote);
+        return new AuthDtos.LoginResponse(false, null,
+                prefix + "Your " + accountLabel + " has been locked. " + recoveryNote,
+                null, null, false, null, null, ticketId,
+                null, null, null, null, null, null, null, null, null, null, safeSignLockStatus(user));
     }
 
     private AuthDtos.OperationResponse permanentLockResetResponse(String prefix, String contact, String ticketId) {
@@ -859,7 +1024,8 @@ public class AuthService {
 
     private AuthDtos.LoginResponse lockedLoginResponse(UserEntity user) {
         String ticketId = isEscalatedLockReason(user.getLockReason()) ? findActiveIncidentTicketId(user.getId()) : null;
-        return new AuthDtos.LoginResponse(false, null, lockMessage(user), null, null, false, null, null, ticketId);
+        return new AuthDtos.LoginResponse(false, null, lockMessage(user), null, null, false, null, null, ticketId,
+                null, null, null, null, null, null, null, null, null, null, safeSignLockStatus(user));
     }
 
     private String applyRecoverableOrPermanentThresholdLock(UserEntity user, String lockReason, String detail, String clientIp) {
@@ -1030,10 +1196,10 @@ public class AuthService {
         cleanupExpiredRegistrations();
         String digits = identity.replaceAll("[^0-9]", "");
         var rows=db.queryForList("""
-                SELECT id,username,email,phone,password_hash,status
+                SELECT id,username,COALESCE(full_name,'') full_name,email,phone,COALESCE(requested_role,'') requested_role,password_hash,status,COALESCE(rejection_reason,'') rejection_reason,COALESCE(CAST(requested_at AS TEXT),'') requested_at_txt,COALESCE(CAST(reviewed_at AS TEXT),'') reviewed_at_txt
                 FROM registration_request
                 WHERE (LOWER(username)=LOWER(?) OR LOWER(email)=LOWER(?) OR phone=? OR phone=?)
-                  AND (status='PENDING_ADMIN_APPROVAL'
+                  AND (status IN ('PENDING_ADMIN_APPROVAL','REJECTED')
                        OR (status='MFA_ENROLLMENT_PENDING' AND expires_at>CURRENT_TIMESTAMP))
                 ORDER BY id DESC LIMIT 1
                 """,identity,identity,identity,digits.isEmpty()?identity:digits);
@@ -1264,6 +1430,42 @@ public class AuthService {
 
     private boolean isBcrypt(String value) {
         return value != null && (value.startsWith("$2a$") || value.startsWith("$2b$") || value.startsWith("$2y$"));
+    }
+
+    public boolean isAuthorizedAccountStatusQuery(String identity, String statusToken, String ticketId) {
+        var ctx = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        var auth = ctx == null ? null : ctx.getAuthentication();
+        if (auth != null && auth.isAuthenticated()
+                && !(auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken)
+                && auth.getAuthorities().stream().anyMatch(a ->
+                        "ROLE_ADMIN".equalsIgnoreCase(a.getAuthority()) || "ROLE_SUPER_ADMIN".equalsIgnoreCase(a.getAuthority()))) {
+            return true;
+        }
+        if (identity == null || identity.isBlank()) return false;
+        var userOpt = users.findActiveByIdentityIncludingLocked(identity.trim());
+        if (userOpt.isEmpty()) return false;
+        UserEntity u = userOpt.get();
+        if (tokens != null && statusToken != null && !statusToken.isBlank()) {
+            try {
+                if (tokens.verifyPurposeSignature("LOCK_STATUS", u.getId() + "|" + u.getUsername(), statusToken.trim())) {
+                    return true;
+                }
+            } catch (Exception ignored) {}
+        }
+        if (ticketId != null && !ticketId.isBlank() && isEscalatedLockReason(u.getLockReason())) {
+            String activeTicket = findActiveIncidentTicketId(u.getId());
+            return activeTicket != null && activeTicket.equalsIgnoreCase(ticketId.trim());
+        }
+        return false;
+    }
+
+    private String safeSignLockStatus(UserEntity user) {
+        if (tokens == null || user == null || user.getId() == null) return null;
+        try {
+            return tokens.signPurposePayload("LOCK_STATUS", user.getId() + "|" + user.getUsername());
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     private AuthDtos.UserPayload payload(UserEntity user) {

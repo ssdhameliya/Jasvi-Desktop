@@ -41,6 +41,10 @@ public final class UpdateDistributionService {
     private final HttpClient http;
     private final ObjectMapper json;
     private final ConcurrentHashMap<Long, Long> publishedAssetUntil = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CachedRelease> releaseCache = new ConcurrentHashMap<>();
+    private volatile long lastAssetCatalogSyncMs = 0L;
+
+    private record CachedRelease(ReleaseView value, long expiresAtMs) {}
 
     @Autowired
     public UpdateDistributionService(
@@ -74,12 +78,24 @@ public final class UpdateDistributionService {
 
     public ReleaseView latest(boolean includePrerelease) throws Exception {
         includePrerelease = allowPrerelease(includePrerelease);
+        String cacheKey = "latest:" + includePrerelease;
+        CachedRelease cached = releaseCache.get(cacheKey);
+        long now = System.currentTimeMillis();
+        if (cached != null && cached.expiresAtMs() > now) {
+            return cached.value();
+        }
         if (!includePrerelease) {
             JsonNode node = requestJson("/repos/%s/%s/releases/latest".formatted(owner, repository));
-            return mapRelease(node);
+            ReleaseView view = mapRelease(node);
+            releaseCache.put(cacheKey, new CachedRelease(view, now + 60_000L));
+            return view;
         }
         for (JsonNode node : requestJson("/repos/%s/%s/releases?per_page=15".formatted(owner, repository))) {
-            if (!node.path("draft").asBoolean(false)) return mapRelease(node);
+            if (!node.path("draft").asBoolean(false)) {
+                ReleaseView view = mapRelease(node);
+                releaseCache.put(cacheKey, new CachedRelease(view, now + 60_000L));
+                return view;
+            }
         }
         throw new IllegalStateException("No suitable DSE ERP release is available in the selected update channel.");
     }
@@ -129,6 +145,9 @@ public final class UpdateDistributionService {
                     .orElseThrow(() -> new IllegalStateException("GitHub asset redirect did not include a Location header."));
             try (InputStream ignored = response.body()) { }
             URI redirect = URI.create(apiBase + path).resolve(location);
+            if (!isAllowedAssetRedirect(redirect)) {
+                throw new IllegalStateException("Blocked untrusted redirect host from release gateway.");
+            }
             HttpRequest.Builder redirected = HttpRequest.newBuilder(redirect)
                     .timeout(Duration.ofMinutes(45))
                     .header("User-Agent", USER_AGENT)
@@ -215,11 +234,15 @@ public final class UpdateDistributionService {
      * Only assets belonging to published, non-draft releases are eligible. Normal update metadata
      * lookups populate this allow-list; a cache miss is revalidated against GitHub server-side.
      */
-    private void ensurePublishedAsset(long assetId) throws Exception {
+    private synchronized void ensurePublishedAsset(long assetId) throws Exception {
         long now = System.currentTimeMillis();
         Long allowedUntil = publishedAssetUntil.get(assetId);
         if (allowedUntil != null && allowedUntil >= now) return;
+        if (now - lastAssetCatalogSyncMs < 30_000L) {
+            throw new IllegalArgumentException("Update asset is not part of a published DSE ERP release.");
+        }
 
+        lastAssetCatalogSyncMs = now;
         JsonNode root = requestJson("/repos/%s/%s/releases?per_page=100".formatted(owner, repository));
         long expiresAt = now + PUBLISHED_ASSET_ALLOW_TTL_MILLIS;
         boolean found = false;
@@ -235,6 +258,19 @@ public final class UpdateDistributionService {
         }
         publishedAssetUntil.entrySet().removeIf(entry -> entry.getValue() < now);
         if (!found) throw new IllegalArgumentException("Update asset is not part of a published DSE ERP release.");
+    }
+
+    private boolean isAllowedAssetRedirect(URI redirect) {
+        if (redirect == null || redirect.getHost() == null) return false;
+        String host = redirect.getHost().toLowerCase(Locale.ROOT);
+        String scheme = redirect.getScheme() == null ? "" : redirect.getScheme().toLowerCase(Locale.ROOT);
+        URI baseUri = URI.create(apiBase);
+        if (host.equalsIgnoreCase(baseUri.getHost()) || "127.0.0.1".equals(host) || "localhost".equals(host)) {
+            return true;
+        }
+        if (!"https".equals(scheme)) return false;
+        return host.equals("github.com")
+                || host.endsWith(".githubusercontent.com");
     }
 
 

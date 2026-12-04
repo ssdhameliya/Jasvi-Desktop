@@ -53,6 +53,28 @@ public final class Auth3dMotionSupport {
 
     private Auth3dMotionSupport() {}
 
+    /** Renders a server-supplied PNG CAPTCHA image inside a stylized Label host without leaking plaintext codes. */
+    public static void applyCaptchaGraphic(javafx.scene.control.Label label, String imageBase64, String fallbackText) {
+        if (label == null) return;
+        if (imageBase64 != null && !imageBase64.isBlank()) {
+            try {
+                byte[] bytes = java.util.Base64.getDecoder().decode(imageBase64.trim());
+                javafx.scene.image.Image image = new javafx.scene.image.Image(new java.io.ByteArrayInputStream(bytes));
+                if (!image.isError()) {
+                    javafx.scene.image.ImageView view = new javafx.scene.image.ImageView(image);
+                    view.setFitHeight(36);
+                    view.setPreserveRatio(true);
+                    view.setSmooth(true);
+                    label.setText("");
+                    label.setGraphic(view);
+                    return;
+                }
+            } catch (Exception ignored) {}
+        }
+        label.setGraphic(null);
+        label.setText(fallbackText == null ? "------" : fallbackText);
+    }
+
     public static void enhanceAuthRoot(Parent root) {
         if (root == null) return;
         boolean isSetup = root.getStyleClass().contains("setup-page");
@@ -72,10 +94,13 @@ public final class Auth3dMotionSupport {
         List<Runnable> disposers = new ArrayList<>();
         List<Animation> animations = new ArrayList<>();
         List<Runnable> themeSyncHooks = new ArrayList<>();
+        boolean swPipeline = isSoftwarePipeline();
 
-        installHeroBrand3dLayer(root, disposers, animations, themeSyncHooks);
-        installCenterGlassBackdrop(root, disposers, animations, themeSyncHooks);
-        installStaggeredEntrance(root, animations);
+        installHeroBrand3dLayer(root, disposers, animations, themeSyncHooks, swPipeline);
+        installCenterGlassBackdrop(root, disposers, animations, themeSyncHooks, swPipeline);
+        if (!swPipeline) {
+            installStaggeredEntrance(root, animations);
+        }
 
         // Live sync 3D materials whenever theme toggles between Light & Dark
         root.getStyleClass().addListener((ListChangeListener<String>) change -> {
@@ -92,7 +117,7 @@ public final class Auth3dMotionSupport {
                 stopAll(animations, disposers);
             } else {
                 themeSyncHooks.forEach(Runnable::run);
-                attachParallax(root, newScene);
+                if (!swPipeline) attachParallax(root, newScene);
                 newScene.windowProperty().addListener((wObs, oldWin, newWin) -> {
                     if (newWin != null) {
                         newWin.showingProperty().addListener((sObs, wasShowing, isShowing) -> {
@@ -107,8 +132,12 @@ public final class Auth3dMotionSupport {
 
         if (root.getScene() != null) {
             themeSyncHooks.forEach(Runnable::run);
-            attachParallax(root, root.getScene());
+            if (!swPipeline) attachParallax(root, root.getScene());
         }
+    }
+
+    public static boolean isSoftwarePipeline() {
+        return "sw".equalsIgnoreCase(System.getProperty("prism.order", "").trim());
     }
 
     /**
@@ -185,7 +214,8 @@ public final class Auth3dMotionSupport {
     private static void installHeroBrand3dLayer(Parent root,
                                                 List<Runnable> disposers,
                                                 List<Animation> animations,
-                                                List<Runnable> themeSyncHooks) {
+                                                List<Runnable> themeSyncHooks,
+                                                boolean swPipeline) {
         Node panel = root.lookup(".auth-unified-brand-panel");
         if (panel == null) panel = root.lookup(".auth-brand-panel");
         if (panel == null) panel = root.lookup(".setup-brand-panel");
@@ -200,17 +230,24 @@ public final class Auth3dMotionSupport {
         Region orbA = new Region();
         orbA.getStyleClass().addAll("auth-hero-orb", "auth-hero-orb-a");
         orbA.setPrefSize(290, 290);
-        orbA.setEffect(new GaussianBlur(64));
+        orbA.setTranslateX(-55);
+        orbA.setTranslateY(-45);
 
         Region orbB = new Region();
         orbB.getStyleClass().addAll("auth-hero-orb", "auth-hero-orb-b");
         orbB.setPrefSize(240, 240);
-        orbB.setEffect(new GaussianBlur(58));
+        orbB.setTranslateX(190);
+        orbB.setTranslateY(360);
+
+        if (!swPipeline) {
+            orbA.setEffect(new GaussianBlur(64));
+            orbB.setEffect(new GaussianBlur(58));
+        }
 
         layer.getChildren().addAll(orbA, orbB);
 
-        // Native JavaFX 3D Precision Gyroscope SubScene
-        Gyro3dRig heroGyro = createGyro3dRig(true);
+        // Native JavaFX 3D Precision Gyroscope SubScene (GPU pipelines only; sw CPU mode keeps static cached ambient backdrop)
+        Gyro3dRig heroGyro = swPipeline ? null : createGyro3dRig(true);
         if (heroGyro != null) {
             layer.getChildren().add(heroGyro.subScene());
             disposers.add(heroGyro.timer()::stop);
@@ -218,22 +255,27 @@ public final class Auth3dMotionSupport {
             brandBox.getProperties().put("erp.auth.gyro.hero", heroGyro);
         }
 
-        Timeline orbAnim = new Timeline(
-                new KeyFrame(Duration.ZERO,
-                        new KeyValue(orbA.translateXProperty(), -55),
-                        new KeyValue(orbA.translateYProperty(), -45),
-                        new KeyValue(orbB.translateXProperty(), 190),
-                        new KeyValue(orbB.translateYProperty(), 360)),
-                new KeyFrame(Duration.seconds(9),
-                        new KeyValue(orbA.translateXProperty(), 35, Interpolator.EASE_BOTH),
-                        new KeyValue(orbA.translateYProperty(), 40, Interpolator.EASE_BOTH),
-                        new KeyValue(orbB.translateXProperty(), 95, Interpolator.EASE_BOTH),
-                        new KeyValue(orbB.translateYProperty(), 270, Interpolator.EASE_BOTH))
-        );
-        orbAnim.setAutoReverse(true);
-        orbAnim.setCycleCount(Timeline.INDEFINITE);
-        orbAnim.play();
-        animations.add(orbAnim);
+        if (swPipeline) {
+            layer.setCache(true);
+            layer.setCacheHint(javafx.scene.CacheHint.SPEED);
+        } else {
+            Timeline orbAnim = new Timeline(
+                    new KeyFrame(Duration.ZERO,
+                            new KeyValue(orbA.translateXProperty(), -55),
+                            new KeyValue(orbA.translateYProperty(), -45),
+                            new KeyValue(orbB.translateXProperty(), 190),
+                            new KeyValue(orbB.translateYProperty(), 360)),
+                    new KeyFrame(Duration.seconds(9),
+                            new KeyValue(orbA.translateXProperty(), 35, Interpolator.EASE_BOTH),
+                            new KeyValue(orbA.translateYProperty(), 40, Interpolator.EASE_BOTH),
+                            new KeyValue(orbB.translateXProperty(), 95, Interpolator.EASE_BOTH),
+                            new KeyValue(orbB.translateYProperty(), 270, Interpolator.EASE_BOTH))
+            );
+            orbAnim.setAutoReverse(true);
+            orbAnim.setCycleCount(Timeline.INDEFINITE);
+            orbAnim.play();
+            animations.add(orbAnim);
+        }
 
         Runnable resizeHero = () -> {
             double w = brandBox.getWidth();
@@ -257,7 +299,8 @@ public final class Auth3dMotionSupport {
     private static void installCenterGlassBackdrop(Parent root,
                                                    List<Runnable> disposers,
                                                    List<Animation> animations,
-                                                   List<Runnable> themeSyncHooks) {
+                                                   List<Runnable> themeSyncHooks,
+                                                   boolean swPipeline) {
         StackPane host = findCenterHost(root);
         if (host == null || host.getProperties().containsKey(BACKDROP_LAYER_KEY)) return;
 
@@ -272,22 +315,31 @@ public final class Auth3dMotionSupport {
         Region aurora1 = new Region();
         aurora1.getStyleClass().addAll("auth-aurora-orb", "auth-aurora-orb-primary");
         aurora1.setPrefSize(380, 380);
-        aurora1.setEffect(new GaussianBlur(72));
+        aurora1.setTranslateX(40);
+        aurora1.setTranslateY(30);
 
         Region aurora2 = new Region();
         aurora2.getStyleClass().addAll("auth-aurora-orb", "auth-aurora-orb-secondary");
         aurora2.setPrefSize(340, 340);
-        aurora2.setEffect(new GaussianBlur(70));
+        aurora2.setTranslateX(460);
+        aurora2.setTranslateY(340);
 
         Region aurora3 = new Region();
         aurora3.getStyleClass().addAll("auth-aurora-orb", "auth-aurora-orb-accent");
         aurora3.setPrefSize(280, 280);
-        aurora3.setEffect(new GaussianBlur(66));
+        aurora3.setTranslateX(260);
+        aurora3.setTranslateY(140);
+
+        if (!swPipeline) {
+            aurora1.setEffect(new GaussianBlur(72));
+            aurora2.setEffect(new GaussianBlur(70));
+            aurora3.setEffect(new GaussianBlur(66));
+        }
 
         orbCanvas.getChildren().addAll(aurora1, aurora2, aurora3);
         layer.getChildren().add(orbCanvas);
 
-        Gyro3dRig centerRig = createGyro3dRig(false);
+        Gyro3dRig centerRig = swPipeline ? null : createGyro3dRig(false);
         if (centerRig != null) {
             layer.getChildren().add(centerRig.subScene());
             disposers.add(centerRig.timer()::stop);
@@ -295,27 +347,32 @@ public final class Auth3dMotionSupport {
             host.getProperties().put("erp.auth.gyro.center", centerRig);
         }
 
-        // Smooth ambient aurora drift behind the frosted glass card
-        Timeline auroraDrift = new Timeline(
-                new KeyFrame(Duration.ZERO,
-                        new KeyValue(aurora1.translateXProperty(), 40),
-                        new KeyValue(aurora1.translateYProperty(), 30),
-                        new KeyValue(aurora2.translateXProperty(), 460),
-                        new KeyValue(aurora2.translateYProperty(), 340),
-                        new KeyValue(aurora3.translateXProperty(), 260),
-                        new KeyValue(aurora3.translateYProperty(), 140)),
-                new KeyFrame(Duration.seconds(11),
-                        new KeyValue(aurora1.translateXProperty(), 150, Interpolator.EASE_BOTH),
-                        new KeyValue(aurora1.translateYProperty(), 110, Interpolator.EASE_BOTH),
-                        new KeyValue(aurora2.translateXProperty(), 340, Interpolator.EASE_BOTH),
-                        new KeyValue(aurora2.translateYProperty(), 240, Interpolator.EASE_BOTH),
-                        new KeyValue(aurora3.translateXProperty(), 390, Interpolator.EASE_BOTH),
-                        new KeyValue(aurora3.translateYProperty(), 70, Interpolator.EASE_BOTH))
-        );
-        auroraDrift.setAutoReverse(true);
-        auroraDrift.setCycleCount(Timeline.INDEFINITE);
-        auroraDrift.play();
-        animations.add(auroraDrift);
+        if (swPipeline) {
+            layer.setCache(true);
+            layer.setCacheHint(javafx.scene.CacheHint.SPEED);
+        } else {
+            // Smooth ambient aurora drift behind the frosted glass card (GPU pipelines only)
+            Timeline auroraDrift = new Timeline(
+                    new KeyFrame(Duration.ZERO,
+                            new KeyValue(aurora1.translateXProperty(), 40),
+                            new KeyValue(aurora1.translateYProperty(), 30),
+                            new KeyValue(aurora2.translateXProperty(), 460),
+                            new KeyValue(aurora2.translateYProperty(), 340),
+                            new KeyValue(aurora3.translateXProperty(), 260),
+                            new KeyValue(aurora3.translateYProperty(), 140)),
+                    new KeyFrame(Duration.seconds(11),
+                            new KeyValue(aurora1.translateXProperty(), 150, Interpolator.EASE_BOTH),
+                            new KeyValue(aurora1.translateYProperty(), 110, Interpolator.EASE_BOTH),
+                            new KeyValue(aurora2.translateXProperty(), 340, Interpolator.EASE_BOTH),
+                            new KeyValue(aurora2.translateYProperty(), 240, Interpolator.EASE_BOTH),
+                            new KeyValue(aurora3.translateXProperty(), 390, Interpolator.EASE_BOTH),
+                            new KeyValue(aurora3.translateYProperty(), 70, Interpolator.EASE_BOTH))
+            );
+            auroraDrift.setAutoReverse(true);
+            auroraDrift.setCycleCount(Timeline.INDEFINITE);
+            auroraDrift.play();
+            animations.add(auroraDrift);
+        }
 
         Runnable resizeCenter = () -> {
             double w = host.getWidth();
@@ -412,20 +469,20 @@ public final class Auth3dMotionSupport {
         if (Boolean.TRUE.equals(scene.getProperties().get("erp.auth.parallax.bound"))) return;
         scene.getProperties().put("erp.auth.parallax.bound", true);
 
+        Node brandNode = root.lookup(".auth-unified-brand-panel");
+        Gyro3dRig heroRig = brandNode != null && brandNode.getProperties().get("erp.auth.gyro.hero") instanceof Gyro3dRig h ? h : null;
+        StackPane centerHost = findCenterHost(root);
+        Gyro3dRig centerRig = centerHost != null && centerHost.getProperties().get("erp.auth.gyro.center") instanceof Gyro3dRig c ? c : null;
+        if (heroRig == null && centerRig == null) return;
+
         scene.addEventFilter(MouseEvent.MOUSE_MOVED, event -> {
             double w = Math.max(1.0, scene.getWidth());
             double h = Math.max(1.0, scene.getHeight());
             double nx = (event.getSceneX() / w) * 2.0 - 1.0; // -1..1
             double ny = (event.getSceneY() / h) * 2.0 - 1.0;
 
-            Node brand = root.lookup(".auth-unified-brand-panel");
-            if (brand != null && brand.getProperties().get("erp.auth.gyro.hero") instanceof Gyro3dRig hero) {
-                hero.setParallax(nx, ny);
-            }
-            StackPane center = findCenterHost(root);
-            if (center != null && center.getProperties().get("erp.auth.gyro.center") instanceof Gyro3dRig centerRig) {
-                centerRig.setParallax(nx, ny);
-            }
+            if (heroRig != null) heroRig.setParallax(nx, ny);
+            if (centerRig != null) centerRig.setParallax(nx, ny);
         });
     }
 

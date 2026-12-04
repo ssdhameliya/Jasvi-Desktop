@@ -55,6 +55,8 @@ public class SecurityConfig {
             throws Exception {
         http.cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(csrf -> csrf.disable())
+                .headers(headers -> headers
+                        .referrerPolicy(ref -> ref.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN)))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> authorize
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
@@ -66,15 +68,16 @@ public class SecurityConfig {
                                 "/api/auth/login-roles", "/api/auth/registration-roles",
                                 "/api/auth/registration/captcha", "/api/auth/password-reset/captcha", "/api/auth/captcha", "/api/auth/registration/request",
                                 "/api/auth/registration/email/verify", "/api/auth/registration/mfa/complete",
+                                "/api/auth/registration/status",
                                 "/api/auth/registration/review", "/api/auth/registration/review/**",
                                 "/api/auth/password-reset/request", "/api/auth/password-reset/complete",
-                                "/payment-status", "/payment-status/**", "/api/public/showcase/**", "/api/public/enquiry-view", "/api/public/enquiry-view/**", "/public/enquiry-view", "/public/enquiry-view/**", "/public/payment-status", "/public/payment-status/**", "/public/**", "/api/public/payment-status", "/api/public/payment-status/**", "/api/license/status", "/api/license/upi-payload",
+                                "/payment-status", "/payment-status/**", "/api/public/showcase/**", "/api/public/enquiry-view", "/api/public/enquiry-view/**", "/public/enquiry-view", "/public/enquiry-view/**", "/public/payment-status", "/public/payment-status/**", "/api/public/payment-status", "/api/public/payment-status/**", "/api/license/status", "/api/license/upi-payload",
                                 "/api/license/upi-qr-image", "/api/license/activate", "/api/license/catalog",
                                 "/api/license/self-register", "/api/license/check-lead", "/api/license/cloud-refresh",
                                 "/api/license/heartbeat", "/api/license/bootstrap-notice", "/api/license/super/kick-client",
                                 "/api/security/emergency/action", "/api/security/emergency/status", "/api/auth/account-status")
                         .permitAll()
-                        .requestMatchers("/api/license/super/**").hasAuthority("ROLE_SUPER_ADMIN")
+                        .requestMatchers("/api/license/super/**", "/api/license/registry/**").hasAuthority("ROLE_SUPER_ADMIN")
                         .requestMatchers("/api/remote-access/**").hasAnyAuthority("ROLE_SUPER_ADMIN", "ROLE_ADMIN")
                         .requestMatchers(HttpMethod.GET,
                                 "/api/authority/resources/BUSINESS_ASSET/application.markImagePath",
@@ -87,8 +90,10 @@ public class SecurityConfig {
                                 "/api/authority/resources/BUSINESS_ASSET/invoice.header.logo")
                         .permitAll()
                         .requestMatchers("/api/auth/effective-permissions", "/api/auth/session",
-                                "/api/admin/showcase/**", "/api/sync/v1/**", "/api/chat/**")
+                                "/api/sync/v1/**", "/api/chat/**")
                         .authenticated()
+                        .requestMatchers("/api/admin/showcase/**")
+                        .hasAnyAuthority("ROLE_ADMIN", "ROLE_SUPER_ADMIN", "SETTINGS.EDIT")
                         .requestMatchers("/api/admin/diagnostics/**")
                         .hasAnyAuthority("ROLE_ADMIN", "ROLE_SUPER_ADMIN", "SYSTEM.VIEW")
                         .requestMatchers(HttpMethod.GET, "/api/admin/users/**", "/api/admin/roles",

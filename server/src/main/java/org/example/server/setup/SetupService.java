@@ -58,6 +58,22 @@ public class SetupService {
         if (r == null || blank(r.companyName())) {
             throw new IllegalArgumentException("Company name is required to initialize workspace.");
         }
+        try {
+            jdbc.query("SELECT pg_advisory_xact_lock(?)", (row, index) -> row.getObject(1), 51018002L);
+        } catch (RuntimeException ignored) {}
+        long adminCount = 0L;
+        try {
+            List<Long> counts = jdbc.query(
+                    "SELECT COUNT(*) FROM users WHERE UPPER(TRIM(COALESCE(role,'')))='ADMIN' AND active=1",
+                    (rs, i) -> rs.getLong(1));
+            if (counts != null && !counts.isEmpty() && counts.getFirst() != null) {
+                adminCount = counts.getFirst();
+            }
+        } catch (RuntimeException ignored) {}
+        boolean setupCompleted = "true".equalsIgnoreCase(readSetting("setup.completed"));
+        if ((adminCount > 0 || setupCompleted) && !isAuthenticatedAdmin()) {
+            throw new IllegalStateException("Initial setup has already been completed. Sign in as Administrator to modify company settings.");
+        }
         String company = r.companyName().trim();
         setting("company.name", company);
         setting("company.phone", r.phone());
@@ -65,7 +81,9 @@ public class SetupService {
         setting("company.gstin", r.gstin());
         setting("company.address", r.address());
         setting("setup.workspace_initialized", "true");
-        purgeSeededHqPlaceholderIfNonHq(company);
+        if (adminCount == 0 && !setupCompleted) {
+            purgeSeededHqPlaceholderIfNonHq(company);
+        }
         return new SetupDtos.BootstrapResponse(true, "WORKSPACE_READY");
     }
 
@@ -76,7 +94,7 @@ public class SetupService {
             throw new IllegalArgumentException("Company, administrator username and an 8+ character password with a letter and number are required");
         String company = r.companyName().trim();
         purgeSeededHqPlaceholderIfNonHq(company);
-        if (licenseVerifier != null && !"JASVI INDUSTRIES".equalsIgnoreCase(company)) {
+        if (licenseVerifier != null) {
             LicenseVerifierService.LicenseStatus licenseStatus = licenseVerifier.checkLicense();
             if (licenseStatus == null || !licenseStatus.isWriteAllowed()) {
                 throw new IllegalStateException(
@@ -143,5 +161,16 @@ public class SetupService {
     }
 
     private void setting(String k,String v){ jdbc.update("INSERT INTO application_setting(setting_key,setting_value) VALUES(?,?) ON CONFLICT (setting_key) DO UPDATE SET setting_value=EXCLUDED.setting_value",k,nz(v)); }
+
+    private static boolean isAuthenticatedAdmin() {
+        var ctx = org.springframework.security.core.context.SecurityContextHolder.getContext();
+        var auth = ctx == null ? null : ctx.getAuthentication();
+        if (auth == null || !auth.isAuthenticated() || auth instanceof org.springframework.security.authentication.AnonymousAuthenticationToken) {
+            return false;
+        }
+        return auth.getAuthorities().stream().anyMatch(a ->
+                "ROLE_ADMIN".equalsIgnoreCase(a.getAuthority()) || "ROLE_SUPER_ADMIN".equalsIgnoreCase(a.getAuthority()));
+    }
+
     private static boolean blank(String v){return v==null||v.isBlank();} private static String nz(String v){return v==null?"":v.trim();}
 }

@@ -31,6 +31,8 @@ public class UserEntity {
     @Column(name = "last_password_reset_utc") private String lastPasswordResetUtc;
     @Column(name = "force_password_change", nullable = false) private Integer forcePasswordChange = 0;
     @Column(name = "avatar_data") private String avatarData;
+    @Column(name = "company_name") private String companyName;
+    @Column(name = "company_code") private String companyCode;
 
     public Integer getId() { return id; }
     public String getUsername() { return username; }
@@ -56,6 +58,10 @@ public class UserEntity {
     public void setForcePasswordChange(boolean force) { this.forcePasswordChange = force ? 1 : 0; }
     public String getAvatarData() { return avatarData; }
     public void setAvatarData(String avatarData) { this.avatarData = avatarData; }
+    public String getCompanyName() { return companyName; }
+    public void setCompanyName(String companyName) { this.companyName = companyName; }
+    public String getCompanyCode() { return companyCode; }
+    public void setCompanyCode(String companyCode) { this.companyCode = companyCode; }
 
     public String getFullName() { return fullName; }
     public String getRoleName() { return role; }

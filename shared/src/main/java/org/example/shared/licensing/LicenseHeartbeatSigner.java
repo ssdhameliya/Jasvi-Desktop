@@ -16,12 +16,19 @@ public final class LicenseHeartbeatSigner {
     public static final String HEADER_TIMESTAMP = "X-Jasvi-Heartbeat-Ts";
     public static final String HEADER_SIGNATURE = "X-Jasvi-Heartbeat-Sig";
     private static final long MAX_SKEW_SECONDS = 300L;
-    private static final byte[] SECRET_KEY_BYTES;
+    private static final byte[] SECRET_KEY_BYTES = resolveRelayKeyBytes();
 
-    static {
+    private static byte[] resolveRelayKeyBytes() {
         try {
+            String configured = System.getenv("JASVI_HEARTBEAT_RELAY_SECRET");
+            if (configured == null || configured.isBlank()) {
+                configured = System.getProperty("jasvi.heartbeat.relay-secret", "");
+            }
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            SECRET_KEY_BYTES = md.digest(("JASVI-HEARTBEAT-HMAC:" + Ed25519CryptoUtil.EMBEDDED_PUBLIC_KEY_BASE64)
+            if (!configured.isBlank()) {
+                return md.digest(("JASVI-RELAY-V2:" + configured.trim()).getBytes(StandardCharsets.UTF_8));
+            }
+            return md.digest(("JASVI-HEARTBEAT-HMAC:" + Ed25519CryptoUtil.EMBEDDED_PUBLIC_KEY_BASE64)
                     .getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             throw new ExceptionInInitializerError(e);

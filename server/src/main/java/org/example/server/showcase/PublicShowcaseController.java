@@ -4,6 +4,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.example.server.authority.ServerResourceService;
 import org.example.server.enquiry.EnquiryDtos;
 import org.example.server.enquiry.EnquiryService;
+import org.example.server.security.EndpointRateLimiter;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -36,9 +37,13 @@ public class PublicShowcaseController {
         try {
             ServerResourceService.ResourceFile file = showcaseService.getMedia(key);
             MediaType mediaType = MediaType.parseMediaType(file.contentType());
+            if (!"image".equalsIgnoreCase(mediaType.getType())) {
+                mediaType = MediaType.APPLICATION_OCTET_STREAM;
+            }
             return ResponseEntity.ok()
                     .contentType(mediaType)
                     .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePublic())
+                    .header("X-Content-Type-Options", "nosniff")
                     .header("X-Resource-SHA256", file.checksum())
                     .body(file.content());
         } catch (IllegalArgumentException e) {
@@ -50,6 +55,10 @@ public class PublicShowcaseController {
     public ResponseEntity<EnquiryDtos.PublicSubmitResponse> submitRfq(
             @RequestBody EnquiryDtos.PublicRfqRequest rfqPayload,
             HttpServletRequest request) {
+        if (!EndpointRateLimiter.allow("showcase.rfq", request, 15, 600_000L)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(new EnquiryDtos.PublicSubmitResponse(false, "", "Too many enquiry requests. Please try again later."));
+        }
         return ResponseEntity.ok(enquiryService.submitPublicRfq(rfqPayload, clientIp(request), userAgent(request)));
     }
 
@@ -57,16 +66,16 @@ public class PublicShowcaseController {
     public ResponseEntity<EnquiryDtos.PublicSubmitResponse> submitFeedback(
             @RequestBody EnquiryDtos.PublicFeedbackRequest feedbackPayload,
             HttpServletRequest request) {
+        if (!EndpointRateLimiter.allow("showcase.feedback", request, 15, 600_000L)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(new EnquiryDtos.PublicSubmitResponse(false, "", "Too many feedback submissions. Please try again later."));
+        }
         return ResponseEntity.ok(enquiryService.submitPublicFeedback(feedbackPayload, clientIp(request), userAgent(request)));
     }
 
     private static String clientIp(HttpServletRequest req) {
         if (req == null) return "";
-        String fwd = req.getHeader("X-Forwarded-For");
-        if (fwd != null && !fwd.isBlank()) return fwd.split(",")[0].trim();
-        String real = req.getHeader("X-Real-IP");
-        if (real != null && !real.isBlank()) return real.trim();
-        return req.getRemoteAddr() == null ? "" : req.getRemoteAddr();
+        return req.getRemoteAddr() == null ? "" : req.getRemoteAddr().trim();
     }
 
     private static String userAgent(HttpServletRequest req) {

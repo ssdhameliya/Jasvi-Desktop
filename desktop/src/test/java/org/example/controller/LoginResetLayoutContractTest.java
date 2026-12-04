@@ -133,6 +133,39 @@ class LoginResetLayoutContractTest {
                     theme + " must style 3D glassmorphism surfaces and aurora orbs");
             assertTrue(css.contains(".setup-experience-v2 .setup-card"),
                     theme + " must style Setup Wizard frosted glass cards");
+            assertTrue(css.contains(".admin-review-tracker-card") && css.contains(".admin-review-pill-approved"),
+                    theme + " must style Admin Review Tracker status surfaces symmetrically");
         }
+    }
+
+    @Test
+    void registrationAndLicensingWireSharedLiveAdminReviewTrackerScreen() throws Exception {
+        String regFxml = Files.readString(resolveDesktopFile("src/main/resources/fxml/pages/Registration.fxml"));
+        String regController = Files.readString(resolveDesktopFile("src/main/java/org/example/controller/RegistrationController.java"));
+        String licFxml = Files.readString(resolveDesktopFile("src/main/resources/fxml/pages/LicenseRenewalDialog.fxml"));
+        String licController = Files.readString(resolveDesktopFile("src/main/java/org/example/controller/LicenseRenewalDialogController.java"));
+
+        assertTrue(regFxml.contains("fx:id=\"registrationFormBox\"") && regFxml.contains("fx:id=\"pendingApprovalHost\""),
+                "Registration.fxml must swap between registrationFormBox and pendingApprovalHost");
+        assertTrue(regController.contains("AdminReviewTrackerPane")
+                        && regController.contains("Auth3dMotionSupport.transitionPanels(registrationFormBox, pendingApprovalHost)"),
+                "RegistrationController must transition into AdminReviewTrackerPane after MFA submission");
+
+        assertTrue(licFxml.contains("fx:id=\"licenseReviewTrackerHost\"") && licFxml.contains("fx:id=\"btnTrackPendingRequest\""),
+                "LicenseRenewalDialog.fxml must embed licenseReviewTrackerHost and returning tracker trigger");
+        assertTrue(licController.contains("AdminReviewTrackerPane")
+                        && licController.contains("Auth3dMotionSupport.transitionPanels(licenseFormScroll, licenseReviewTrackerScroll)"),
+                "LicenseRenewalDialogController must transition into AdminReviewTrackerPane on license requests");
+
+        String loginFxml = Files.readString(resolveDesktopFile("src/main/resources/fxml/pages/Login.fxml"));
+        String loginController = Files.readString(resolveDesktopFile("src/main/java/org/example/controller/LoginController.java"));
+        String clientFxml = Files.readString(resolveDesktopFile("src/main/resources/fxml/pages/ClientRegistry.fxml"));
+        String clientController = Files.readString(resolveDesktopFile("src/main/java/org/example/controller/ClientRegistryController.java"));
+        assertTrue(loginFxml.contains("fx:id=\"btnTrackRegistration\"") && loginController.contains("PendingRegistrationException")
+                        && regFxml.contains("fx:id=\"btnResumeSavedTracker\"") && regController.contains("savePendingRegistrationReceipt"),
+                "Login and Registration screens must allow returning applicants to reopen live approval tracking");
+        assertTrue(clientFxml.contains("fx:id=\"colLeadUtr\"") && clientFxml.contains("fx:id=\"colLeadAmount\"")
+                        && clientController.contains("Payment UTR Ref:") && clientController.contains("api.rejectLead(id, reason)"),
+                "Super Admin Approval Requests table and decision dialogs must expose UTR, Amount, and rejection reason");
     }
 }

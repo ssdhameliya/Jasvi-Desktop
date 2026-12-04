@@ -1,6 +1,7 @@
 package org.example.server.licensing;
 
 import com.itextpdf.barcodes.BarcodeQRCode;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -19,9 +20,13 @@ import java.util.Map;
 public class RemoteAccessController {
 
     private final CloudflareTunnelService tunnelService;
+    private final int serverPort;
 
-    public RemoteAccessController(CloudflareTunnelService tunnelService) {
+    public RemoteAccessController(
+            CloudflareTunnelService tunnelService,
+            @Value("${server.port:8080}") int serverPort) {
         this.tunnelService = tunnelService;
+        this.serverPort = serverPort > 0 && serverPort <= 65535 ? serverPort : 8080;
     }
 
     @GetMapping("/status")
@@ -30,8 +35,9 @@ public class RemoteAccessController {
     }
 
     @PostMapping("/start")
-    public Map<String, Object> startTunnel(@RequestParam(defaultValue = "58080") int port) {
-        return tunnelService.startTunnel(port);
+    public Map<String, Object> startTunnel(@RequestParam(required = false) Integer port) {
+        // Pin tunnel target strictly to the active Spring Boot server port so internal services cannot be exposed.
+        return tunnelService.startTunnel(serverPort);
     }
 
     @PostMapping("/stop")

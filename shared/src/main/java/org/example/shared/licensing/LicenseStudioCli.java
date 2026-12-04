@@ -9,15 +9,13 @@ import java.util.List;
 
 public class LicenseStudioCli {
 
-    private static final String DEFAULT_PRIV_KEY =
-            "MC4CAQAwBQYDK2VwBCIEIOzrtL2IsC8IKub6TbLVTvXk4kw/FmOmeA0UUEnHFvCA";
-
     public static void main(String[] args) throws Exception {
         if (args.length == 0 || "--help".equalsIgnoreCase(args[0])) {
             System.out.println("Jasvi License Studio CLI");
             System.out.println("Usage:");
             System.out.println("  java ... LicenseStudioCli issue <machineId> <companyName> <days> <tier> [outFile]");
             System.out.println("  java ... LicenseStudioCli verify <licenseJsonFile>");
+            System.out.println("  java ... LicenseStudioCli keygen");
             System.out.println("  java ... LicenseStudioCli machine");
             return;
         }
@@ -54,7 +52,24 @@ public class LicenseStudioCli {
                         List.of("GST_INVOICE", "EWAY_BILL", "CLOUD_BACKUP")
                 );
 
-                PrivateKey privKey = Ed25519CryptoUtil.loadPrivateKey(DEFAULT_PRIV_KEY);
+                String privKeyBase64 = System.getenv("JASVI_LICENSE_PRIVATE_KEY");
+                if (privKeyBase64 == null || privKeyBase64.isBlank()) {
+                    privKeyBase64 = System.getProperty("jasvi.license.private-key", "");
+                }
+                if (privKeyBase64.isBlank()) {
+                    String keyFile = System.getenv("JASVI_LICENSE_PRIVATE_KEY_FILE");
+                    if (keyFile == null || keyFile.isBlank()) {
+                        keyFile = System.getProperty("jasvi.license.private-key-file", "");
+                    }
+                    if (!keyFile.isBlank()) {
+                        privKeyBase64 = Files.readString(new File(keyFile.trim()).toPath()).replaceAll("\\s+", "");
+                    }
+                }
+                if (privKeyBase64.isBlank()) {
+                    System.err.println("JASVI_LICENSE_PRIVATE_KEY (or JASVI_LICENSE_PRIVATE_KEY_FILE) is required to sign licenses.");
+                    System.exit(1);
+                }
+                PrivateKey privKey = Ed25519CryptoUtil.loadPrivateKey(privKeyBase64.trim());
                 String sig = Ed25519CryptoUtil.signString(payload.toCanonicalString(), privKey);
 
                 String json = String.format("""
@@ -108,6 +123,14 @@ public class LicenseStudioCli {
 
                 boolean valid = Ed25519CryptoUtil.verifyStringWithEmbeddedKey(canonical, sig);
                 System.out.println("SIGNATURE_VALID: " + valid);
+            }
+            case "keygen" -> {
+                var gen = java.security.KeyPairGenerator.getInstance("Ed25519");
+                var kp = gen.generateKeyPair();
+                String pubB64 = java.util.Base64.getEncoder().encodeToString(kp.getPublic().getEncoded());
+                String privB64 = java.util.Base64.getEncoder().encodeToString(kp.getPrivate().getEncoded());
+                System.out.println("JASVI_LICENSE_PUBLIC_KEY=" + pubB64);
+                System.out.println("JASVI_LICENSE_PRIVATE_KEY=" + privB64);
             }
             default -> System.err.println("Unknown command: " + command);
         }

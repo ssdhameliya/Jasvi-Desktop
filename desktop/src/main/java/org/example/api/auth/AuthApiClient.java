@@ -54,9 +54,30 @@ public final class AuthApiClient {
                 new LoginRequest(identity, password), LoginResponse.class);
         if (response == null) return null;
         if (!response.success()) {
-            if (response.incidentTicketId() != null && !response.incidentTicketId().isBlank()) {
+            if ((response.incidentTicketId() != null && !response.incidentTicketId().isBlank())
+                    || (response.lockStatusToken() != null && !response.lockStatusToken().isBlank())) {
                 throw new AccountLockoutException(response.message() == null || response.message().isBlank()
-                        ? "Account locked." : response.message(), response.incidentTicketId());
+                        ? "Account locked." : response.message(),
+                        response.incidentTicketId(),
+                        response.lockStatusToken());
+            }
+            if (response.pendingRegistrationId() != null && response.pendingRegistrationId() > 0
+                    && response.pendingRegistrationStatus() != null && !response.pendingRegistrationStatus().isBlank()) {
+                String msg = response.message() == null || response.message().isBlank()
+                        ? "Registration request is awaiting administrator review." : response.message();
+                throw new PendingRegistrationException(msg, new RegistrationReceipt(
+                        response.pendingRegistrationId(),
+                        response.pendingRegistrationStatus(),
+                        response.pendingRegistrationStatusToken() == null ? "" : response.pendingRegistrationStatusToken(),
+                        response.pendingRegistrationUsername() == null ? identity : response.pendingRegistrationUsername(),
+                        response.pendingRegistrationFullName() == null ? "" : response.pendingRegistrationFullName(),
+                        response.pendingRegistrationEmail() == null ? "" : response.pendingRegistrationEmail(),
+                        response.pendingRegistrationRole() == null ? "" : response.pendingRegistrationRole(),
+                        response.pendingRegistrationRejectionReason() == null ? "" : response.pendingRegistrationRejectionReason(),
+                        response.pendingRegistrationSubmittedAt() == null ? "" : response.pendingRegistrationSubmittedAt(),
+                        response.pendingRegistrationReviewedAt() == null ? "" : response.pendingRegistrationReviewedAt(),
+                        false
+                ));
             }
             throw new IllegalStateException(response.message() == null || response.message().isBlank()
                     ? "Invalid email/username or password." : response.message());
@@ -192,23 +213,78 @@ public final class AuthApiClient {
         } catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException("CAPTCHA request was interrupted",e);} catch(IOException e){throw new IllegalStateException("Cannot load registration CAPTCHA",e);}
     }
 
+    public CompanyResolutionResponse resolveRegistrationCompany(String code) {
+        try {
+            String suffix = (code == null || code.isBlank()) ? "" : "?code=" + java.net.URLEncoder.encode(code.trim(), java.nio.charset.StandardCharsets.UTF_8);
+            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl() + "/api/auth/registration/resolve-company" + suffix))
+                    .timeout(REQUEST_TIMEOUT).header("Accept", "application/json").GET().build();
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new IllegalStateException(apiErrorMessage(response));
+            }
+            return json.readValue(response.body(), CompanyResolutionResponse.class);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Company lookup was interrupted", e);
+        } catch (IOException e) {
+            throw new IllegalStateException("Cannot resolve company code against server", e);
+        }
+    }
+
     public ChallengeResponse requestRegistrationOtp(AppUser user,String captchaChallengeId,String captchaAnswer) {
+        return requestRegistrationOtp(user, captchaChallengeId, captchaAnswer, null, null);
+    }
+
+    public ChallengeResponse requestRegistrationOtp(AppUser user,String captchaChallengeId,String captchaAnswer,String companyCode,String companyName) {
         ChallengeResponse response=post("/api/auth/registration/request",
-                new RegistrationOtpRequest(user.getUsername(),user.getFullName(),user.getEmail(),user.getPhone(),user.getRole(),true,captchaChallengeId,captchaAnswer),ChallengeResponse.class);
+                new RegistrationOtpRequest(user.getUsername(),user.getFullName(),user.getEmail(),user.getPhone(),user.getRole(),true,captchaChallengeId,captchaAnswer,companyCode,companyName),ChallengeResponse.class);
         if(response==null||!response.success())throw new IllegalStateException(response==null?"Registration verification failed":response.message());
         return response;
     }
 
     public RegistrationMfaSetupResponse verifyRegistrationEmail(AppUser user,String challengeId,String otp) {
+        return verifyRegistrationEmail(user, challengeId, otp, null, null);
+    }
+
+    public RegistrationMfaSetupResponse verifyRegistrationEmail(AppUser user,String challengeId,String otp,String companyCode,String companyName) {
         RegistrationMfaSetupResponse response=post("/api/auth/registration/email/verify",
-                new RegistrationEmailVerifyRequest(challengeId,otp,user.getUsername(),user.getPassword(),user.getFullName(),user.getEmail(),user.getPhone(),user.getRole(),true),RegistrationMfaSetupResponse.class);
+                new RegistrationEmailVerifyRequest(challengeId,otp,user.getUsername(),user.getPassword(),user.getFullName(),user.getEmail(),user.getPhone(),user.getRole(),true,companyCode,companyName),RegistrationMfaSetupResponse.class);
         if(response==null||!response.success())throw new IllegalStateException(response==null?"Email verification failed":response.message());
         return response;
     }
 
     public void completeRegistrationMfa(long registrationId,String otp) {
-        OperationResponse response=post("/api/auth/registration/mfa/complete",new RegistrationMfaCompleteRequest(registrationId,otp),OperationResponse.class);
-        if(response==null||!response.success())throw new IllegalStateException(response==null?"Authenticator verification failed":response.message());
+        completeRegistrationMfaWithReceipt(registrationId, otp);
+    }
+
+    public OperationResponse completeRegistrationMfaWithReceipt(long registrationId, String otp) {
+        OperationResponse response = post("/api/auth/registration/mfa/complete",
+                new RegistrationMfaCompleteRequest(registrationId, otp), OperationResponse.class);
+        if (response == null || !response.success()) {
+            throw new IllegalStateException(response == null ? "Authenticator verification failed" : response.message());
+        }
+        return response;
+    }
+
+    public RegistrationStatusResponse getRegistrationStatus(long registrationId, String statusToken) {
+        if (registrationId <= 0 || statusToken == null || statusToken.isBlank()) {
+            return null;
+        }
+        try {
+            String enc = java.net.URLEncoder.encode(statusToken.trim(), java.nio.charset.StandardCharsets.UTF_8);
+            HttpRequest request = HttpRequest.newBuilder(
+                    URI.create(baseUrl() + "/api/auth/registration/status?registrationId=" + registrationId + "&token=" + enc))
+                    .timeout(REQUEST_TIMEOUT)
+                    .header("Accept", "application/json")
+                    .GET().build();
+            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return null;
+            }
+            return json.readValue(response.body(), RegistrationStatusResponse.class);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 
     public ChallengeResponse requestPasswordReset(String identity) {
@@ -511,17 +587,30 @@ public final class AuthApiClient {
             this(username, password, fullName, email, "", role, mfaEnabled);
         }
     }
-    public record CaptchaResponse(String challengeId,String question,String expiresIn) {}
-    public record RegistrationOtpRequest(String username,String fullName,String email,String phone,String role,boolean mfaEnabled,String captchaChallengeId,String captchaAnswer) {
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public record CaptchaResponse(String challengeId,String question,String expiresIn,String imageBase64) {
+        public CaptchaResponse(String challengeId,String question,String expiresIn) {
+            this(challengeId, question, expiresIn, "");
+        }
+    }
+    public record RegistrationOtpRequest(String username,String fullName,String email,String phone,String role,boolean mfaEnabled,String captchaChallengeId,String captchaAnswer,String companyCode,String companyName) {
         public RegistrationOtpRequest(String username,String fullName,String email,String role,boolean mfaEnabled,String captchaChallengeId,String captchaAnswer) {
-            this(username, fullName, email, "", role, mfaEnabled, captchaChallengeId, captchaAnswer);
+            this(username, fullName, email, "", role, mfaEnabled, captchaChallengeId, captchaAnswer, null, null);
+        }
+        public RegistrationOtpRequest(String username,String fullName,String email,String phone,String role,boolean mfaEnabled,String captchaChallengeId,String captchaAnswer) {
+            this(username, fullName, email, phone, role, mfaEnabled, captchaChallengeId, captchaAnswer, null, null);
         }
     }
-    public record RegistrationEmailVerifyRequest(String challengeId,String otp,String username,String password,String fullName,String email,String phone,String role,boolean mfaEnabled) {
+    public record RegistrationEmailVerifyRequest(String challengeId,String otp,String username,String password,String fullName,String email,String phone,String role,boolean mfaEnabled,String companyCode,String companyName) {
         public RegistrationEmailVerifyRequest(String challengeId,String otp,String username,String password,String fullName,String email,String role,boolean mfaEnabled) {
-            this(challengeId, otp, username, password, fullName, email, "", role, mfaEnabled);
+            this(challengeId, otp, username, password, fullName, email, "", role, mfaEnabled, null, null);
+        }
+        public RegistrationEmailVerifyRequest(String challengeId,String otp,String username,String password,String fullName,String email,String phone,String role,boolean mfaEnabled) {
+            this(challengeId, otp, username, password, fullName, email, phone, role, mfaEnabled, null, null);
         }
     }
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public record CompanyResolutionResponse(boolean found,String companyCode,String companyName,String deploymentMode,String remoteUrl,boolean codeRequired,String message){}
     public record RegistrationMfaSetupResponse(boolean success,Long registrationId,String manualSecret,String provisioningUri,String message) {}
     public record RegistrationMfaCompleteRequest(long registrationId,String otp) {}
     public record PasswordResetOtpRequest(String identity, String captchaChallengeId, String captchaAnswer) {
@@ -535,18 +624,83 @@ public final class AuthApiClient {
     }
     public record LoginMfaChallengeResponse(boolean success, String challengeId, String message,
                                             String maskedDestination) {}
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
     public record LoginResponse(boolean success, UserPayload user, String message, String accessToken, String expiresAt,
-                                boolean mfaRequired, String challengeId, String maskedDestination, String incidentTicketId) {
+                                boolean mfaRequired, String challengeId, String maskedDestination, String incidentTicketId,
+                                Long pendingRegistrationId, String pendingRegistrationStatus,
+                                String pendingRegistrationStatusToken, String pendingRegistrationUsername,
+                                String pendingRegistrationFullName, String pendingRegistrationEmail,
+                                String pendingRegistrationRole, String pendingRegistrationRejectionReason,
+                                String pendingRegistrationSubmittedAt, String pendingRegistrationReviewedAt,
+                                String lockStatusToken) {
         public LoginResponse(boolean success, UserPayload user, String message, String accessToken, String expiresAt,
                              boolean mfaRequired, String challengeId, String maskedDestination) {
-            this(success, user, message, accessToken, expiresAt, mfaRequired, challengeId, maskedDestination, null);
+            this(success, user, message, accessToken, expiresAt, mfaRequired, challengeId, maskedDestination, null,
+                    null, null, null, null, null, null, null, null, null, null, null);
+        }
+        public LoginResponse(boolean success, UserPayload user, String message, String accessToken, String expiresAt,
+                             boolean mfaRequired, String challengeId, String maskedDestination, String incidentTicketId) {
+            this(success, user, message, accessToken, expiresAt, mfaRequired, challengeId, maskedDestination, incidentTicketId,
+                    null, null, null, null, null, null, null, null, null, null, null);
+        }
+        public LoginResponse(boolean success, UserPayload user, String message, String accessToken, String expiresAt,
+                             boolean mfaRequired, String challengeId, String maskedDestination, String incidentTicketId,
+                             Long pendingRegistrationId, String pendingRegistrationStatus,
+                             String pendingRegistrationStatusToken, String pendingRegistrationUsername,
+                             String pendingRegistrationFullName, String pendingRegistrationEmail,
+                             String pendingRegistrationRole, String pendingRegistrationRejectionReason,
+                             String pendingRegistrationSubmittedAt, String pendingRegistrationReviewedAt) {
+            this(success, user, message, accessToken, expiresAt, mfaRequired, challengeId, maskedDestination, incidentTicketId,
+                    pendingRegistrationId, pendingRegistrationStatus, pendingRegistrationStatusToken,
+                    pendingRegistrationUsername, pendingRegistrationFullName, pendingRegistrationEmail,
+                    pendingRegistrationRole, pendingRegistrationRejectionReason,
+                    pendingRegistrationSubmittedAt, pendingRegistrationReviewedAt, null);
         }
     }
     public record LoginAttempt(AppUser user, boolean mfaRequired, String challengeId, String maskedDestination,
                                boolean enrollmentRequired, LoginMfaEnrollmentResponse enrollment) {}
-    public record OperationResponse(boolean success, String message, String incidentTicketId) {
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public record OperationResponse(
+            boolean success,
+            String message,
+            String incidentTicketId,
+            String statusToken,
+            boolean adminAlertsDispatched,
+            String submittedAt
+    ) {
         public OperationResponse(boolean success, String message) {
-            this(success, message, null);
+            this(success, message, null, null, false, null);
+        }
+        public OperationResponse(boolean success, String message, String incidentTicketId) {
+            this(success, message, incidentTicketId, null, false, null);
+        }
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public record RegistrationStatusResponse(
+            boolean found,
+            long registrationId,
+            String status,
+            String username,
+            String fullName,
+            String requestedRole,
+            String assignedRole,
+            String mfaRequirement,
+            String rejectionReason,
+            boolean adminAlertsDispatched,
+            String submittedAt,
+            String reviewedAt,
+            String companyName,
+            String companyCode,
+            String notifiedAdmins
+    ) {
+        public RegistrationStatusResponse(
+                boolean found, long registrationId, String status, String username, String fullName,
+                String requestedRole, String assignedRole, String mfaRequirement, String rejectionReason,
+                boolean adminAlertsDispatched, String submittedAt, String reviewedAt
+        ) {
+            this(found, registrationId, status, username, fullName, requestedRole, assignedRole, mfaRequirement,
+                    rejectionReason, adminAlertsDispatched, submittedAt, reviewedAt, "", "", "");
         }
     }
     public record EffectivePermission(String module, String action, String description) {}
@@ -571,11 +725,40 @@ public final class AuthApiClient {
 
     public static class AccountLockoutException extends IllegalStateException {
         private final String ticketId;
+        private final String lockStatusToken;
         public AccountLockoutException(String message, String ticketId) {
+            this(message, ticketId, null);
+        }
+        public AccountLockoutException(String message, String ticketId, String lockStatusToken) {
             super(message);
             this.ticketId = ticketId;
+            this.lockStatusToken = lockStatusToken;
         }
         public String getTicketId() { return ticketId; }
+        public String getLockStatusToken() { return lockStatusToken; }
+    }
+
+    public record RegistrationReceipt(
+            long registrationId,
+            String status,
+            String statusToken,
+            String username,
+            String fullName,
+            String email,
+            String requestedRole,
+            String rejectionReason,
+            String submittedAt,
+            String reviewedAt,
+            boolean adminAlertsDispatched
+    ) {}
+
+    public static class PendingRegistrationException extends IllegalStateException {
+        private final RegistrationReceipt receipt;
+        public PendingRegistrationException(String message, RegistrationReceipt receipt) {
+            super(message);
+            this.receipt = receipt;
+        }
+        public RegistrationReceipt getReceipt() { return receipt; }
     }
 
     public record SessionExtendResponse(boolean success,String message,String accessToken,String expiresAt){}
@@ -587,12 +770,23 @@ public final class AuthApiClient {
     }
 
     public AccountStatusResponse getAccountStatus(String identity) {
+        return getAccountStatus(identity, null, null);
+    }
+
+    public AccountStatusResponse getAccountStatus(String identity, String statusToken, String ticketId) {
         if (identity == null || identity.isBlank()) {
             return new AccountStatusResponse(false, false, "NONE", "", "", "", false);
         }
         try {
             String encoded = java.net.URLEncoder.encode(identity.trim(), java.nio.charset.StandardCharsets.UTF_8);
-            HttpRequest request = HttpRequest.newBuilder(URI.create(baseUrl() + "/api/auth/account-status?identity=" + encoded))
+            StringBuilder url = new StringBuilder(baseUrl()).append("/api/auth/account-status?identity=").append(encoded);
+            if (statusToken != null && !statusToken.isBlank()) {
+                url.append("&token=").append(java.net.URLEncoder.encode(statusToken.trim(), java.nio.charset.StandardCharsets.UTF_8));
+            }
+            if (ticketId != null && !ticketId.isBlank()) {
+                url.append("&ticket=").append(java.net.URLEncoder.encode(ticketId.trim(), java.nio.charset.StandardCharsets.UTF_8));
+            }
+            HttpRequest request = HttpRequest.newBuilder(URI.create(url.toString()))
                     .timeout(REQUEST_TIMEOUT)
                     .header("Accept", "application/json")
                     .GET().build();

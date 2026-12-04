@@ -125,4 +125,26 @@ class LicenseRenewalDialogControllerTest {
         var gateExpiredExisting = LoginController.evaluateLoginLicenseGate(expired, adminExistsSetup);
         assertFalse(gateExpiredExisting.lockStandardControls(), "Expired existing company retains read-only login access to renew");
     }
+
+    @Test
+    void hasLicenseActivatedOrUpgradedDistinguishesFreshActivationUpgradesAndUnchangedPlans() {
+        var now = java.time.Instant.now();
+        var unlicensed = new org.example.api.licensing.LicenseApiClient.LicenseStatusDto(
+                "UNLICENSED", "UNLICENSED", "New Co", "M1", "M1", "NONE", now, 0, false, "Unlicensed");
+        var expired = new org.example.api.licensing.LicenseApiClient.LicenseStatusDto(
+                "EXPIRED", "KEY-OLD", "New Co", "M1", "M1", "GOLD", now.minus(2, java.time.temporal.ChronoUnit.DAYS), -2, false, "Expired");
+        var goldCurrent = new org.example.api.licensing.LicenseApiClient.LicenseStatusDto(
+                "ACTIVE", "KEY-GOLD-1", "New Co", "M1", "M1", "GOLD", now.plus(200, java.time.temporal.ChronoUnit.DAYS), 200, true, "Active");
+        var goldExtended = new org.example.api.licensing.LicenseApiClient.LicenseStatusDto(
+                "ACTIVE", "KEY-GOLD-1", "New Co", "M1", "M1", "GOLD", now.plus(565, java.time.temporal.ChronoUnit.DAYS), 565, true, "Renewed");
+        var platinumUpgraded = new org.example.api.licensing.LicenseApiClient.LicenseStatusDto(
+                "ACTIVE", "KEY-PLAT-2", "New Co", "M1", "M1", "PLATINUM", now.plus(365, java.time.temporal.ChronoUnit.DAYS), 365, true, "Upgraded");
+
+        assertTrue(LicenseRenewalDialogController.hasLicenseActivatedOrUpgraded(unlicensed, goldCurrent, "GOLD"));
+        assertTrue(LicenseRenewalDialogController.hasLicenseActivatedOrUpgraded(expired, goldCurrent, "GOLD"));
+        assertFalse(LicenseRenewalDialogController.hasLicenseActivatedOrUpgraded(goldCurrent, goldCurrent, "PLATINUM"),
+                "Pre-existing GOLD license must not satisfy a pending PLATINUM upgrade");
+        assertTrue(LicenseRenewalDialogController.hasLicenseActivatedOrUpgraded(goldCurrent, platinumUpgraded, "PLATINUM"));
+        assertTrue(LicenseRenewalDialogController.hasLicenseActivatedOrUpgraded(goldCurrent, goldExtended, "GOLD"));
+    }
 }

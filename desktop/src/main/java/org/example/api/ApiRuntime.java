@@ -28,6 +28,7 @@ public final class ApiRuntime {
      */
     public static String userMessage(String area, int status, String body) {
         String serverMessage = "";
+        String errorCode = "";
         String trimmed = body == null ? "" : body.trim();
         if (trimmed.startsWith("<")) {
             // HTML error response from reverse proxy, Tomcat, or web server
@@ -39,6 +40,7 @@ public final class ApiRuntime {
             try {
                 var node = JSON.readTree(body == null ? "" : body);
                 if (node != null) {
+                    if (node.hasNonNull("code")) errorCode = node.get("code").asText("").trim();
                     if (node.hasNonNull("message")) serverMessage = node.get("message").asText("").trim();
                     else if (node.hasNonNull("error")) serverMessage = node.get("error").asText("").trim();
                     else if (node.hasNonNull("detail")) serverMessage = node.get("detail").asText("").trim();
@@ -53,7 +55,10 @@ public final class ApiRuntime {
         if (status == 404) return serverMessage.isBlank() ? "The requested ERP endpoint or record could not be found. Confirm that this desktop is supported by the company server and that both use the same API revision." : serverMessage;
         if (status == 409) {
             if (serverMessage.isBlank()) return "This record was updated by another user or session. Please reload the latest version to review changes before saving again.";
-            return serverMessage + "\n\nTip: Reload the record to view current edits. You can then re-apply your changes without overwriting other users' work.";
+            if ("CONCURRENT_EDIT".equalsIgnoreCase(errorCode)) {
+                return serverMessage + "\n\nTip: Reload the record to view current edits. You can then re-apply your changes without overwriting other users' work.";
+            }
+            return serverMessage;
         }
         if (!serverMessage.isBlank()) return serverMessage;
         if (status >= 400 && status < 500) return "Please review the entered information and try again.";

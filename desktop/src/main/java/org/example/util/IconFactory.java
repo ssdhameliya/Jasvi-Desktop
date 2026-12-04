@@ -1450,6 +1450,8 @@ public final class IconFactory {
         if (value.contains("open recovery folder")) return "recovery-folder";
         if (value.contains("full database recovery")) return "database-recovery";
         if (value.contains("registration approvals")) return "approve";
+        if (value.contains("track pending registration") || value.contains("track saved registration")
+                || value.contains("registration decision") || value.contains("registration status")) return "status";
         if (value.contains("company & billing")) return "business";
         if (value.contains("security & session")) return "security-session";
         if (value.contains("two-factor") || value.contains("mfa")) return "security";

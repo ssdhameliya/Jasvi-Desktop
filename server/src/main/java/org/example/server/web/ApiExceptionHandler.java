@@ -143,6 +143,17 @@ public class ApiExceptionHandler {
         return ResponseEntity.noContent().build();
     }
 
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> responseStatus(org.springframework.web.server.ResponseStatusException error) {
+        int code = error.getStatusCode().value();
+        String reason = error.getReason() != null && !error.getReason().isBlank() ? error.getReason() : "Request denied";
+        return ResponseEntity.status(error.getStatusCode()).body(Map.of(
+                "status", code,
+                "code", code == 403 ? "AUTH_PERMISSION_DENIED" : "REQUEST_ERROR",
+                "message", reason
+        ));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<?> serverError(Exception error, HttpServletRequest request, HttpServletResponse response) {
         String ct = response != null ? response.getContentType() : null;

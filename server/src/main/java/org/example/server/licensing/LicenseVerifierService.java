@@ -392,6 +392,33 @@ public class LicenseVerifierService {
             );
         }
 
+        // Prevent replaying revoked/blocked keys or downgrading/shortening an active license over an unauthenticated endpoint
+        try {
+            List<Map<String, Object>> regRows = jdbc.queryForList(
+                    "SELECT status FROM licensed_client_registry WHERE UPPER(REPLACE(machine_id, '-', '')) = UPPER(REPLACE(?, '-', '')) ORDER BY id DESC LIMIT 1",
+                    payload.machineHash());
+            if (!regRows.isEmpty()) {
+                String regStatus = String.valueOf(regRows.getFirst().getOrDefault("status", "")).trim().toUpperCase(Locale.ROOT);
+                if ("BLOCKED".equals(regStatus) || "REVOKED".equals(regStatus)) {
+                    throw new IllegalArgumentException("This license key or workstation has been revoked/blocked by administrator.");
+                }
+            }
+            List<Map<String, Object>> appRows = jdbc.queryForList(
+                    "SELECT status FROM app_license WHERE license_key = ? ORDER BY id DESC LIMIT 1",
+                    payload.licenseKey());
+            if (!appRows.isEmpty()) {
+                String appStatus = String.valueOf(appRows.getFirst().getOrDefault("status", "")).trim().toUpperCase(Locale.ROOT);
+                if ("BLOCKED".equals(appStatus) || "REVOKED".equals(appStatus)) {
+                    throw new IllegalArgumentException("This license key or workstation has been revoked/blocked by administrator.");
+                }
+            }
+            if (payload.validUntil() != null && payload.validUntil().isBefore(Instant.now().minus(payload.gracePeriodDays(), ChronoUnit.DAYS))) {
+                throw new IllegalArgumentException("Expired license payloads cannot be activated.");
+            }
+        } catch (IllegalArgumentException iae) {
+            throw iae;
+        } catch (Exception ignored) {}
+
         jdbc.update(
                 "INSERT INTO app_license (license_key, company_name, machine_hash, tier, valid_from, valid_until, " +
                         "grace_period_days, max_users, features, signature, canonical_payload, last_verified_at, status) " +
@@ -443,8 +470,12 @@ public class LicenseVerifierService {
                     maxUsers,
                     resolvedFeatures
             );
-            String privKeyB64 = "MC4CAQAwBQYDK2VwBCIEIOzrtL2IsC8IKub6TbLVTvXk4kw/FmOmeA0UUEnHFvCA";
-            java.security.PrivateKey privateKey = Ed25519CryptoUtil.loadPrivateKey(privKeyB64);
+            Optional<String> optPrivKey = ClientRegistryService.tryResolveConfiguredPrivateKey();
+            if (optPrivKey.isEmpty()) {
+                log.warn("[LicenseVerifier] Skipping local HQ auto-bind signing because JASVI_LICENSE_PRIVATE_KEY / local signing key is not configured.");
+                return;
+            }
+            java.security.PrivateKey privateKey = Ed25519CryptoUtil.loadPrivateKey(optPrivKey.get());
             String sig = Ed25519CryptoUtil.signString(payload.toCanonicalString(), privateKey);
 
             requiresNewTx.executeWithoutResult(status -> {
@@ -467,15 +498,19 @@ public class LicenseVerifierService {
     public boolean isMachineMatch(String machineHash) {
         if (machineHash == null || machineHash.isBlank()) return false;
         if ("AUTO_BIND_HOST".equalsIgnoreCase(machineHash.trim())) return true;
-        String currentMachineHash = HardwareFingerprintUtil.getMachineHash();
+        String currentMachineHash = HardwareFingerprintUtil.getMachineHash().trim();
         String currentDisplayId = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").trim();
         String targetClean = machineHash.replace("-", "").trim();
-        return currentMachineHash.equalsIgnoreCase(machineHash)
+        if (targetClean.length() < 16) return false;
+        if (currentMachineHash.equalsIgnoreCase(machineHash.trim())
                 || currentMachineHash.equalsIgnoreCase(targetClean)
-                || currentDisplayId.equalsIgnoreCase(targetClean)
-                || currentMachineHash.toUpperCase(java.util.Locale.ROOT).startsWith(targetClean.toUpperCase(java.util.Locale.ROOT))
-                || targetClean.toUpperCase(java.util.Locale.ROOT).startsWith(currentDisplayId.toUpperCase(java.util.Locale.ROOT))
-                || currentDisplayId.toUpperCase(java.util.Locale.ROOT).startsWith(targetClean.toUpperCase(java.util.Locale.ROOT));
+                || currentDisplayId.equalsIgnoreCase(targetClean)) {
+            return true;
+        }
+        return currentDisplayId.length() == 16
+                && targetClean.length() >= 16
+                && currentMachineHash.length() >= targetClean.length()
+                && currentMachineHash.substring(0, targetClean.length()).equalsIgnoreCase(targetClean);
     }
 
     private int resolveExistingMaxUsers(String licenseKey, String companyName, String tier) {

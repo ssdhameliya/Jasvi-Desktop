@@ -86,6 +86,16 @@ public class EmergencyActionService {
             String subtext
     ) {}
 
+    public record PreviewResult(
+            boolean valid,
+            String statusTitle,
+            String statusMessage,
+            String ticketId,
+            String actionType,
+            String adminName,
+            String username
+    ) {}
+
     public record IncidentStatus(
             boolean found,
             String ticketId,
@@ -137,6 +147,49 @@ public class EmergencyActionService {
         String fname = r.get("full_name") != null ? String.valueOf(r.get("full_name")) : uname;
         String reason = r.get("lock_reason") != null ? String.valueOf(r.get("lock_reason")) : "NONE";
         return new IncidentStatus(true, ticketId.trim(), uname, fname, locked, forcePw, reason, BusinessClock.nowUtcText(), companyName(), appName());
+    }
+
+    @Transactional(readOnly = true)
+    public PreviewResult previewEmergencyAction(String rawToken) {
+        if (rawToken == null || rawToken.isBlank()) {
+            return new PreviewResult(false, "Invalid Action Request",
+                    "Security token parameter is missing from the request URL.", null, null, null, null);
+        }
+        String tokenHash = sha256Hex(rawToken.trim());
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, user_id, action_type, ticket_id, expires_at, used FROM emergency_security_action " +
+                "WHERE token_hash = ?",
+                tokenHash
+        );
+        if (rows.isEmpty()) {
+            return new PreviewResult(false, "Security Token Not Found",
+                    "This emergency security link does not exist or was forged.", null, null, null, null);
+        }
+        Map<String, Object> action = rows.get(0);
+        Integer userId = ((Number) action.get("user_id")).intValue();
+        String actionType = String.valueOf(action.get("action_type"));
+        String ticketId = String.valueOf(action.get("ticket_id"));
+        boolean used = Boolean.TRUE.equals(action.get("used")) || Integer.valueOf(1).equals(action.get("used"));
+        if (used) {
+            return new PreviewResult(false, "Action Link Already Used",
+                    "This emergency action link (Ticket #" + HtmlUtils.htmlEscape(ticketId) + ") has already been executed.",
+                    ticketId, actionType, null, null);
+        }
+        if (isExpired(action.get("expires_at"))) {
+            return new PreviewResult(false, "Action Link Expired",
+                    "This emergency action link (Ticket #" + HtmlUtils.htmlEscape(ticketId) + ") has expired.",
+                    ticketId, actionType, null, null);
+        }
+        UserEntity user = userRepository.findById(userId).orElse(null);
+        if (user == null) {
+            return new PreviewResult(false, "User Account Not Found",
+                    "The administrator account for Ticket #" + HtmlUtils.htmlEscape(ticketId) + " no longer exists.",
+                    ticketId, actionType, null, null);
+        }
+        String adminName = user.getFullName() != null && !user.getFullName().isBlank() ? user.getFullName().trim() : user.getUsername();
+        return new PreviewResult(true, "Confirm Security Action",
+                "Review the details below and click Confirm to execute this emergency security action.",
+                ticketId, actionType, adminName, user.getUsername());
     }
 
     @Transactional
