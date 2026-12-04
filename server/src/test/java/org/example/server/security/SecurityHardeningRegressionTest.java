@@ -349,7 +349,133 @@ class SecurityHardeningRegressionTest {
 
         var customerRoles = authService.loginRoles();
         assertFalse(customerRoles.stream().anyMatch(r -> "SUPER_ADMIN".equalsIgnoreCase(r.code())),
-                "Customer installations must never expose SUPER_ADMIN in the public login dropdown");
+                "Public login dropdown must never expose SUPER_ADMIN");
         assertTrue(customerRoles.stream().anyMatch(r -> "ADMIN".equalsIgnoreCase(r.code())));
+    }
+
+    @Test
+    void superAdminAccessLookupIsMultiCompanyAndRestrictedToSuperAdminAndRecoveryHonorsMfaPolicy() {
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+        when(jdbc.query(
+                eq("SELECT setting_value FROM application_setting WHERE setting_key = 'company.name' LIMIT 1"),
+                any(java.util.function.BiFunction.class)))
+                .thenReturn(List.of("Jasvi Creation"));
+        when(jdbc.queryForList(argThat((String sql) -> sql != null && sql.contains("SUPER ADMIN ACCESS"))))
+                .thenReturn(List.of(java.util.Map.of("lookup_value", "Jasvi Creation", "description", "*")));
+
+        LicenseVerifierService verifier = new LicenseVerifierService(
+                jdbc, mock(org.springframework.transaction.PlatformTransactionManager.class), false);
+        assertTrue(verifier.isHqCompanyContext(),
+                "Active SUPER ADMIN ACCESS row must authorize arbitrary company names such as Jasvi Creation");
+
+        // Verify MasterDataService restricts SUPERADMIN_ACCESS strictly to SUPER_ADMIN callers
+        var masterCat = new org.example.server.persistence.entity.MasterCategoryEntity();
+        masterCat.setId(99);
+        masterCat.setCategoryCode("SUPERADMIN_ACCESS");
+        masterCat.setCategoryName("SUPER ADMIN ACCESS");
+        masterCat.setActive(1);
+        var adminCat = new org.example.server.persistence.entity.MasterCategoryEntity();
+        adminCat.setId(1);
+        adminCat.setCategoryCode("UNIT");
+        adminCat.setCategoryName("UNIT");
+        adminCat.setActive(1);
+
+        var categoriesRepo = mock(org.example.server.persistence.repository.MasterCategoryRepository.class);
+        when(categoriesRepo.findAllByOrderByDisplayOrderAscCategoryNameAsc()).thenReturn(List.of(adminCat, masterCat));
+        when(categoriesRepo.findByCategoryCode("SUPERADMIN_ACCESS")).thenReturn(Optional.of(masterCat));
+        when(categoriesRepo.findByCategoryCode("SUPER ADMIN ACCESS")).thenReturn(Optional.empty());
+        when(categoriesRepo.findAll()).thenReturn(List.of(adminCat, masterCat));
+
+        var lookupRepo = mock(org.example.server.persistence.repository.LookupRepository.class);
+        when(lookupRepo.findAll()).thenReturn(List.of());
+
+        var masterService = new org.example.server.master.MasterDataService(
+                mock(org.example.server.persistence.repository.PartyRepository.class),
+                mock(org.example.server.persistence.repository.ItemRepository.class),
+                lookupRepo,
+                categoriesRepo,
+                mock(org.example.server.operations.BusinessOperationsService.class),
+                mock(org.example.server.audit.AuditService.class));
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        new AuthenticatedUser(2, "office.admin", "ADMIN"),
+                        null,
+                        List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+        assertFalse(masterService.categories().stream().anyMatch(c -> "SUPERADMIN_ACCESS".equals(c.categoryCode())),
+                "ADMIN must not see SUPER ADMIN ACCESS in Master Data Lookups");
+        assertThrows(SecurityException.class, () -> masterService.lookups("SUPER ADMIN ACCESS"));
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        new AuthenticatedUser(1, "jatin.owner", "SUPER_ADMIN"),
+                        null,
+                        List.of(new SimpleGrantedAuthority("ROLE_SUPER_ADMIN"))));
+        assertTrue(masterService.categories().stream().anyMatch(c -> "SUPERADMIN_ACCESS".equals(c.categoryCode())),
+                "SUPER_ADMIN must see SUPER ADMIN ACCESS in Master Data Lookups");
+        assertDoesNotThrow(() -> masterService.lookups("SUPER ADMIN ACCESS"));
+
+        // Verify AdminService.roles() exposes SUPER_ADMIN only to SUPER_ADMIN (user-defined owner creation)
+        RoleMasterService roleMaster = mock(RoleMasterService.class);
+        when(roleMaster.activeRoles()).thenReturn(List.of(
+                new RoleMasterService.RoleDefinition(1, "SUPER_ADMIN", "Super Admin", "", true, 1, 1),
+                new RoleMasterService.RoleDefinition(2, "ADMIN", "Admin", "", true, 2, 1)
+        ));
+        var adminService = new org.example.server.admin.AdminService(
+                jdbc, mock(PasswordEncoder.class), mock(TokenService.class), roleMaster);
+        assertTrue(adminService.roles().stream().anyMatch(r -> "SUPER_ADMIN".equalsIgnoreCase(r.code())),
+                "Logged-in SUPER_ADMIN must be able to create/assign custom user-defined SUPER_ADMIN accounts");
+
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        new AuthenticatedUser(2, "office.admin", "ADMIN"),
+                        null,
+                        List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+        assertFalse(adminService.roles().stream().anyMatch(r -> "SUPER_ADMIN".equalsIgnoreCase(r.code())),
+                "Non-SUPER_ADMIN admins must never see SUPER_ADMIN in User Management roles");
+
+        // Verify recovery auth honors security.superadmin.mfa.enabled = NO (even with stale TOTP) & unenrolled YES
+        SecurityContextHolder.clearContext();
+        var userRepo = mock(org.example.server.persistence.repository.UserRepository.class);
+        var saUser = new org.example.server.persistence.entity.UserEntity();
+        org.springframework.test.util.ReflectionTestUtils.setField(saUser, "id", 1);
+        saUser.setUsername("jatin.owner");
+        saUser.setRole("SUPER_ADMIN");
+        saUser.setActive(true);
+        saUser.setLocked(false);
+        saUser.setApprovalStatus("APPROVED");
+        saUser.setPassword("$2a$10$dummyencodedhashfortestonly");
+        saUser.setTotpSecretEnc("stale-encrypted-secret");
+        saUser.setMfaEnabled(true);
+        when(userRepo.findForAuthentication("jatin.owner")).thenReturn(Optional.of(saUser));
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        when(encoder.matches("OwnerPass@123", saUser.getPassword())).thenReturn(true);
+
+        JpaNativeRepository mfaJdbc = mock(JpaNativeRepository.class);
+        when(mfaJdbc.queryForObject(
+                eq("SELECT setting_value FROM application_setting WHERE setting_key='security.superadmin.mfa.enabled'"),
+                eq(String.class)))
+                .thenReturn("NO");
+        when(mfaJdbc.queryForObject(
+                eq("SELECT COUNT(*) FROM auth_totp_enrollment_pending WHERE user_id=?"),
+                eq(Long.class), any()))
+                .thenReturn(0L);
+
+        AuthService authService = new AuthService(
+                userRepo, roleMaster, encoder, mock(TokenService.class),
+                null, null, mfaJdbc, null, mock(RegistrationCaptchaService.class));
+        var mfaOffRes = authService.verifySuperAdminRecoveryCredentials("jatin.owner", "OwnerPass@123", "", "127.0.0.1");
+        assertTrue(mfaOffRes.authenticated(),
+                "Owner recovery must succeed without OTP when security.superadmin.mfa.enabled is NO");
+
+        // When MFA is ON but TOTP has not been enrolled yet, do not deadlock recovery
+        when(mfaJdbc.queryForObject(
+                eq("SELECT setting_value FROM application_setting WHERE setting_key='security.superadmin.mfa.enabled'"),
+                eq(String.class)))
+                .thenReturn("YES");
+        saUser.setTotpSecretEnc(null);
+        var unenrolledRes = authService.verifySuperAdminRecoveryCredentials("jatin.owner", "OwnerPass@123", "", "127.0.0.1");
+        assertTrue(unenrolledRes.authenticated(),
+                "Owner recovery must not deadlock when SuperAdmin MFA is ON before initial QR enrollment");
     }
 }

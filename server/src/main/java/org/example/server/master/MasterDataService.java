@@ -81,6 +81,7 @@ public class MasterDataService {
         ensureCategory("ACCOUNT_TYPE","ACCOUNT TYPE","Bank account types used by Settings, Excel Studio and PDF Studio",155);
         ensureCategory("REFERENCE_FORMAT","REFERENCE FORMAT","Auto-generated reference patterns. YYYY / YY represent year; XX... defines minimum zero-padding and expands automatically as the sequence grows.",160);
         ensureCategory("REFERENCE_SCHEME","REFERENCE SCHEME","Canonical date and year numbering schemes supported across all ERP reference formats",210);
+        ensureCategory("SUPERADMIN_ACCESS","SUPER ADMIN ACCESS","Platform SuperAdmin authorized company names and machine IDs (visible strictly to SUPER_ADMIN)",220);
         ensureLookupValueByCategoryCode("REFERENCE_SCHEME","SCH001","DD-MM-YYYY","Day-Month-Year Calendar Date (e.g. 01-11-2026)",10);
         ensureLookupValueByCategoryCode("REFERENCE_SCHEME","SCH002","DD-YYYY-MM","Day-Year-Month Calendar Date (e.g. 01-2026-11)",20);
         ensureLookupValueByCategoryCode("REFERENCE_SCHEME","SCH003","MM-DD-YYYY","Month-Day-Year US Calendar Date (e.g. 11-01-2026)",30);
@@ -145,6 +146,7 @@ public class MasterDataService {
         ensureReferenceFormat("REF_LOOKUP_REFERENCE_SCHEME","SCH/DD-MM-YYYY/XXXX","Reference Scheme Master code reference",395);
         ensureReferenceFormat("REF_LOOKUP_CREDIT_NOTE_REASON","CNR/DD-MM-YYYY/XXXX","Credit Note Reason Master code reference",400);
         ensureReferenceFormat("REF_LOOKUP_DEBIT_NOTE_REASON","DNR/DD-MM-YYYY/XXXX","Debit Note Reason Master code reference",405);
+        ensureReferenceFormat("REF_LOOKUP_SUPERADMIN_ACCESS","SAA/DD-MM-YYYY/XXXX","SuperAdmin Access Master code reference",410);
         ensureProtectedSystemRoles();
     }
 
@@ -525,8 +527,10 @@ public class MasterDataService {
 
     @Transactional(readOnly = true)
     public List<MasterDtos.LookupDto> lookups(String type) {
+        requireSuperAdminIfRestrictedCategory(type);
         MasterCategoryEntity cat = resolveCanonicalCategoryByCode(type);
         if (cat != null) {
+            requireSuperAdminIfRestrictedCategory(cat.getCategoryCode());
             Set<String> matchTypes = new HashSet<>();
             matchTypes.add(normal(type));
             if (cat.getCategoryName() != null) matchTypes.add(normal(cat.getCategoryName()));
@@ -543,8 +547,10 @@ public class MasterDataService {
 
     @Transactional(readOnly = true)
     public List<String> values(String type) {
+        requireSuperAdminIfRestrictedCategory(type);
         MasterCategoryEntity cat = resolveCanonicalCategoryByCode(type);
         if (cat != null) {
+            requireSuperAdminIfRestrictedCategory(cat.getCategoryCode());
             Set<String> matchTypes = new HashSet<>();
             matchTypes.add(normal(type));
             if (cat.getCategoryName() != null) matchTypes.add(normal(cat.getCategoryName()));
@@ -562,6 +568,7 @@ public class MasterDataService {
 
     @Transactional(readOnly = true)
     public List<String> valuesByCategoryCode(String code) {
+        requireSuperAdminIfRestrictedCategory(code);
         MasterCategoryEntity c = resolveCategoryByCode(code);
         return c == null ? List.of() : values(c.getCategoryName());
     }
@@ -647,6 +654,7 @@ public class MasterDataService {
         prefixMap.put("REF_LOOKUP_REFERENCE_SCHEME", "SCH");
         prefixMap.put("REF_LOOKUP_CREDIT_NOTE_REASON", "CNR");
         prefixMap.put("REF_LOOKUP_DEBIT_NOTE_REASON", "DNR");
+        prefixMap.put("REF_LOOKUP_SUPERADMIN_ACCESS", "SAA");
 
         MasterCategoryEntity category = categories.findByCategoryCode("REFERENCE_FORMAT").orElse(null);
         if (category != null) {
@@ -698,6 +706,7 @@ public class MasterDataService {
 
     @Transactional(readOnly = true)
     public List<MasterDtos.LookupDto> lookupsByCategoryCode(String code) {
+        requireSuperAdminIfRestrictedCategory(code);
         MasterCategoryEntity c = resolveCategoryByCode(code);
         return c == null ? List.of() :
             lookups.findByLookupTypeAndActiveTrueOrderByDisplayOrderAscLookupValueAsc(c.getCategoryName())
@@ -707,6 +716,7 @@ public class MasterDataService {
     /** Resolve a current Master code or a v9.0.49 legacy alias (for example GEN014 -> MAT001). */
     @Transactional(readOnly = true)
     public MasterDtos.LookupCodeResolution resolveLookupCode(String type, String code) {
+        requireSuperAdminIfRestrictedCategory(type);
         String requestedType = normal(type);
         String requestedCode = normal(code);
         if (requestedType.isBlank() || requestedCode.isBlank())
@@ -731,6 +741,7 @@ public class MasterDataService {
     @Transactional
     public MasterDtos.LookupDto saveLookup(MasterDtos.LookupDto d) {
         requireMasterMutation("CREATE");
+        if (d != null) requireSuperAdminIfRestrictedCategory(d.lookupType());
         validateLookup(d);
         validateRoleLookup(d, null);
         requireActiveCategoryForActiveLookup(d.lookupType(), d.active());
@@ -745,8 +756,10 @@ public class MasterDataService {
     @Transactional
     public MasterDtos.LookupDto updateLookup(MasterDtos.LookupDto d) {
         requireMasterMutation("EDIT");
+        if (d != null) requireSuperAdminIfRestrictedCategory(d.lookupType());
         validateLookup(d);
         LookupEntity e = lookups.findById(req(d.id(), "Lookup id")).orElseThrow(() -> new IllegalArgumentException("Lookup not found"));
+        requireSuperAdminIfRestrictedCategory(e.getLookupType());
         assertVersion(d.rowVersion(), e.getRowVersion(), "Master value " + e.getLookupValue());
         validateRoleLookup(d, e);
         requireActiveCategoryForActiveLookup(d.lookupType(), d.active());
@@ -777,6 +790,7 @@ public class MasterDataService {
     public void deleteLookup(int id, long rowVersion) {
         requireMasterMutation("DELETE");
         LookupEntity e = lookups.findById(id).orElseThrow(() -> new IllegalArgumentException("Lookup not found"));
+        requireSuperAdminIfRestrictedCategory(e.getLookupType());
         assertVersion(rowVersion, e.getRowVersion(), "Master value " + e.getLookupValue());
         validateRoleDeactivation(e);
         // Master values are historical reference data. A user "delete" therefore retires the value
@@ -790,6 +804,7 @@ public class MasterDataService {
     public MasterDtos.LookupDto setLookupActive(int id, boolean active, long rowVersion) {
         requireMasterMutation("EDIT");
         LookupEntity e = lookups.findById(id).orElseThrow(() -> new IllegalArgumentException("Lookup not found"));
+        requireSuperAdminIfRestrictedCategory(e.getLookupType());
         assertVersion(rowVersion, e.getRowVersion(), "Master value " + e.getLookupValue());
         if (!active) validateRoleDeactivation(e);
         requireActiveCategoryForActiveLookup(e.getLookupType(), active);
@@ -801,6 +816,7 @@ public class MasterDataService {
 
     @Transactional(readOnly = true)
     public String nextLookupCode(String type) {
+        requireSuperAdminIfRestrictedCategory(type);
         LookupNumberingScope scope = lookupNumberingScope(type);
         List<String> existing = lookups.findByLookupTypeOrderByLookupCodeDesc(scope.lookupType()).stream()
                 .map(LookupEntity::getLookupCode).filter(Objects::nonNull).toList();
@@ -860,6 +876,7 @@ public class MasterDataService {
             case "REFERENCE_SCHEME" -> "SCH";
             case "CREDIT_NOTE_REASON" -> "CNR";
             case "DEBIT_NOTE_REASON" -> "DNR";
+            case "SUPERADMIN_ACCESS" -> "SAA";
             default -> derivedMasterPrefix(categoryCode);
         };
     }
@@ -879,8 +896,10 @@ public class MasterDataService {
     public List<MasterDtos.CategoryDto> categories() {
         Set<String> seenKeys = new HashSet<>();
         List<MasterCategoryEntity> unique = new ArrayList<>();
+        boolean superAdmin = isSuperAdminActor();
         for (var c : categories.findAllByOrderByDisplayOrderAscCategoryNameAsc()) {
             if (Set.of("SALES_INVOICE_FORMAT","PURCHASE_INVOICE_FORMAT").contains(normal(c.getCategoryCode()))) continue;
+            if (!superAdmin && isSuperAdminRestrictedCategory(c.getCategoryCode())) continue;
             String k = categoryKey(c.getCategoryCode());
             if (seenKeys.add(k)) {
                 unique.add(c);
@@ -922,9 +941,12 @@ public class MasterDataService {
     @Transactional
     public MasterDtos.CategoryDto renameCategory(String oldName, String newName, long rowVersion) {
         requireMasterMutation("EDIT");
+        requireSuperAdminIfRestrictedCategory(oldName);
         MasterCategoryEntity c = categories.findByCategoryName(oldName).orElseThrow(() -> new IllegalArgumentException("Category not found"));
+        requireSuperAdminIfRestrictedCategory(c.getCategoryCode());
         assertVersion(rowVersion, c.getRowVersion(), "Master category " + c.getCategoryName());
         if ("ROLE".equals(normal(c.getCategoryCode()))) throw new IllegalArgumentException("Role Master is a protected system category and cannot be renamed");
+        if (isSuperAdminRestrictedCategory(c.getCategoryCode())) throw new IllegalArgumentException("Super Admin Access is a protected system category and cannot be renamed");
         String n = normal(newName);
         if (Set.of("SALES INVOICE FORMAT","PURCHASE INVOICE FORMAT").contains(n)) throw new IllegalArgumentException("Invoice numbering is managed only by REFERENCE FORMAT.");
         List<LookupEntity> vals = lookups.findByLookupTypeOrderByDisplayOrderAscLookupValueAsc(oldName);
@@ -943,10 +965,13 @@ public class MasterDataService {
     @Transactional
     public MasterDtos.CategoryDto setCategoryActive(String name, boolean active, long rowVersion) {
         requireMasterMutation("EDIT");
+        requireSuperAdminIfRestrictedCategory(name);
         MasterCategoryEntity category = categories.findByCategoryName(name)
             .orElseThrow(() -> new IllegalArgumentException("Category not found"));
+        requireSuperAdminIfRestrictedCategory(category.getCategoryCode());
         assertVersion(rowVersion, category.getRowVersion(), "Master category " + category.getCategoryName());
         if (!active && "ROLE".equals(normal(category.getCategoryCode()))) throw new IllegalArgumentException("Role Master cannot be deactivated");
+        if (!active && isSuperAdminRestrictedCategory(category.getCategoryCode())) throw new IllegalArgumentException("Super Admin Access cannot be deactivated");
         category.setActive(active ? 1 : 0);
         category = categories.saveAndFlush(category);
         List<LookupEntity> values = lookups.findByLookupTypeOrderByDisplayOrderAscLookupValueAsc(category.getCategoryName());
@@ -958,10 +983,13 @@ public class MasterDataService {
     @Transactional
     public void deleteCategory(String name, long rowVersion) {
         requireMasterMutation("DELETE");
+        requireSuperAdminIfRestrictedCategory(name);
         MasterCategoryEntity category = categories.findByCategoryName(name)
             .orElseThrow(() -> new IllegalArgumentException("Category not found"));
+        requireSuperAdminIfRestrictedCategory(category.getCategoryCode());
         assertVersion(rowVersion, category.getRowVersion(), "Master category " + category.getCategoryName());
         if ("ROLE".equals(normal(category.getCategoryCode()))) throw new IllegalArgumentException("Role Master cannot be deactivated");
+        if (isSuperAdminRestrictedCategory(category.getCategoryCode())) throw new IllegalArgumentException("Super Admin Access cannot be deactivated");
         List<LookupEntity> values = lookups.findByLookupTypeOrderByDisplayOrderAscLookupValueAsc(name);
         // Retire the category and all of its values atomically. Existing transactions keep their
         // historical text, while active-only APIs stop offering these values for future use.
@@ -1005,6 +1033,8 @@ public class MasterDataService {
         String nextName = normal(d.name());
         if (code.isBlank()) throw new IllegalArgumentException("Category code is required");
         if (nextName.isBlank()) throw new IllegalArgumentException("Category name is required");
+        requireSuperAdminIfRestrictedCategory(code);
+        requireSuperAdminIfRestrictedCategory(nextName);
         MasterCategoryEntity e = categories.findByCategoryCode(code).orElseGet(MasterCategoryEntity::new);
         boolean creatingCategory = e.getId() == null;
         String previousName = creatingCategory ? null : e.getCategoryName();
@@ -1271,7 +1301,19 @@ public class MasterDataService {
         MasterCategoryEntity referenceCategory = categories.findByCategoryCode("REFERENCE_FORMAT").orElse(null);
         if (referenceCategory != null && referenceCategory.getCategoryName().equalsIgnoreCase(d.lookupType().trim())) ReferenceFormatRules.requireValidFormat(d.lookupValue());
         if (d.lookupCode() != null && !d.lookupCode().isBlank() && lookups.duplicateCode(d.lookupType(), d.lookupCode(), d.id())) throw new IllegalArgumentException("This lookup code already exists in " + d.lookupType());
-        if (lookups.duplicateValue(d.lookupType(), d.lookupValue(), d.id())) throw new IllegalArgumentException("This lookup value already exists in " + d.lookupType());
+        if (isSuperAdminRestrictedCategory(d.lookupType())) {
+            String targetCompany = normal(d.lookupValue());
+            String targetMachine = d.description() == null ? "" : d.description().replace("-", "").trim().toUpperCase(Locale.ROOT);
+            boolean dupPair = lookups.findByLookupTypeOrderByDisplayOrderAscLookupValueAsc(d.lookupType()).stream()
+                    .filter(existing -> d.id() == null || !Objects.equals(existing.getId(), d.id()))
+                    .anyMatch(existing -> normal(existing.getLookupValue()).equals(targetCompany)
+                            && (existing.getDescription() == null ? "" : existing.getDescription().replace("-", "").trim().toUpperCase(Locale.ROOT)).equals(targetMachine));
+            if (dupPair) {
+                throw new IllegalArgumentException("This Company Name + Machine ID entry already exists in SUPER ADMIN ACCESS.");
+            }
+        } else if (lookups.duplicateValue(d.lookupType(), d.lookupValue(), d.id())) {
+            throw new IllegalArgumentException("This lookup value already exists in " + d.lookupType());
+        }
     }
 
     private MasterDtos.LookupDto lookupDto(LookupEntity e) {
@@ -1280,6 +1322,21 @@ public class MasterDataService {
 
     private MasterDtos.CategoryDto categoryDto(MasterCategoryEntity e, long count, long activeCount) {
         return new MasterDtos.CategoryDto(e.getId(), e.getCategoryCode(), e.getCategoryName(), e.getDescription(), e.getDisplayOrder() == null ? 0 : e.getDisplayOrder(), e.getActive() == null || e.getActive() != 0, count, activeCount, nv(e.getRowVersion()));
+    }
+
+    private boolean isSuperAdminActor() {
+        return CurrentUser.isSet() && "SUPER_ADMIN".equalsIgnoreCase(CurrentUser.require().role());
+    }
+
+    private boolean isSuperAdminRestrictedCategory(String typeOrCode) {
+        String key = categoryKey(typeOrCode);
+        return "SUPERADMINACCESS".equals(key) || "REFLOOKUPSUPERADMINACCESS".equals(key);
+    }
+
+    private void requireSuperAdminIfRestrictedCategory(String typeOrCode) {
+        if (isSuperAdminRestrictedCategory(typeOrCode) && !isSuperAdminActor()) {
+            throw new SecurityException("Access denied: SUPER ADMIN ACCESS is restricted strictly to Platform Super Admin.");
+        }
     }
 
     private void requireMasterMutation(String action) {

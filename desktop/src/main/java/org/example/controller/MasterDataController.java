@@ -101,6 +101,7 @@ public class MasterDataController implements ScreenLifecycle {
     @FXML private Button btnEditLookup;
     @FXML private Button btnDeleteLookup;
     @FXML private Button btnRefreshLookup;
+    @FXML private Button btnOwnerAccessInfo;
     @FXML private Button btnQuickAddLookup;
     @FXML private Button btnQuickAddCategory;
     @FXML private Button btnQuickRefresh;
@@ -283,6 +284,7 @@ public class MasterDataController implements ScreenLifecycle {
         if (value.contains("STATUS") || value.contains("STATE")) return "status";
         if (value.contains("SOURCE") || value.contains("CHANNEL")) return "source";
         if (value.contains("ROLE") || value.contains("PERMISSION")) return "role";
+        if (value.contains("SUPER ADMIN") || value.contains("SUPERADMIN")) return "security";
         if (value.contains("EMAIL") || value.contains("SMTP")) return "email";
         if (value.contains("TEST")) return "test";
         return "master";
@@ -319,6 +321,12 @@ public class MasterDataController implements ScreenLifecycle {
         UiActionIcons.apply(btnQuickAddLookup, ButtonAction.ADD);
         UiActionIcons.apply(btnQuickAddCategory, ButtonAction.ADD);
         UiActionIcons.apply(btnQuickRefresh, ButtonAction.REFRESH);
+        if (btnOwnerAccessInfo != null) {
+            btnOwnerAccessInfo.setGraphic(IconFactory.compactIcon("info", 15));
+            btnOwnerAccessInfo.getProperties().put("erp.icon.skip", true);
+            btnOwnerAccessInfo.getProperties().put("erp-icon-preserve", true);
+            btnOwnerAccessInfo.setTooltip(new Tooltip("How SUPER ADMIN ACCESS works"));
+        }
     }
 
     private void configureTableColumns() {
@@ -367,10 +375,18 @@ public class MasterDataController implements ScreenLifecycle {
         return safeText(lookup.getLookupValue()).trim().toUpperCase(Locale.ROOT);
     }
 
+    private static boolean isSuperAdminAccessCategory(String category) {
+        if (category == null) return false;
+        String clean = category.trim().toUpperCase(Locale.ROOT).replace('_', ' ');
+        return "SUPER ADMIN ACCESS".equals(clean) || "SUPERADMIN ACCESS".equals(clean);
+    }
+
     private void updateLookupColumnLabels(String category) {
         boolean role = isRoleCategory(category);
+        boolean ownerAccess = isSuperAdminAccessCategory(category);
         if (colCode != null) colCode.setText(role ? "Role Code" : "Code");
-        if (colValue != null) colValue.setText(role ? "Role Name" : "Value");
+        if (colValue != null) colValue.setText(role ? "Role Name" : (ownerAccess ? "Company Name" : "Value"));
+        if (colDescription != null) colDescription.setText(ownerAccess ? "Machine ID" : "Description");
     }
 
     private static String safeText(String value) {
@@ -649,6 +665,8 @@ public class MasterDataController implements ScreenLifecycle {
 
         setLabelText(lblRecordCount, "0 Records");
 
+        updateCategoryActionState(null);
+        updateLookupColumnLabels(null);
         updatePagination();
     }
 
@@ -849,11 +867,19 @@ public class MasterDataController implements ScreenLifecycle {
         btnDeleteCategory.setText(active ? "Deactivate Category" : "Reactivate Category");
         UiActionIcons.apply(btnDeleteCategory, active ? "delete" : "restore");
         boolean protectedRoleCategory = categoryName != null && "ROLE".equalsIgnoreCase(categoryName.trim());
-        btnRenameCategory.setDisable(categoryName == null || protectedRoleCategory);
-        btnDeleteCategory.setDisable(categoryName == null || protectedRoleCategory);
+        boolean protectedOwnerAccess = isSuperAdminAccessCategory(categoryName);
+        if (btnOwnerAccessInfo != null) {
+            btnOwnerAccessInfo.setVisible(protectedOwnerAccess);
+            btnOwnerAccessInfo.setManaged(protectedOwnerAccess);
+        }
+        btnRenameCategory.setDisable(categoryName == null || protectedRoleCategory || protectedOwnerAccess);
+        btnDeleteCategory.setDisable(categoryName == null || protectedRoleCategory || protectedOwnerAccess);
         if (protectedRoleCategory) {
             btnDeleteCategory.setTooltip(new Tooltip("Role Master is a protected system category. Manage its role values in the table."));
             btnRenameCategory.setTooltip(new Tooltip("Role Master keeps the fixed category code ROLE so every security screen uses one source."));
+        } else if (protectedOwnerAccess) {
+            btnDeleteCategory.setTooltip(new Tooltip("SUPER ADMIN ACCESS is a protected platform owner category."));
+            btnRenameCategory.setTooltip(new Tooltip("SUPER ADMIN ACCESS keeps a fixed category code so all HQ/owner checks stay synchronized."));
         } else {
             btnDeleteCategory.setTooltip(null);
             btnRenameCategory.setTooltip(null);
@@ -872,6 +898,25 @@ public class MasterDataController implements ScreenLifecycle {
 
 
 
+
+    @FXML
+    private void showSuperAdminAccessGuide() {
+        String currentMachine = org.example.shared.licensing.HardwareFingerprintUtil.getDisplayMachineId();
+        AppDialogService.info(
+                btnOwnerAccessInfo != null ? btnOwnerAccessInfo : tblLookup,
+                "Super Admin Access Table Guide",
+                "Authorize Your Own Companies & Workstations",
+                "This table controls which Company Names and Machine IDs are allowed to use Platform Super Admin stealth sign-in (Ctrl+Shift+S or 5 clicks on Login emblem) and Platform Owner Recovery.\n\n"
+                        + "Current Workstation Machine ID: " + currentMachine + "\n\n"
+                        + "How to Add an Entry:\n"
+                        + "• Company Name (Value): Enter the exact Company Name from Settings → Company Profile (e.g. Jasvi Creation, JASVI INDUSTRIES, D.S. Engineering) or * for all companies on that machine.\n"
+                        + "• Machine ID (Description): Enter a specific Machine ID (e.g. " + currentMachine + "), or enter * / leave blank to allow any workstation running that company.\n"
+                        + "• Active Toggle: Disable an entry anytime without losing history.\n\n"
+                        + "Security Guarantee:\n"
+                        + "• Only SUPER_ADMIN users can view, add, or edit this category.\n"
+                        + "• Admin, Manager, Sales, and standard users never see this category and receive 403 Access Denied from all Master APIs."
+        );
+    }
 
     /* =========================================================
        LOOKUP ACTIONS

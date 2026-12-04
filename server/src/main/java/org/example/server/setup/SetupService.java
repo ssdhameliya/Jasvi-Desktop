@@ -135,12 +135,16 @@ public class SetupService {
     }
 
     private void purgeSeededHqPlaceholderIfNonHq(String companyName) {
-        if (companyName == null || companyName.isBlank() || "JASVI INDUSTRIES".equalsIgnoreCase(companyName.trim())) {
+        if (companyName == null || companyName.isBlank()) {
+            return;
+        }
+        if (ClientRegistryService.tryResolveConfiguredPrivateKey().isPresent()
+                || (licenseVerifier != null && licenseVerifier.isAuthorizedHqCompany(companyName))) {
             return;
         }
         try {
-            jdbc.update("DELETE FROM app_license WHERE license_key = 'JASVI-GOLD-628898' OR UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' OR UPPER(TRIM(machine_hash)) = 'AUTO_BIND_HOST'");
-            jdbc.update("DELETE FROM licensed_client_registry WHERE UPPER(TRIM(company_name)) = 'JASVI INDUSTRIES' OR UPPER(TRIM(machine_id)) = 'AUTO_BIND_HOST'");
+            jdbc.update("DELETE FROM app_license WHERE license_key = 'JASVI-GOLD-628898' OR UPPER(TRIM(machine_hash)) = 'AUTO_BIND_HOST'");
+            jdbc.update("DELETE FROM licensed_client_registry WHERE UPPER(TRIM(machine_id)) = 'AUTO_BIND_HOST'");
             if (licenseVerifier != null) {
                 licenseVerifier.invalidateCache();
             }

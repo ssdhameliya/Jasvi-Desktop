@@ -121,6 +121,7 @@
                     <HBox alignment="CENTER_LEFT" spacing="9">
                         <StackPane fx:id="lookupValuesIcon" styleClass="master-section-icon"/>
                         <Label text="Lookup Values" styleClass="section-title"/>
+                        <Button fx:id="btnOwnerAccessInfo" styleClass="icon-button,erp-info-icon-btn" visible="false" managed="false" onAction="#showSuperAdminAccessGuide"/>
                     </HBox>
                     <Region HBox.hgrow="ALWAYS"/>
                     <Button fx:id="btnAddLookup" text="Add" onAction="#addLookup"

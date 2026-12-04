@@ -220,6 +220,12 @@ public class AuthService {
         if (role.isBlank() || !roleMaster.isActive(role))
             return failedLogin("This account role is not active in Role Master.");
 
+        if ("SUPER_ADMIN".equalsIgnoreCase(role) && licenseVerifier != null && !licenseVerifier.isHqCompanyContext()) {
+            audit(user.getId(), "SUPERADMIN_TERMINAL_RESTRICTED",
+                    "Blocked SuperAdmin sign-in attempt on non-HQ terminal", user.getUsername());
+            return failedLogin("Super Admin sign-in is restricted to authorized Platform Owner terminals.");
+        }
+
         if (!"SUPER_ADMIN".equalsIgnoreCase(role) && licenseVerifier != null) {
             var lic = licenseVerifier.checkLicense();
             boolean expiredRenewalEligible = lic != null
@@ -910,9 +916,8 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public List<AuthDtos.RoleOption> loginRoles() {
-        boolean includeSuperAdmin = licenseVerifier == null || licenseVerifier.isHqCompanyContext();
         return roleMaster.activeRoles().stream()
-                .filter(value -> includeSuperAdmin || !"SUPER_ADMIN".equalsIgnoreCase(value.code()))
+                .filter(value -> !"SUPER_ADMIN".equalsIgnoreCase(value.code()))
                 .map(value -> new AuthDtos.RoleOption(value.code(), value.displayName()))
                 .toList();
     }
@@ -953,9 +958,11 @@ public class AuthService {
             audit(user.getId(), "OWNER_RECOVERY_DENIED", "Non-SuperAdmin attempted owner license recovery", user.getUsername());
             return new RecoveryAuthResult(false, "Access restricted to Platform Super Admin account.", null);
         }
+        boolean mfaRequired = requiresMfa(user, role);
         boolean hasTotp = user.getTotpSecretEnc() != null && !user.getTotpSecretEnc().isBlank();
-        if (hasTotp || user.isMfaEnabled()) {
-            if (otpCode == null || otpCode.isBlank() || !hasTotp || !totp.verifyEncrypted(user.getTotpSecretEnc(), otpCode.trim())) {
+        boolean enrolled = hasTotp && !enrollmentPending(user.getId());
+        if (mfaRequired && enrolled) {
+            if (otpCode == null || otpCode.isBlank() || !totp.verifyEncrypted(user.getTotpSecretEnc(), otpCode.trim())) {
                 failedMfa(user, cleanClientIp(sourceAddress));
                 return new RecoveryAuthResult(false, "Valid 6-digit authenticator code is required for SuperAdmin recovery.", null);
             }
@@ -1473,7 +1480,7 @@ public class AuthService {
         return requested;
     }
 
-    private boolean isSuperAdminMfaEnabled() {
+    public boolean isSuperAdminMfaEnabled() {
         try {
             String value = db.queryForObject("SELECT setting_value FROM application_setting WHERE setting_key='security.superadmin.mfa.enabled'", String.class);
             if (value == null) return false;

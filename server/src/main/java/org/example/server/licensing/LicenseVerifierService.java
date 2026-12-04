@@ -158,7 +158,7 @@ public class LicenseVerifierService {
         Instant validUntil = toInstant(row.get("valid_until"));
         int gracePeriodDays = row.get("grace_period_days") instanceof Number n ? n.intValue() : 14;
         List<String> rawFeatures = parseFeatures(row.get("features"));
-        if (rawFeatures.isEmpty() || ("JASVI INDUSTRIES".equalsIgnoreCase(companyName) && rawFeatures.size() <= 3 && rawFeatures.contains("GST_INVOICE"))) {
+        if (rawFeatures.isEmpty() || (isHqCompanyContext() && rawFeatures.size() <= 3 && rawFeatures.contains("GST_INVOICE"))) {
             rawFeatures = resolveClientOrTierFeatures(companyName, tier);
         }
         List<String> features = List.copyOf(org.example.shared.PermissionCatalog.expandFeatureTokens(rawFeatures));
@@ -634,18 +634,62 @@ public class LicenseVerifierService {
     }
 
     public boolean isHqCompanyContext() {
+        if (isAuthorizedHqCompany(null)) {
+            return true;
+        }
+        String configuredCompany;
         try {
             List<String> rows = jdbc.query(
                     "SELECT setting_value FROM application_setting WHERE setting_key = 'company.name' LIMIT 1",
                     (rs, idx) -> rs.getString(1)
             );
-            if (rows.isEmpty() || rows.getFirst() == null || rows.getFirst().isBlank()) {
+            if (rows == null || rows.isEmpty() || rows.getFirst() == null || rows.getFirst().isBlank()) {
                 return true;
             }
-            return "JASVI INDUSTRIES".equalsIgnoreCase(rows.getFirst().trim());
+            configuredCompany = rows.getFirst().trim();
         } catch (Exception ignored) {
             return true;
         }
+        return matchesSuperAdminAccessLookup(configuredCompany, HardwareFingerprintUtil.getDisplayMachineId());
+    }
+
+    public boolean isAuthorizedHqCompany(String companyName) {
+        if ("true".equalsIgnoreCase(Optional.ofNullable(System.getenv("JASVI_MASTER_HQ")).orElse("").trim())
+                || Boolean.getBoolean("jasvi.master.hq")) {
+            return true;
+        }
+        if (ClientRegistryService.tryResolveConfiguredPrivateKey().isPresent()) {
+            return true;
+        }
+        if (companyName == null || companyName.isBlank()) {
+            return false;
+        }
+        return matchesSuperAdminAccessLookup(companyName.trim(), HardwareFingerprintUtil.getDisplayMachineId());
+    }
+
+    private boolean matchesSuperAdminAccessLookup(String companyName, String machineId) {
+        try {
+            String targetCompany = companyName == null ? "" : companyName.trim().toUpperCase(Locale.ROOT);
+            String targetMachine = machineId == null ? "" : machineId.replace("-", "").trim().toUpperCase(Locale.ROOT);
+            List<Map<String, Object>> accessRows = jdbc.queryForList(
+                    "SELECT lookup_value, description FROM lookup_master " +
+                            "WHERE UPPER(REPLACE(TRIM(COALESCE(lookup_type,'')), '_', ' ')) IN ('SUPER ADMIN ACCESS', 'SUPERADMIN ACCESS') " +
+                            "AND COALESCE(is_active, 1) = 1"
+            );
+            for (Map<String, Object> row : accessRows) {
+                String allowedCompany = String.valueOf(row.getOrDefault("lookup_value", "")).trim().toUpperCase(Locale.ROOT);
+                String allowedMachine = String.valueOf(row.getOrDefault("description", "")).replace("-", "").trim().toUpperCase(Locale.ROOT);
+                boolean companyMatch = "*".equals(allowedCompany) || "ALL".equals(allowedCompany)
+                        || (!targetCompany.isBlank() && allowedCompany.equals(targetCompany));
+                boolean machineMatch = allowedMachine.isBlank() || "*".equals(allowedMachine)
+                        || "ANY".equals(allowedMachine) || "ALL".equals(allowedMachine)
+                        || (!targetMachine.isBlank() && allowedMachine.equals(targetMachine));
+                if (companyMatch && machineMatch) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
     }
 
     @Transactional
@@ -657,7 +701,9 @@ public class LicenseVerifierService {
         String tier = (requestedTier == null || requestedTier.isBlank()) ? "GOLD" : requestedTier.trim().toUpperCase(Locale.ROOT);
         int days = requestedDays <= 0 ? 365 : Math.min(requestedDays, 3650);
         String licenseKey = "JASVI-" + tier + "-" + (System.currentTimeMillis() % 1000000);
-        String companyName = "JASVI INDUSTRIES";
+        String configuredCompany = resolveConfiguredCompanyName();
+        String companyName = (configuredCompany == null || configuredCompany.isBlank() || "Unregistered Workstation".equals(configuredCompany))
+                ? "Platform Master HQ" : configuredCompany;
 
         List<Map<String, Object>> existingRows = List.of();
         try {
@@ -667,7 +713,7 @@ public class LicenseVerifierService {
         } catch (Exception ignored) {}
         if (!existingRows.isEmpty()) {
             Map<String, Object> row = existingRows.getFirst();
-            if ("JASVI INDUSTRIES".equalsIgnoreCase(String.valueOf(row.getOrDefault("company_name", "")).trim())) {
+            if (companyName.equalsIgnoreCase(String.valueOf(row.getOrDefault("company_name", "")).trim())) {
                 String existingKey = String.valueOf(row.getOrDefault("license_key", "")).trim();
                 if (!existingKey.isBlank()) licenseKey = existingKey;
                 String existingTier = String.valueOf(row.getOrDefault("tier", "")).trim();
@@ -710,9 +756,10 @@ public class LicenseVerifierService {
         if (!isHqCompanyContext()) {
             return false;
         }
-        return "JASVI INDUSTRIES".equalsIgnoreCase(companyName)
-                || "AUTO_BIND_HOST".equalsIgnoreCase(machineHash)
-                || (machineHash != null && machineHash.contains("F12D"));
+        String configuredCompany = resolveConfiguredCompanyName();
+        return (companyName != null && companyName.trim().equalsIgnoreCase(configuredCompany))
+                || matchesSuperAdminAccessLookup(companyName, machineHash)
+                || "AUTO_BIND_HOST".equalsIgnoreCase(machineHash);
     }
 
     private static String formatDisplayId(String hash) {
