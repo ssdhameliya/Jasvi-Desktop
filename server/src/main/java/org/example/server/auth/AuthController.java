@@ -1,7 +1,8 @@
 package org.example.server.auth;
 
-import org.springframework.http.ResponseEntity;
 import jakarta.servlet.http.HttpServletRequest;
+import org.example.server.security.EndpointRateLimiter;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
@@ -11,6 +12,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
+    private static final long RATE_WINDOW_MS = 60_000L;
     private final AuthService auth;
     private final org.example.server.security.PermissionAuthorityService permissions;
     public AuthController(AuthService auth, org.example.server.security.PermissionAuthorityService permissions) {
@@ -20,8 +22,31 @@ public class AuthController {
     @GetMapping("/health")
     public Map<String, Object> health() { return Map.of("status", "UP"); }
 
+    public ResponseEntity<Map<String, Object>> getAccountStatus(String identity) {
+        return getAccountStatus(identity, null, null, null);
+    }
+
     @GetMapping("/account-status")
-    public ResponseEntity<Map<String, Object>> getAccountStatus(@RequestParam("identity") String identity) {
+    public ResponseEntity<Map<String, Object>> getAccountStatus(
+            @RequestParam("identity") String identity,
+            @RequestParam(value = "token", required = false) String statusToken,
+            @RequestParam(value = "ticket", required = false) String ticketId,
+            HttpServletRequest httpRequest) {
+        if (!EndpointRateLimiter.allow("auth.account-status", httpRequest, 25, RATE_WINDOW_MS)) {
+            return ResponseEntity.status(429).body(Map.of(
+                    "exists", false, "locked", false, "lockReason", "RATE_LIMITED"));
+        }
+        if (!auth.isAuthorizedAccountStatusQuery(identity, statusToken, ticketId)) {
+            return ResponseEntity.ok(Map.of(
+                    "exists", false,
+                    "locked", false,
+                    "lockReason", "NONE",
+                    "username", "",
+                    "lastPasswordResetUtc", "",
+                    "ticketId", "",
+                    "forcePasswordChange", false
+            ));
+        }
         return ResponseEntity.ok(auth.getAccountStatus(identity));
     }
 
@@ -90,6 +115,12 @@ public class AuthController {
     @GetMapping("/registration-roles")
     public List<AuthDtos.RoleOption> registrationRoles() { return auth.registrationRoles(); }
 
+    @GetMapping("/registration/resolve-company")
+    public AuthDtos.CompanyResolutionResponse resolveRegistrationCompany(
+            @RequestParam(value = "code", required = false) String code) {
+        return auth.resolveRegistrationCompany(code);
+    }
+
     @PostMapping("/register")
     public ResponseEntity<AuthDtos.OperationResponse> register(@RequestBody AuthDtos.RegisterRequest request) {
         AuthDtos.OperationResponse result = auth.register(request);
@@ -97,23 +128,38 @@ public class AuthController {
     }
 
     @GetMapping("/registration/captcha")
-    public AuthDtos.CaptchaResponse registrationCaptcha() { return auth.registrationCaptcha(); }
+    public ResponseEntity<AuthDtos.CaptchaResponse> registrationCaptcha(HttpServletRequest httpRequest) {
+        if (!EndpointRateLimiter.allow("auth.captcha", httpRequest, 30, RATE_WINDOW_MS)) {
+            return ResponseEntity.status(429).build();
+        }
+        return ResponseEntity.ok(auth.registrationCaptcha());
+    }
 
     @GetMapping("/password-reset/captcha")
-    public AuthDtos.CaptchaResponse passwordResetCaptcha() { return auth.registrationCaptcha(); }
+    public ResponseEntity<AuthDtos.CaptchaResponse> passwordResetCaptcha(HttpServletRequest httpRequest) {
+        return registrationCaptcha(httpRequest);
+    }
 
     @GetMapping("/captcha")
-    public AuthDtos.CaptchaResponse captcha() { return auth.registrationCaptcha(); }
+    public ResponseEntity<AuthDtos.CaptchaResponse> captcha(HttpServletRequest httpRequest) {
+        return registrationCaptcha(httpRequest);
+    }
 
     @PostMapping("/registration/request")
-    public ResponseEntity<AuthDtos.ChallengeResponse> requestRegistrationOtp(@RequestBody AuthDtos.RegistrationOtpRequest request) {
+    public ResponseEntity<AuthDtos.ChallengeResponse> requestRegistrationOtp(
+            @RequestBody AuthDtos.RegistrationOtpRequest request, HttpServletRequest httpRequest) {
+        if (!EndpointRateLimiter.allow("auth.reg-otp", httpRequest, 12, RATE_WINDOW_MS)) {
+            return ResponseEntity.status(429).body(new AuthDtos.ChallengeResponse(false, null, "Too many requests. Wait a minute before trying again."));
+        }
         AuthDtos.ChallengeResponse result=auth.requestRegistrationOtp(request);
         return result.success()?ResponseEntity.ok(result):ResponseEntity.badRequest().body(result);
     }
 
     @PostMapping("/registration/email/verify")
-    public ResponseEntity<AuthDtos.RegistrationMfaSetupResponse> verifyRegistrationEmail(@RequestBody AuthDtos.RegistrationEmailVerifyRequest request) {
-        return ResponseEntity.ok(auth.verifyRegistrationEmail(request));
+    public ResponseEntity<AuthDtos.RegistrationMfaSetupResponse> verifyRegistrationEmail(
+            @RequestBody AuthDtos.RegistrationEmailVerifyRequest request, HttpServletRequest httpRequest) {
+        String machineId = httpRequest == null ? null : httpRequest.getHeader("X-Machine-Id");
+        return ResponseEntity.ok(auth.verifyRegistrationEmail(request, machineId));
     }
 
     @PostMapping("/registration/mfa/complete")
@@ -122,9 +168,30 @@ public class AuthController {
         return result.success()?ResponseEntity.ok(result):ResponseEntity.badRequest().body(result);
     }
 
+    public ResponseEntity<AuthDtos.RegistrationStatusResponse> registrationStatus(long registrationId, String token) {
+        return registrationStatus(registrationId, token, null);
+    }
+
+    @GetMapping("/registration/status")
+    public ResponseEntity<AuthDtos.RegistrationStatusResponse> registrationStatus(
+            @RequestParam("registrationId") long registrationId,
+            @RequestParam("token") String token,
+            HttpServletRequest httpRequest) {
+        if (!EndpointRateLimiter.allow("auth.reg-status", httpRequest, 45, RATE_WINDOW_MS)) {
+            return ResponseEntity.status(429).build();
+        }
+        var result = auth.getRegistrationStatus(registrationId, token);
+        return result.found()
+                ? ResponseEntity.ok(result)
+                : ResponseEntity.status(403).body(result);
+    }
+
     @PostMapping("/password-reset/request")
     public ResponseEntity<AuthDtos.ChallengeResponse> requestPasswordReset(
-            @RequestBody AuthDtos.PasswordResetOtpRequest request) {
+            @RequestBody AuthDtos.PasswordResetOtpRequest request, HttpServletRequest httpRequest) {
+        if (!EndpointRateLimiter.allow("auth.pwd-reset-otp", httpRequest, 12, RATE_WINDOW_MS)) {
+            return ResponseEntity.status(429).body(new AuthDtos.ChallengeResponse(false, null, "Too many reset requests. Wait a minute before trying again."));
+        }
         AuthDtos.ChallengeResponse result = auth.requestPasswordReset(request);
         return result.success() ? ResponseEntity.ok(result) : ResponseEntity.badRequest().body(result);
     }

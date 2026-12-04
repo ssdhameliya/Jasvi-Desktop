@@ -802,6 +802,14 @@ public class EnquiryService {
     private void enforceRateLimit(String ip) {
         String key = safe(ip).isBlank() ? "unknown" : ip.trim();
         long now = Instant.now().toEpochMilli();
+        if (rateBuckets.size() >= 4096) {
+            rateBuckets.entrySet().removeIf(entry -> {
+                Deque<Long> q = entry.getValue();
+                synchronized (q) {
+                    return q.isEmpty() || (now - q.peekLast()) > RATE_WINDOW_MS;
+                }
+            });
+        }
         Deque<Long> bucket = rateBuckets.computeIfAbsent(key, k -> new ArrayDeque<>());
         synchronized (bucket) {
             while (!bucket.isEmpty() && (now - bucket.peekFirst()) > RATE_WINDOW_MS) {

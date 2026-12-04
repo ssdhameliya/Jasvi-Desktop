@@ -1,14 +1,17 @@
 package org.example.server.security;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.util.HtmlUtils;
 
 /**
  * Controller for emergency one-click action links.
+ * Renders a scanner-safe confirmation page on GET and mutates state strictly on POST.
  * Complies with strict data boundary rules by delegating all execution to EmergencyActionService.
  */
 @Controller
@@ -21,10 +24,19 @@ public class EmergencyActionController {
     }
 
     @GetMapping(value = "/api/security/emergency/action", produces = MediaType.TEXT_HTML_VALUE)
-    public ResponseEntity<String> executeEmergencyAction(@RequestParam("token") String rawToken) {
+    public ResponseEntity<String> reviewEmergencyAction(@RequestParam(value = "token", required = false) String rawToken) {
+        EmergencyActionService.PreviewResult preview = emergencyActionService.previewEmergencyAction(rawToken);
+        String html = renderConfirmationPage(rawToken, preview);
+        ResponseEntity.BodyBuilder builder = preview.valid() ? ResponseEntity.ok() : ResponseEntity.badRequest();
+        return builder.cacheControl(CacheControl.noStore()).body(html);
+    }
+
+    @PostMapping(value = "/api/security/emergency/action", produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<String> executeEmergencyAction(@RequestParam(value = "token", required = false) String rawToken) {
         EmergencyActionService.ExecutionResult result = emergencyActionService.executeEmergencyAction(rawToken);
         String html = renderResultPage(result);
-        return result.success() ? ResponseEntity.ok(html) : ResponseEntity.badRequest().body(html);
+        ResponseEntity.BodyBuilder builder = result.success() ? ResponseEntity.ok() : ResponseEntity.badRequest();
+        return builder.cacheControl(CacheControl.noStore()).body(html);
     }
 
     @GetMapping(value = "/api/security/emergency/status", produces = MediaType.TEXT_HTML_VALUE)
@@ -183,5 +195,68 @@ public class EmergencyActionController {
                 .replace("{{SUBTEXT}}", result.subtext() != null ? "<div class=\"subtext\">" + HtmlUtils.htmlEscape(result.subtext()) + "</div>" : "")
                 .replace("{{APP_NAME}}", HtmlUtils.htmlEscape(app))
                 .replace("{{COMPANY_NAME}}", HtmlUtils.htmlEscape(company));
+    }
+
+    private String renderConfirmationPage(String rawToken, EmergencyActionService.PreviewResult preview) {
+        String company = emergencyActionService.companyName();
+        String app = emergencyActionService.appName();
+        if (!preview.valid()) {
+            return renderResultPage(new EmergencyActionService.ExecutionResult(
+                    false,
+                    preview.statusTitle(),
+                    HtmlUtils.htmlEscape(preview.statusMessage() == null ? "" : preview.statusMessage()),
+                    preview.ticketId(),
+                    null
+            ));
+        }
+        boolean isReset = "RESET_PASSWORD".equalsIgnoreCase(preview.actionType());
+        String accent = isReset ? "#b45309" : "#15803d";
+        String actionTitle = isReset ? "Confirm Administrator Password Reset" : "Confirm Administrator Account Unlock";
+        String buttonLabel = isReset ? "Execute Temporary Password Reset" : "Execute Account Unlock";
+        String safeToken = HtmlUtils.htmlEscape(rawToken == null ? "" : rawToken.trim());
+        String adminDisplay = (preview.adminName() == null ? "" : preview.adminName())
+                + (preview.username() == null || preview.username().isBlank() ? "" : " (" + preview.username() + ")");
+        return """
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta charset="utf-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
+                    <title>%s - %s Security</title>
+                    <style>
+                        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 40px 16px; display: flex; align-items: center; justify-content: center; min-height: 80vh; }
+                        .card { max-width: 520px; width: 100%%; background: #ffffff; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.08); padding: 36px 32px; text-align: center; border-top: 6px solid %s; }
+                        .ticket-pill { display: inline-block; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 20px; padding: 4px 14px; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 16px; }
+                        h1 { font-size: 22px; color: #0f172a; margin: 0 0 12px 0; font-weight: 700; }
+                        p { font-size: 14.5px; color: #475569; line-height: 1.6; margin: 0 0 22px 0; }
+                        button { background: %s; color: #ffffff; border: 0; border-radius: 10px; padding: 12px 22px; font-size: 15px; font-weight: 700; cursor: pointer; width: 100%%; }
+                        .footer { margin-top: 24px; font-size: 12px; color: #94a3b8; }
+                    </style>
+                </head>
+                <body>
+                    <div class="card">
+                        <div class="ticket-pill">Incident Ticket #%s</div>
+                        <h1>%s</h1>
+                        <p>Target Administrator: <strong>%s</strong><br/>Review carefully before confirming this one-time Super Admin action.</p>
+                        <form method="POST" action="/api/security/emergency/action">
+                            <input type="hidden" name="token" value="%s"/>
+                            <button type="submit">%s</button>
+                        </form>
+                        <div class="footer">%s ERP • Autonomous Incident Response Authority</div>
+                    </div>
+                </body>
+                </html>
+                """.formatted(
+                HtmlUtils.htmlEscape(actionTitle),
+                HtmlUtils.htmlEscape(app),
+                accent,
+                accent,
+                HtmlUtils.htmlEscape(preview.ticketId() == null ? "" : preview.ticketId()),
+                HtmlUtils.htmlEscape(actionTitle),
+                HtmlUtils.htmlEscape(adminDisplay),
+                safeToken,
+                HtmlUtils.htmlEscape(buttonLabel),
+                HtmlUtils.htmlEscape(company)
+        );
     }
 }

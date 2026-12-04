@@ -1214,13 +1214,44 @@ public final class MessageTemplateService {
     public static String buildPublicPaymentStatusUrl(String invoiceNo, double totalAmount) {
         if (invoiceNo == null || invoiceNo.isBlank()) return "";
         try {
-            String token = org.example.shared.PaymentStatusTokenService.generateToken(invoiceNo, totalAmount);
+            String token = fetchServerPaymentStatusToken(invoiceNo.trim(), totalAmount);
+            if (token == null || token.isBlank()) {
+                token = org.example.shared.PaymentStatusTokenService.generateToken(invoiceNo, totalAmount);
+            }
             String publicDomain = resolvePublicStatusBaseUrl();
             return publicDomain + "/payment-status?inv=" + java.net.URLEncoder.encode(invoiceNo.trim(), java.nio.charset.StandardCharsets.UTF_8)
-                    + "&token=" + token;
+                    + "&token=" + java.net.URLEncoder.encode(token, java.nio.charset.StandardCharsets.UTF_8);
         } catch (Exception e) {
             return "";
         }
+    }
+
+    private static String fetchServerPaymentStatusToken(String invoiceNo, double totalAmount) {
+        try {
+            if (!org.example.api.ApiSession.isEstablished()) return "";
+            String base = org.example.api.ApiSession.boundApiBaseUrl();
+            if (base == null || base.isBlank()) {
+                base = org.example.config.ConfigManager.getDataApiBaseUrl();
+            }
+            if (base == null || base.isBlank()) return "";
+            while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+            String encInv = java.net.URLEncoder.encode(invoiceNo, java.nio.charset.StandardCharsets.UTF_8);
+            String amt = String.format(java.util.Locale.ROOT, "%.2f", totalAmount);
+            java.net.http.HttpRequest.Builder builder = java.net.http.HttpRequest.newBuilder(
+                    java.net.URI.create(base + "/api/support/payment-status-token?invoiceNo=" + encInv + "&totalAmount=" + amt))
+                    .timeout(java.time.Duration.ofSeconds(5))
+                    .header("Accept", "application/json")
+                    .GET();
+            org.example.api.ApiSession.authorize(builder);
+            java.net.http.HttpResponse<String> resp = java.net.http.HttpClient.newBuilder()
+                    .connectTimeout(java.time.Duration.ofSeconds(3)).build()
+                    .send(builder.build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(resp.body());
+                return node.path("value").asText("");
+            }
+        } catch (Exception ignored) {}
+        return "";
     }
 
     public static String formatExecutiveHtmlEmail(

@@ -17,7 +17,7 @@ public final class Ed25519CryptoUtil {
      * Corresponding private key is kept strictly offline by the software creator.
      */
     public static final String EMBEDDED_PUBLIC_KEY_BASE64 =
-            "MCowBQYDK2VwAyEA/zNhQ1QFOrNySUJE7ga6x49DK1o++zhQc8xRzT0hKiU=";
+            "MCowBQYDK2VwAyEAwgtqO/Dwr5YjY4kW3Wliyg+Tp6KY6MVWjIQ83R/OfsQ=";
 
     private static final PublicKey EMBEDDED_PUBLIC_KEY;
 

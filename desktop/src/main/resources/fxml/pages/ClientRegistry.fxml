@@ -120,6 +120,7 @@
                                 <TableColumn fx:id="colMachineId" text="Machine Hardware ID"/>
                                 <TableColumn fx:id="colRemoteUrl" text="Remote Support URL"/>
                                 <TableColumn fx:id="colLiveStatus" text="Live Telemetry"/>
+                                <TableColumn fx:id="colPendingRegs" text="Pending Users"/>
                                 <TableColumn fx:id="colContact" text="Contact &amp; Phone"/>
                                 <TableColumn fx:id="colTier" text="Tier &amp; Users"/>
                                 <TableColumn fx:id="colAnnualFee" text="Annual Fee (₹)"/>
@@ -157,6 +158,8 @@
                                 <TableColumn fx:id="colLeadPhone" text="Phone / WhatsApp"/>
                                 <TableColumn fx:id="colLeadMachineId" text="Machine Hardware ID"/>
                                 <TableColumn fx:id="colLeadTier" text="Requested Tier"/>
+                                <TableColumn fx:id="colLeadUtr" text="Payment Ref"/>
+                                <TableColumn fx:id="colLeadAmount" text="Amount"/>
                                 <TableColumn fx:id="colLeadDate" text="Requested At"/>
                                 <TableColumn fx:id="colLeadActions" text="Actions"/>
                             </columns>

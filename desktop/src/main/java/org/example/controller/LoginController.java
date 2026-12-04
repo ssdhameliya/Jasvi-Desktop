@@ -1,6 +1,7 @@
 package org.example.controller;
 
 import org.example.navigation.ScreenLifecycle;
+import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.scene.control.*;
 import javafx.scene.layout.VBox;
@@ -61,6 +62,9 @@ public class LoginController implements ScreenLifecycle {
     private static final String PREF_IDENTITY = "login.identity";
     private static final String PREF_ROLE = "login.role";
     private static final String PREF_PASSWORD = "login.password.encrypted";
+    private record ApprovedPrefill(String username, String message) {}
+    private static final java.util.concurrent.atomic.AtomicReference<ApprovedPrefill> PENDING_APPROVED_PREFILL =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     @FXML private TextField txtUsername, txtOtp, txtResetIdentity, txtResetCaptcha, txtResetOtp, txtResetTotp;
     @FXML private PasswordField txtPassword, txtNewPassword, txtConfirmPassword;
@@ -75,13 +79,15 @@ public class LoginController implements ScreenLifecycle {
     @FXML private VBox brandPanel;
     @FXML private StackPane rootPane, brandLogoBox, brandMarkBox, loginLogoBox, loginSectionIconBox;
     @FXML private ScrollPane authScrollPane;
-    @FXML private Button btnLogin, btnRegister, btnLicenseActivation, btnEmailSettings, btnForgotPassword, btnResendOtp;
+    @FXML private Button btnLogin, btnRegister, btnTrackRegistration, btnLicenseActivation, btnEmailSettings, btnForgotPassword, btnResendOtp;
     @FXML private Button btnRefreshResetCaptcha, btnSendResetOtp, btnResetPassword, btnBackToLogin;
     @FXML private VBox loginPanel, resetPanel, otpPanel;
     @FXML private VBox incidentBanner;
     @FXML private Label lblIncidentIcon, lblIncidentTitle, lblIncidentSubtitle, lblIncidentTicketBadge, lblPollerStatus;
     @FXML private Button btnCopyTicket, btnCheckUnlockStatus;
     private String activeIncidentTicketId;
+    private String activeLockStatusToken;
+    private volatile org.example.api.auth.AuthApiClient.RegistrationReceipt trackedRegistrationReceipt;
 
     private final UserService users = new UserService();
     private String resetCaptchaId;
@@ -101,6 +107,7 @@ public class LoginController implements ScreenLifecycle {
     private volatile boolean initialAdminBootstrapPrompted;
     private volatile org.example.api.licensing.LicenseApiClient.LicenseStatusDto currentLicenseStatus;
     private volatile org.example.api.setup.SetupApiClient.SetupStatusDto currentSetupStatus;
+    private Boolean lastInstalledOtpActive;
 
     record LoginLicenseGateDecision(boolean lockStandardControls, boolean openAdminBootstrapModal, boolean errorTone, String bannerMessage) {}
 
@@ -158,12 +165,15 @@ public class LoginController implements ScreenLifecycle {
         });
 
         restoreRememberedLogin();
+        applyPendingApprovedPrefill();
         loadLoginRoles();
         refreshLicenseAndSetupGate(false);
+        probeSavedRegistrationStatusAsync();
 
         txtOtp.setDisable(true);
         UiActionIcons.apply(btnLogin, ButtonAction.LOGIN);
         UiActionIcons.apply(btnRegister, ButtonAction.ADD);
+        if (btnTrackRegistration != null) UiActionIcons.apply(btnTrackRegistration, "clock", "Track pending registration approval");
         UiActionIcons.apply(btnEmailSettings, ButtonAction.EMAIL);
         if (ConfigManager.isSharedClient() && btnEmailSettings != null) {
             btnEmailSettings.setVisible(false);
@@ -403,11 +413,19 @@ public class LoginController implements ScreenLifecycle {
             setLoginBusy(false, null);
             PerformanceMonitor.finish("login-click");
             resetPendingLogin();
+            if (exception instanceof org.example.api.auth.AuthApiClient.PendingRegistrationException pre && pre.getReceipt() != null) {
+                RegistrationController.savePendingRegistrationReceipt(pre.getReceipt());
+                RegistrationController.setInitialReviewReceipt(pre.getReceipt());
+                SceneManager.showRegistration();
+                return;
+            }
             String detail = exception.getMessage() == null || exception.getMessage().isBlank()
                     ? "Login failed." : exception.getMessage();
             String ticketId = null;
+            String lockStatusToken = null;
             if (exception instanceof org.example.api.auth.AuthApiClient.AccountLockoutException ale) {
                 ticketId = ale.getTicketId();
+                lockStatusToken = ale.getLockStatusToken();
             }
             if (detail.toLowerCase(java.util.Locale.ROOT).contains("password")
                     || detail.toLowerCase(java.util.Locale.ROOT).contains("locked")
@@ -415,12 +433,14 @@ public class LoginController implements ScreenLifecycle {
                 showFieldError(txtPassword, lblPasswordError, detail);
             }
             boolean isLockedOut = (ticketId != null && !ticketId.isBlank())
+                    || (lockStatusToken != null && !lockStatusToken.isBlank())
                     || ((detail.toLowerCase(java.util.Locale.ROOT).contains("account has been locked")
                     || detail.toLowerCase(java.util.Locale.ROOT).contains("account is locked after")
                     || detail.toLowerCase(java.util.Locale.ROOT).contains("failed attempt 3 of 3")
                     || detail.toLowerCase(java.util.Locale.ROOT).contains("too many sign-in attempts"))
                     && !detail.toLowerCase(java.util.Locale.ROOT).contains("remains before"));
             if (isLockedOut) {
+                this.activeLockStatusToken = lockStatusToken;
                 showIncidentBanner(ticketId, detail);
                 startLiveUnlockTracker(txtUsername.getText() == null ? "" : txtUsername.getText().trim(), ticketId);
             }
@@ -720,6 +740,7 @@ public class LoginController implements ScreenLifecycle {
     }
 
     private void completeLogin(AppUser user) {
+        RegistrationController.clearPendingRegistrationReceipt();
         stopLiveUnlockTracker();
         saveRememberedLogin();
         SessionService.signIn(user);
@@ -849,6 +870,14 @@ public class LoginController implements ScreenLifecycle {
         } else {
             btnLogin.setText("LOGIN");
         }
+        syncLoginFocusOrderIfChanged();
+    }
+
+    private void syncLoginFocusOrderIfChanged() {
+        boolean otpActive = otpPanel != null && otpPanel.isVisible() && !txtOtp.isDisabled();
+        if (lastInstalledOtpActive != null && lastInstalledOtpActive.booleanValue() == otpActive) {
+            return;
+        }
         installLoginFocusOrder();
     }
 
@@ -891,7 +920,7 @@ public class LoginController implements ScreenLifecycle {
                 users::registrationCaptcha,
                 captcha -> {
                     resetCaptchaId = captcha.challengeId();
-                    if (lblResetCaptchaQuestion != null) lblResetCaptchaQuestion.setText(captcha.question());
+                    Auth3dMotionSupport.applyCaptchaGraphic(lblResetCaptchaQuestion, captcha.imageBase64(), captcha.question());
                     if (txtResetCaptcha != null) txtResetCaptcha.clear();
                 },
                 failure -> message("Unable to load security verification code: " + (failure.getMessage() == null ? "Unknown error" : failure.getMessage()), true)
@@ -1078,6 +1107,89 @@ public class LoginController implements ScreenLifecycle {
             message("Unable to load login roles from the server: " +
                     (failure.getMessage() == null ? "Role Master is unavailable." : failure.getMessage()), true);
         });
+    }
+
+    @FXML
+    private void openTrackedRegistration() {
+        if (trackedRegistrationReceipt == null) {
+            trackedRegistrationReceipt = RegistrationController.loadPendingRegistrationReceipt();
+        }
+        if (trackedRegistrationReceipt == null) {
+            SceneManager.showRegistration();
+            return;
+        }
+        RegistrationController.setInitialReviewReceipt(trackedRegistrationReceipt);
+        SceneManager.showRegistration();
+    }
+
+    private void probeSavedRegistrationStatusAsync() {
+        var saved = RegistrationController.loadPendingRegistrationReceipt();
+        if (saved == null || saved.registrationId() <= 0 || saved.statusToken() == null || saved.statusToken().isBlank()) {
+            return;
+        }
+        this.trackedRegistrationReceipt = saved;
+        UiTaskExecutor.submitLatest(
+                "probe-pending-registration",
+                () -> users.getRegistrationStatus(saved.registrationId(), saved.statusToken()),
+                resp -> {
+                    if (resp == null || !resp.found()) {
+                        return;
+                    }
+                    String status = resp.status() == null ? "" : resp.status().trim().toUpperCase(Locale.ROOT);
+                    if ("APPROVED".equals(status)) {
+                        if (txtUsername != null && (txtUsername.getText() == null || txtUsername.getText().isBlank()) && resp.username() != null) {
+                            txtUsername.setText(resp.username());
+                        }
+                        if (btnTrackRegistration != null) {
+                            btnTrackRegistration.setVisible(false);
+                            btnTrackRegistration.setManaged(false);
+                        }
+                        message("Account approved (" + resp.username() + ")! Sign in with your password and security verification.", false);
+                        Platform.runLater(() -> { if (txtPassword != null) txtPassword.requestFocus(); });
+                        return;
+                    }
+                    trackedRegistrationReceipt = new org.example.api.auth.AuthApiClient.RegistrationReceipt(
+                            resp.registrationId(),
+                            status,
+                            saved.statusToken(),
+                            resp.username() == null || resp.username().isBlank() ? saved.username() : resp.username(),
+                            resp.fullName() == null || resp.fullName().isBlank() ? saved.fullName() : resp.fullName(),
+                            saved.email(),
+                            resp.requestedRole() == null || resp.requestedRole().isBlank() ? saved.requestedRole() : resp.requestedRole(),
+                            resp.rejectionReason() == null ? "" : resp.rejectionReason(),
+                            resp.submittedAt() == null || resp.submittedAt().isBlank() ? saved.submittedAt() : resp.submittedAt(),
+                            resp.reviewedAt() == null ? "" : resp.reviewedAt(),
+                            resp.adminAlertsDispatched()
+                    );
+                    RegistrationController.savePendingRegistrationReceipt(trackedRegistrationReceipt);
+                    if (btnTrackRegistration != null) {
+                        String label = ("REJECTED".equals(status) || "EXPIRED".equals(status))
+                                ? "View Registration Decision (" + trackedRegistrationReceipt.username() + ")"
+                                : "Track Pending Registration (" + trackedRegistrationReceipt.username() + ")";
+                        btnTrackRegistration.setText(label);
+                        btnTrackRegistration.setVisible(true);
+                        btnTrackRegistration.setManaged(true);
+                    }
+                },
+                err -> { }
+        );
+    }
+
+    public static void setPendingApprovedRegistration(String username, String message) {
+        if (username != null && !username.isBlank()) {
+            PENDING_APPROVED_PREFILL.set(new ApprovedPrefill(username.trim(), message));
+        }
+    }
+
+    private void applyPendingApprovedPrefill() {
+        ApprovedPrefill prefill = PENDING_APPROVED_PREFILL.getAndSet(null);
+        if (prefill == null || prefill.username().isBlank()) return;
+        txtUsername.setText(prefill.username());
+        txtPassword.clear();
+        if (prefill.message() != null && !prefill.message().isBlank()) {
+            message(prefill.message(), false);
+        }
+        Platform.runLater(() -> txtPassword.requestFocus());
     }
 
     private void restoreRememberedLogin() {
@@ -1411,6 +1523,7 @@ public class LoginController implements ScreenLifecycle {
 
     private void installLoginFocusOrder() {
         boolean otpActive = otpPanel != null && otpPanel.isVisible() && !txtOtp.isDisabled();
+        lastInstalledOtpActive = otpActive;
         if (otpActive) {
             WorkflowFocusManager.install(java.util.List.of(txtUsername, txtPassword, cmbRole, txtOtp, btnLogin));
         } else {
@@ -1593,7 +1706,7 @@ public class LoginController implements ScreenLifecycle {
             btnCheckUnlockStatus.setText("Checking...");
         }
         UiTaskExecutor.submitActionWithOverlay(rootPane, "Checking ticket & unlock status…", "manual-status-check",
-                () -> users.getAccountStatus(identity), status -> {
+                () -> users.getAccountStatus(identity, activeLockStatusToken, activeIncidentTicketId), status -> {
                     if (btnCheckUnlockStatus != null) {
                         btnCheckUnlockStatus.setText("Check Status Now");
                         btnCheckUnlockStatus.setDisable(false);
@@ -1717,7 +1830,7 @@ public class LoginController implements ScreenLifecycle {
                 }
                 if (!trackingUnlock) break;
                 try {
-                    var status = users.getAccountStatus(identity);
+                    var status = users.getAccountStatus(identity, activeLockStatusToken, activeIncidentTicketId);
                     if (status != null && status.exists()) {
                         javafx.application.Platform.runLater(() -> handleAccountStatusUpdate(status));
                         if (!status.locked()) break;

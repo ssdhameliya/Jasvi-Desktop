@@ -20,9 +20,14 @@ public class UserService {
     public void recordSuccessfulLogin(int id) { authApi.recordSuccessfulLogin(id); }
     public void register(AppUser user) { authApi.register(user); }
     public AuthApiClient.CaptchaResponse registrationCaptcha() { return authApi.registrationCaptcha(); }
+    public AuthApiClient.CompanyResolutionResponse resolveRegistrationCompany(String code) { return authApi.resolveRegistrationCompany(code); }
     public AuthApiClient.ChallengeResponse requestRegistrationOtp(AppUser user,String captchaId,String captchaAnswer) { return authApi.requestRegistrationOtp(user,captchaId,captchaAnswer); }
+    public AuthApiClient.ChallengeResponse requestRegistrationOtp(AppUser user,String captchaId,String captchaAnswer,String companyCode,String companyName) { return authApi.requestRegistrationOtp(user,captchaId,captchaAnswer,companyCode,companyName); }
     public AuthApiClient.RegistrationMfaSetupResponse verifyRegistrationEmail(AppUser user,String challengeId,String otp) { return authApi.verifyRegistrationEmail(user,challengeId,otp); }
+    public AuthApiClient.RegistrationMfaSetupResponse verifyRegistrationEmail(AppUser user,String challengeId,String otp,String companyCode,String companyName) { return authApi.verifyRegistrationEmail(user,challengeId,otp,companyCode,companyName); }
     public void completeRegistrationMfa(long registrationId,String otp) { authApi.completeRegistrationMfa(registrationId,otp); }
+    public AuthApiClient.OperationResponse completeRegistrationMfaWithReceipt(long registrationId,String otp) { return authApi.completeRegistrationMfaWithReceipt(registrationId,otp); }
+    public AuthApiClient.RegistrationStatusResponse getRegistrationStatus(long registrationId,String statusToken) { return authApi.getRegistrationStatus(registrationId,statusToken); }
     public AuthApiClient.ChallengeResponse requestPasswordReset(String identity) { return authApi.requestPasswordReset(identity); }
     public AuthApiClient.ChallengeResponse requestPasswordReset(String identity, String captchaId, String captchaAnswer) { return authApi.requestPasswordReset(identity, captchaId, captchaAnswer); }
     public void completePasswordReset(String challengeId,String otp,String totp,String password) { authApi.completePasswordReset(challengeId,otp,totp,password); }
@@ -33,4 +38,5 @@ public class UserService {
     public void logout() { authApi.logout(); }
     public void logoutIdle() { authApi.logout("AUTO_LOGOUT_IDLE"); }
     public AuthApiClient.AccountStatusResponse getAccountStatus(String identity) { return authApi.getAccountStatus(identity); }
+    public AuthApiClient.AccountStatusResponse getAccountStatus(String identity, String statusToken, String ticketId) { return authApi.getAccountStatus(identity, statusToken, ticketId); }
 }

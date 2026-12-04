@@ -74,6 +74,7 @@ public class ClientRegistryController implements ScreenLifecycle {
     @FXML private TableColumn<Map<String, Object>, String> colMachineId;
     @FXML private TableColumn<Map<String, Object>, String> colRemoteUrl;
     @FXML private TableColumn<Map<String, Object>, String> colLiveStatus;
+    @FXML private TableColumn<Map<String, Object>, String> colPendingRegs;
     @FXML private TableColumn<Map<String, Object>, String> colContact;
     @FXML private TableColumn<Map<String, Object>, String> colTier;
     @FXML private TableColumn<Map<String, Object>, String> colAnnualFee;
@@ -91,6 +92,8 @@ public class ClientRegistryController implements ScreenLifecycle {
     @FXML private TableColumn<Map<String, Object>, String> colLeadPhone;
     @FXML private TableColumn<Map<String, Object>, String> colLeadMachineId;
     @FXML private TableColumn<Map<String, Object>, String> colLeadTier;
+    @FXML private TableColumn<Map<String, Object>, String> colLeadUtr;
+    @FXML private TableColumn<Map<String, Object>, String> colLeadAmount;
     @FXML private TableColumn<Map<String, Object>, String> colLeadDate;
     @FXML private TableColumn<Map<String, Object>, Void> colLeadActions;
 
@@ -200,7 +203,12 @@ public class ClientRegistryController implements ScreenLifecycle {
             }
         });
 
-        colCompany.setCellValueFactory(cell -> new SimpleStringProperty(String.valueOf(cell.getValue().getOrDefault("company_name", "-"))));
+        colCompany.setCellValueFactory(cell -> {
+            String name = String.valueOf(cell.getValue().getOrDefault("company_name", "-"));
+            Object rawCode = cell.getValue().get("company_code");
+            String code = rawCode == null || "null".equalsIgnoreCase(rawCode.toString().trim()) ? "" : rawCode.toString().trim();
+            return new SimpleStringProperty(code.isBlank() ? name : name + "\nCode: " + code);
+        });
 
         if (colPurchased != null) {
             colPurchased.setCellValueFactory(cell -> {
@@ -370,6 +378,43 @@ public class ClientRegistryController implements ScreenLifecycle {
                 setAlignment(Pos.CENTER);
             }
         });
+
+        if (colPendingRegs != null) {
+            colPendingRegs.setCellValueFactory(cell -> {
+                int count = parseIntVal(cell.getValue().get("pending_registrations_count"), 0);
+                Object rawSummary = cell.getValue().get("pending_registrations_summary");
+                String summary = rawSummary == null || "null".equalsIgnoreCase(rawSummary.toString().trim()) ? "" : rawSummary.toString().trim();
+                return new SimpleStringProperty(count + "|" + summary);
+            });
+            colPendingRegs.setCellFactory(col -> new TableCell<>() {
+                @Override
+                protected void updateItem(String raw, boolean empty) {
+                    super.updateItem(raw, empty);
+                    if (empty || raw == null) {
+                        setGraphic(null);
+                        setText(null);
+                        return;
+                    }
+                    String[] parts = raw.split("\\|", 2);
+                    int count = parseIntVal(parts[0], 0);
+                    String summary = parts.length > 1 ? parts[1] : "";
+                    Label badge = new Label(count > 0 ? "🔔 " + count + " Pending" : "0 Pending");
+                    badge.getStyleClass().addAll("status-badge", count > 0 ? "status-warning" : "status-neutral");
+                    badge.setMinWidth(Region.USE_PREF_SIZE);
+                    if (!summary.isBlank()) {
+                        Tooltip tip = new Tooltip("Pending User Registrations awaiting Admin approval:\n" + summary);
+                        tip.setWrapText(true);
+                        tip.setMaxWidth(420);
+                        Tooltip.install(badge, tip);
+                    } else if (count == 0) {
+                        Tooltip.install(badge, new Tooltip("No pending user registrations reported from this client node."));
+                    }
+                    setGraphic(badge);
+                    setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
+                    setAlignment(Pos.CENTER);
+                }
+            });
+        }
 
         colContact.setCellValueFactory(cell -> {
             Object rawPerson = cell.getValue().get("contact_person");
@@ -570,10 +615,11 @@ public class ClientRegistryController implements ScreenLifecycle {
 
             if (!query.isBlank()) {
                 String comp = String.valueOf(item.getOrDefault("company_name", "")).toLowerCase(Locale.ROOT);
+                String code = String.valueOf(item.getOrDefault("company_code", "")).toLowerCase(Locale.ROOT);
                 String mach = String.valueOf(item.getOrDefault("machine_id", "")).toLowerCase(Locale.ROOT);
                 String cont = String.valueOf(item.getOrDefault("contact_person", "")).toLowerCase(Locale.ROOT);
                 String ph = String.valueOf(item.getOrDefault("phone", "")).toLowerCase(Locale.ROOT);
-                return comp.contains(query) || mach.contains(query) || cont.contains(query) || ph.contains(query);
+                return comp.contains(query) || code.contains(query) || mach.contains(query) || cont.contains(query) || ph.contains(query);
             }
 
             return true;
@@ -627,6 +673,23 @@ public class ClientRegistryController implements ScreenLifecycle {
         });
 
         colLeadTier.setCellValueFactory(cell -> new SimpleStringProperty(String.valueOf(cell.getValue().getOrDefault("requested_tier", "GOLD"))));
+
+        if (colLeadUtr != null) {
+            colLeadUtr.setCellValueFactory(cell -> {
+                Object raw = cell.getValue().get("utr_reference");
+                String utr = (raw != null && !"null".equalsIgnoreCase(raw.toString()) && !raw.toString().isBlank())
+                        ? raw.toString().trim() : "-";
+                return new SimpleStringProperty(utr);
+            });
+        }
+        if (colLeadAmount != null) {
+            colLeadAmount.setCellValueFactory(cell -> {
+                Object raw = cell.getValue().get("payment_amount");
+                String amt = (raw instanceof Number n && n.doubleValue() > 0)
+                        ? String.format(java.util.Locale.ENGLISH, "₹ %.2f", n.doubleValue()) : "-";
+                return new SimpleStringProperty(amt);
+            });
+        }
 
         colLeadDate.setCellValueFactory(cell -> {
             Object dt = cell.getValue().get("created_at");
@@ -765,7 +828,8 @@ public class ClientRegistryController implements ScreenLifecycle {
                 String mach = String.valueOf(item.getOrDefault("machine_id", "")).toLowerCase(Locale.ROOT);
                 String cont = String.valueOf(item.getOrDefault("contact_person", "")).toLowerCase(Locale.ROOT);
                 String ph = String.valueOf(item.getOrDefault("phone", "")).toLowerCase(Locale.ROOT);
-                return comp.contains(query) || mach.contains(query) || cont.contains(query) || ph.contains(query);
+                String utr = String.valueOf(item.getOrDefault("utr_reference", "")).toLowerCase(Locale.ROOT);
+                return comp.contains(query) || mach.contains(query) || cont.contains(query) || ph.contains(query) || utr.contains(query);
             }
 
             return true;
@@ -793,14 +857,24 @@ public class ClientRegistryController implements ScreenLifecycle {
         cmbTier.setValue(cmbTier.getItems().contains(defaultTier) ? defaultTier : (cmbTier.getItems().isEmpty() ? defaultTier : cmbTier.getItems().getFirst()));
         TextField txtDays = new TextField("365");
 
+        String utrRef = lead.get("utr_reference") != null && !String.valueOf(lead.get("utr_reference")).isBlank()
+                && !"null".equalsIgnoreCase(String.valueOf(lead.get("utr_reference")))
+                ? String.valueOf(lead.get("utr_reference")).trim() : "-";
+        String payAmount = lead.get("payment_amount") instanceof Number n && n.doubleValue() > 0
+                ? String.format(java.util.Locale.ENGLISH, "₹ %.2f", n.doubleValue()) : "-";
+
         grid.add(new Label("Company:"), 0, 0);
         grid.add(new Label(company), 1, 0);
         grid.add(new Label("Machine ID:"), 0, 1);
         grid.add(new Label(String.valueOf(lead.get("machine_id"))), 1, 1);
-        grid.add(new Label("License Tier *:"), 0, 2);
-        grid.add(cmbTier, 1, 2);
-        grid.add(new Label("Validity (Days) *:"), 0, 3);
-        grid.add(txtDays, 1, 3);
+        grid.add(new Label("Payment UTR Ref:"), 0, 2);
+        grid.add(new Label(utrRef), 1, 2);
+        grid.add(new Label("Reported Amount:"), 0, 3);
+        grid.add(new Label(payAmount), 1, 3);
+        grid.add(new Label("License Tier *:"), 0, 4);
+        grid.add(cmbTier, 1, 4);
+        grid.add(new Label("Validity (Days) *:"), 0, 5);
+        grid.add(txtDays, 1, 5);
 
         dialog.getDialogPane().setContent(grid);
         PopupTableWorkspace.prepareDialog(dialog, 600);
@@ -843,26 +917,42 @@ public class ClientRegistryController implements ScreenLifecycle {
     private void handleRejectLead(Map<String, Object> lead) {
         Long id = ((Number) lead.get("id")).longValue();
         String company = String.valueOf(lead.getOrDefault("company_name", "Client"));
+        String utrRef = lead.get("utr_reference") != null && !String.valueOf(lead.get("utr_reference")).isBlank()
+                && !"null".equalsIgnoreCase(String.valueOf(lead.get("utr_reference")))
+                ? String.valueOf(lead.get("utr_reference")).trim() : "-";
 
-        boolean confirmed = AppDialogService.confirm(
-                tableLeads,
-                "Reject Lead",
-                "Reject registration request for " + company + "?",
-                "This inbound lead will be marked as REJECTED."
-        );
-        if (!confirmed) return;
+        Dialog<String> dialog = new OwnedDialog<>(tableLeads);
+        dialog.setTitle("Reject Activation Request — " + company);
+        dialog.setHeaderText("Decline request #" + id + " for " + company + " (UTR: " + utrRef + ")");
 
-        UiTaskExecutor.submitActionWithOverlay(
+        ButtonType btnDecline = new ButtonType("Confirm Rejection", ButtonBar.ButtonData.OK_DONE);
+        dialog.getDialogPane().getButtonTypes().addAll(btnDecline, ButtonType.CANCEL);
+
+        VBox box = new VBox(10);
+        box.setPadding(new Insets(16, 20, 16, 20));
+        Label prompt = new Label("Remarks / Reason (sent to Client Company & Super Admin confirmation email):");
+        prompt.setWrapText(true);
+        TextArea txtReason = new TextArea();
+        txtReason.setPromptText("e.g. UTR reference not matched in bank statement / incorrect amount");
+        txtReason.setPrefRowCount(3);
+        txtReason.setWrapText(true);
+        box.getChildren().addAll(prompt, txtReason);
+        dialog.getDialogPane().setContent(box);
+        PopupTableWorkspace.prepareDialog(dialog, 580);
+        dialog.setResultConverter(b -> b == btnDecline ? (txtReason.getText() == null ? "" : txtReason.getText().trim()) : null);
+
+        dialog.showAndWait().ifPresent(reason -> UiTaskExecutor.submitActionWithOverlay(
                 tableLeads,
-                "Rejecting Registration Lead...",
+                "Rejecting Registration Lead & Notifying Client...",
                 "reject-lead-" + id,
-                () -> api.rejectLead(id),
+                () -> api.rejectLead(id, reason),
                 res -> {
-                    AppDialogService.info(tableLeads, "Lead Rejected", "Registration for " + company + " rejected.");
+                    AppDialogService.info(tableLeads, "Lead Rejected",
+                            "Request for " + company + " marked declined; client and Super Admin confirmation emails queued.");
                     loadDataAsync();
                 },
                 err -> AppDialogService.error(tableLeads, "Reject Error", "Could not reject lead", err.getMessage())
-        );
+        ));
     }
 
     private void copyToClipboard(String text, String successMsg) {
@@ -1460,6 +1550,35 @@ public class ClientRegistryController implements ScreenLifecycle {
         String tipServerUrl = "Public HTTPS server base URL used to construct instant 1-click kick/block links in security alerts.";
         serverUrlField.setTooltip(new Tooltip(tipServerUrl));
 
+        boolean signingConfigured = Boolean.TRUE.equals(comm.get("signingKeyConfigured"));
+        String signingSource = String.valueOf(comm.getOrDefault("signingKeySource", "NONE"));
+        boolean signingEditable = !comm.containsKey("signingKeyEditable") || Boolean.TRUE.equals(comm.get("signingKeyEditable"));
+        String signingHint = String.valueOf(comm.getOrDefault("signingKeyStorageHint", ""));
+
+        Label signingStatusBadge = new Label(signingConfigured
+                ? "Configured (" + signingSource + ")"
+                : "Not Configured — License Issuance Blocked");
+        signingStatusBadge.getStyleClass().addAll(
+                "status-badge",
+                signingConfigured ? "status-positive" : "status-warning",
+                signingConfigured ? "badge-active" : "badge-warning"
+        );
+        Label signingHintLabel = new Label(signingHint);
+        signingHintLabel.setWrapText(true);
+        signingHintLabel.getStyleClass().add("settings-help-text");
+        VBox signingStatusBox = new VBox(4, signingStatusBadge, signingHintLabel);
+
+        PasswordField signingKeyField = new PasswordField();
+        signingKeyField.getStyleClass().add("approved-input");
+        signingKeyField.setPromptText(signingEditable
+                ? (signingConfigured
+                        ? "Leave blank to keep existing key, or paste new PKCS#8 Ed25519 Base64 private key"
+                        : "Paste Master Ed25519 PKCS#8 Base64 private key (verified & stored locally)")
+                : "Managed by server environment variable JASVI_LICENSE_PRIVATE_KEY");
+        signingKeyField.setDisable(!signingEditable);
+        String tipSigningKey = "Write-only Ed25519 PKCS#8 private key verified against this build's Master Public Key and stored strictly in this host's restricted Config file (never returned over HTTP or committed to source).";
+        signingKeyField.setTooltip(new Tooltip(tipSigningKey));
+
         // 2. Commercial UPI Payments & Billing
         TextField phoneField = new TextField(String.valueOf(comm.getOrDefault("supportPhone", "9537544008")));
         phoneField.setPromptText("e.g. 9537544008");
@@ -1514,6 +1633,12 @@ public class ClientRegistryController implements ScreenLifecycle {
         grid.add(createFieldLabelWithInfo("Platform Public URL (Kick/Block Link Base) *:", tipServerUrl), 0, row);
         grid.add(serverUrlField, 1, row++);
 
+        grid.add(createFieldLabelWithInfo("Master Signing Key Status:", tipSigningKey), 0, row);
+        grid.add(signingStatusBox, 1, row++);
+
+        grid.add(createFieldLabelWithInfo("Configure Master Signing Key (Write-Only):", tipSigningKey), 0, row);
+        grid.add(signingKeyField, 1, row++);
+
         // Header Section 2: Commercial UPI Payments & Billing
         Label sec2 = new Label("💳 Commercial UPI Payments & Billing Details");
         sec2.getStyleClass().addAll("section-title", "erp-popup-metric-accent");
@@ -1550,15 +1675,19 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         dialog.setResultConverter(clicked -> {
             if (clicked == btnSave) {
-                return Map.of(
-                        "serverPublicUrl", serverUrlField.getText() != null ? serverUrlField.getText().trim() : "",
-                        "supportPhone", phoneField.getText() != null ? phoneField.getText().trim() : "",
-                        "upiVpa", vpaField.getText() != null ? vpaField.getText().trim() : "",
-                        "payeeName", payeeField.getText() != null ? payeeField.getText().trim() : "",
-                        "gstRate", gstField.getText() != null ? gstField.getText().trim() : "18.00",
-                        "whatsappTemplateLead", leadTplArea.getText() != null ? leadTplArea.getText().trim() : "",
-                        "whatsappTemplateIssued", issuedTplArea.getText() != null ? issuedTplArea.getText().trim() : ""
-                );
+                Map<String, Object> reqMap = new java.util.LinkedHashMap<>();
+                reqMap.put("serverPublicUrl", serverUrlField.getText() != null ? serverUrlField.getText().trim() : "");
+                reqMap.put("supportPhone", phoneField.getText() != null ? phoneField.getText().trim() : "");
+                reqMap.put("upiVpa", vpaField.getText() != null ? vpaField.getText().trim() : "");
+                reqMap.put("payeeName", payeeField.getText() != null ? payeeField.getText().trim() : "");
+                reqMap.put("gstRate", gstField.getText() != null ? gstField.getText().trim() : "18.00");
+                reqMap.put("whatsappTemplateLead", leadTplArea.getText() != null ? leadTplArea.getText().trim() : "");
+                reqMap.put("whatsappTemplateIssued", issuedTplArea.getText() != null ? issuedTplArea.getText().trim() : "");
+                String rawKey = signingKeyField.getText() != null ? signingKeyField.getText().trim() : "";
+                if (!rawKey.isBlank()) {
+                    reqMap.put("signingPrivateKey", rawKey);
+                }
+                return reqMap;
             }
             return null;
         });
@@ -1583,8 +1712,16 @@ public class ClientRegistryController implements ScreenLifecycle {
                     "save-comm-settings",
                     () -> api.saveCommercialSettings(req),
                     res -> {
-                        currentCommercialSettings = new java.util.HashMap<>(req);
-                        populateCommercialSettings(req);
+                        Map<String, Object> sanitized = new java.util.LinkedHashMap<>(req);
+                        sanitized.remove("signingPrivateKey");
+                        if (res != null) {
+                            if (res.containsKey("signingKeyConfigured")) sanitized.put("signingKeyConfigured", res.get("signingKeyConfigured"));
+                            if (res.containsKey("signingKeySource")) sanitized.put("signingKeySource", res.get("signingKeySource"));
+                            if (res.containsKey("signingKeyEditable")) sanitized.put("signingKeyEditable", res.get("signingKeyEditable"));
+                            if (res.containsKey("signingKeyStorageHint")) sanitized.put("signingKeyStorageHint", res.get("signingKeyStorageHint"));
+                        }
+                        currentCommercialSettings = sanitized;
+                        populateCommercialSettings(sanitized);
                         AppDialogService.success(tablePlans, "Settings Saved", "Commercial & Platform Security settings updated and synced with cloud catalog!");
                     },
                     err -> AppDialogService.error(tablePlans, "Save Error", "Could not save settings", err.getMessage())
@@ -1814,6 +1951,10 @@ public class ClientRegistryController implements ScreenLifecycle {
         TextField txtRemoteUrl = new TextField(isEdit && existingClient.get("remote_url") != null ? String.valueOf(existingClient.get("remote_url")) : "");
         txtRemoteUrl.setPromptText("e.g. https://client-a.jasviindustries.in or https://...trycloudflare.com");
 
+        TextField txtCompCode = new TextField(isEdit && existingClient.get("company_code") != null && !"null".equalsIgnoreCase(String.valueOf(existingClient.get("company_code")))
+                ? String.valueOf(existingClient.get("company_code")) : "");
+        txtCompCode.setPromptText("Auto-generated if blank (e.g. JASV-001)");
+
         java.util.Map<String, CheckBox> moduleToggles = new java.util.LinkedHashMap<>();
         List<String> initialModules;
         if (isEdit && existingClient.get("features") != null && !String.valueOf(existingClient.get("features")).isBlank()) {
@@ -1908,6 +2049,8 @@ public class ClientRegistryController implements ScreenLifecycle {
         lblPurchased.setMinWidth(Region.USE_PREF_SIZE);
         Label lblRemote = new Label("Remote Support URL:");
         lblRemote.setMinWidth(Region.USE_PREF_SIZE);
+        Label lblCompCode = new Label("Company Code:");
+        lblCompCode.setMinWidth(Region.USE_PREF_SIZE);
 
         grid.add(lblComp, 0, 0);
         grid.add(txtComp, 1, 0);
@@ -1933,10 +2076,13 @@ public class ClientRegistryController implements ScreenLifecycle {
         grid.add(lblPurchased, 2, 3);
         grid.add(chkIsPurchased, 3, 3, 3, 1);
 
-        grid.add(lblRemote, 0, 4);
-        grid.add(txtRemoteUrl, 1, 4, 5, 1);
+        grid.add(lblCompCode, 0, 4);
+        grid.add(txtCompCode, 1, 4);
+        grid.add(lblRemote, 2, 4);
+        grid.add(txtRemoteUrl, 3, 4, 3, 1);
 
         GridPane.setHgrow(txtComp, Priority.ALWAYS);
+        GridPane.setHgrow(txtCompCode, Priority.ALWAYS);
         GridPane.setHgrow(machineRow, Priority.ALWAYS);
         GridPane.setHgrow(txtContact, Priority.ALWAYS);
         GridPane.setHgrow(txtPhone, Priority.ALWAYS);
@@ -1970,6 +2116,10 @@ public class ClientRegistryController implements ScreenLifecycle {
                     reqMap.put("preserveValidity", true);
                 }
                 reqMap.put("isPurchased", chkIsPurchased.isSelected());
+                String compCodeVal = txtCompCode.getText() == null ? "" : txtCompCode.getText().trim().toUpperCase(Locale.ROOT);
+                if (!compCodeVal.isBlank()) {
+                    reqMap.put("companyCode", compCodeVal);
+                }
                 reqMap.put("remoteUrl", txtRemoteUrl.getText().trim());
                 reqMap.put("notes", isEdit ? "Updated via SuperAdmin Plan & Access Editor" : "Direct SuperAdmin issuance");
 
@@ -2020,6 +2170,17 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         Region headerSpacer = new Region();
         HBox.setHgrow(headerSpacer, Priority.ALWAYS);
+        Button btnSalesOnly = new Button("Sales Only");
+        btnSalesOnly.getStyleClass().add("secondary-btn");
+        btnSalesOnly.setMinWidth(Region.USE_PREF_SIZE);
+        Button btnPurchaseOnly = new Button("Purchase Only");
+        btnPurchaseOnly.getStyleClass().add("secondary-btn");
+        btnPurchaseOnly.setMinWidth(Region.USE_PREF_SIZE);
+        Button btnFinanceOnly = new Button("Finance Only");
+        btnFinanceOnly.getStyleClass().add("secondary-btn");
+        btnFinanceOnly.setMinWidth(Region.USE_PREF_SIZE);
+        HBox presetRow = new HBox(8, btnSalesOnly, btnPurchaseOnly, btnFinanceOnly);
+        presetRow.setAlignment(Pos.CENTER_LEFT);
         HBox headerRow = new HBox(10, IconFactory.compactIcon("permission", 16), lblSummary, headerSpacer, lblAll, masterToggle);
         headerRow.setAlignment(Pos.CENTER_LEFT);
 
@@ -2035,6 +2196,23 @@ public class ClientRegistryController implements ScreenLifecycle {
                 syncing[0] = false;
             }
         };
+
+        java.util.function.Consumer<java.util.Set<String>> applyPreset = keys -> {
+            syncing[0] = true;
+            try {
+                moduleToggles.forEach((tag, chk) -> chk.setSelected(keys.contains(tag)));
+            } finally {
+                syncing[0] = false;
+            }
+            updateCounts.run();
+        };
+        btnSalesOnly.setOnAction(e -> applyPreset.accept(java.util.Set.of(
+                "SALES", "SALES_CREATE", "SALES_RETURNS", "QUOTATION", "CUSTOMERS", "CREDIT_NOTE", "COMMUNICATION", "REMINDERS", "REPORTS")));
+        btnPurchaseOnly.setOnAction(e -> applyPreset.accept(java.util.Set.of(
+                "PURCHASE", "PURCHASE_CREATE", "PURCHASE_RETURNS", "SUPPLIERS", "DEBIT_NOTE", "ITEM_MASTER", "INVENTORY", "REPORTS")));
+        btnFinanceOnly.setOnAction(e -> applyPreset.accept(java.util.Set.of(
+                "BANK_ENTRY", "EXPENSE_ENTRY", "BANK_STATEMENT", "BANK_EXPENSE", "GST_COMPLIANCE", "EWAY_BILL",
+                "PURCHASE_RECON", "RECON_SUPPLIER", "GENERAL_LEDGER", "FINANCIAL_STATEMENTS", "AGING_ANALYSIS", "REPORTS")));
 
         masterToggle.setOnAction(e -> {
             if (syncing[0]) return;
@@ -2126,7 +2304,8 @@ public class ClientRegistryController implements ScreenLifecycle {
         VBox.setVgrow(moduleScroll, Priority.ALWAYS);
 
         headerRow.setMinHeight(Region.USE_PREF_SIZE);
-        VBox wrapper = new VBox(8, headerRow, moduleScroll);
+        presetRow.setMinHeight(Region.USE_PREF_SIZE);
+        VBox wrapper = new VBox(8, headerRow, presetRow, moduleScroll);
         wrapper.setMinHeight(160);
         VBox.setVgrow(wrapper, Priority.ALWAYS);
         return wrapper;

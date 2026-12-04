@@ -26,6 +26,7 @@ public class AdminService {
     private final RoleMasterService roleMaster;
     private final String workspacePath;
     private final org.example.server.auth.RegistrationApprovalNotificationService regApprovalNotifier;
+    private final org.example.server.licensing.LicenseVerifierService licenseVerifier;
 
     private static final java.util.regex.Pattern SPRING_BOOT_LOG_PATTERN = java.util.regex.Pattern.compile(
             "^(\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?)\\s+(\\w+)\\s+(?:\\d+\\s+---\\s+)?(?:\\[(.*?)\\]\\s+)?\\[(.*?)\\]\\s+([^:]+?)\\s+:\\s+(.*)$"
@@ -36,25 +37,33 @@ public class AdminService {
 
     public AdminService(JpaNativeRepository jdbc, PasswordEncoder passwords, TokenService tokens,
                         RoleMasterService roleMaster) {
-        this(jdbc, passwords, tokens, roleMaster, "", null);
+        this(jdbc, passwords, tokens, roleMaster, "", null, null);
     }
 
     public AdminService(JpaNativeRepository jdbc, PasswordEncoder passwords, TokenService tokens,
                         RoleMasterService roleMaster, String workspacePath) {
-        this(jdbc, passwords, tokens, roleMaster, workspacePath, null);
+        this(jdbc, passwords, tokens, roleMaster, workspacePath, null, null);
+    }
+
+    public AdminService(JpaNativeRepository jdbc, PasswordEncoder passwords, TokenService tokens,
+                        RoleMasterService roleMaster, String workspacePath,
+                        org.example.server.auth.RegistrationApprovalNotificationService regApprovalNotifier) {
+        this(jdbc, passwords, tokens, roleMaster, workspacePath, regApprovalNotifier, null);
     }
 
     @Autowired
     public AdminService(JpaNativeRepository jdbc, PasswordEncoder passwords, TokenService tokens,
                         RoleMasterService roleMaster,
                         @org.springframework.beans.factory.annotation.Value("${dse.workspace.path:}") String workspacePath,
-                        @org.springframework.beans.factory.annotation.Autowired(required = false) org.example.server.auth.RegistrationApprovalNotificationService regApprovalNotifier) {
+                        @org.springframework.beans.factory.annotation.Autowired(required = false) org.example.server.auth.RegistrationApprovalNotificationService regApprovalNotifier,
+                        @org.springframework.beans.factory.annotation.Autowired(required = false) org.example.server.licensing.LicenseVerifierService licenseVerifier) {
         this.jdbc = jdbc;
         this.passwords = passwords;
         this.tokens = tokens;
         this.roleMaster = roleMaster;
         this.workspacePath = workspacePath != null ? workspacePath.trim() : "";
         this.regApprovalNotifier = regApprovalNotifier;
+        this.licenseVerifier = licenseVerifier;
     }
 
     @PostConstruct
@@ -279,6 +288,10 @@ public class AdminService {
                 .toList();
     }
 
+    private boolean isModuleLicensedForMatrix(String module) {
+        return licenseVerifier == null || isSuperAdminCaller() || licenseVerifier.hasFeature(module);
+    }
+
     @Transactional(readOnly = true)
     public List<AdminDtos.PermissionDto> permissions(String role) {
         String code = role(role);
@@ -295,7 +308,10 @@ public class AdminService {
                             "FROM permissions p LEFT JOIN role_permission rp ON rp.permission_id=p.id " +
                             "AND UPPER(TRIM(COALESCE(rp.role_code,'')))='ADMIN' WHERE p.active=1 ORDER BY p.module_name,p.action_name",
                     (row, index) -> new AdminDtos.PermissionDto(row.getLong(1), row.getString(2), row.getString(3),
-                            row.getString(4), flag(row.getObject(5))));
+                            row.getString(4), flag(row.getObject(5))))
+                    .stream()
+                    .filter(dto -> isModuleLicensedForMatrix(dto.module()))
+                    .toList();
         }
         return jdbc.query("SELECT p.id,p.module_name,p.action_name,p.description,COALESCE(rp.allowed,0) " +
                         "FROM permissions p LEFT JOIN role_permission rp ON rp.permission_id=p.id " +
@@ -303,7 +319,10 @@ public class AdminService {
                         "LEFT JOIN role_permission arp ON arp.permission_id=p.id AND UPPER(TRIM(COALESCE(arp.role_code,'')))='ADMIN' " +
                         "WHERE p.active=1 AND COALESCE(arp.allowed,1)=1 ORDER BY p.module_name,p.action_name",
                 (row, index) -> new AdminDtos.PermissionDto(row.getLong(1), row.getString(2), row.getString(3),
-                        row.getString(4), flag(row.getObject(5))), code);
+                        row.getString(4), flag(row.getObject(5))), code)
+                .stream()
+                .filter(dto -> isModuleLicensedForMatrix(dto.module()))
+                .toList();
     }
 
     @Transactional
@@ -336,6 +355,19 @@ public class AdminService {
                     requested.keySet().stream().map(x -> "?").collect(java.util.stream.Collectors.joining(",")) + ")",
                     Long.class, requested.keySet().toArray());
             if (valid == null || valid != requested.size()) throw new IllegalArgumentException("One or more permissions are invalid or inactive. Refresh the Permission Matrix and try again.");
+        }
+        if (licenseVerifier != null && !isSuperAdminCaller() && !requested.isEmpty()) {
+            List<Map<String, Object>> modRows = jdbc.queryForList(
+                    "SELECT id, module_name FROM permissions WHERE id IN (" +
+                            requested.keySet().stream().map(x -> "?").collect(java.util.stream.Collectors.joining(",")) + ")",
+                    requested.keySet().toArray());
+            for (Map<String, Object> mr : modRows) {
+                Long pid = mr.get("id") instanceof Number n ? n.longValue() : null;
+                String mod = mr.get("module_name") == null ? "" : String.valueOf(mr.get("module_name"));
+                if (pid != null && Boolean.TRUE.equals(requested.get(pid)) && !licenseVerifier.hasFeature(mod)) {
+                    requested.put(pid, false);
+                }
+            }
         }
         jdbc.update("DELETE FROM role_permission WHERE UPPER(TRIM(COALESCE(role_code,'')))=?", code);
         for (var permission : requested.entrySet()) {
@@ -677,8 +709,35 @@ public class AdminService {
     @Transactional(readOnly = true)
     public List<AdminDtos.RegistrationRequestDto> registrations(String status) {
         String wanted=status==null||status.isBlank()?"PENDING_ADMIN_APPROVAL":status.trim().toUpperCase();
-        return jdbc.query("SELECT r.id,r.username,r.full_name,r.email,r.requested_role,r.email_verified,r.mfa_verified,r.status,CAST(r.requested_at AS text),COALESCE(u.username,''),CAST(r.reviewed_at AS text),COALESCE(r.rejection_reason,''),r.row_version FROM registration_request r LEFT JOIN users u ON u.id=r.reviewed_by WHERE r.status=? ORDER BY r.requested_at ASC",
-                (row,i)->new AdminDtos.RegistrationRequestDto(row.getLong(1),row.getString(2),row.getString(3),row.getString(4),row.getString(5),flag(row.getObject(6)),flag(row.getObject(7)),row.getString(8),row.getString(9),row.getString(10),row.getString(11),row.getString(12),row.getLong(13)),wanted);
+        String callerCompanyName = null;
+        String callerCompanyCode = null;
+        if (!isSuperAdminCaller() && CurrentUser.isSet()) {
+            try {
+                var callerRow = jdbc.queryForMap("SELECT COALESCE(company_name,'') company_name, COALESCE(company_code,'') company_code FROM users WHERE id=?", CurrentUser.require().id());
+                callerCompanyName = clean(String.valueOf(callerRow.get("company_name")));
+                callerCompanyCode = clean(String.valueOf(callerRow.get("company_code")));
+            } catch (Exception ignored) {}
+        }
+        List<AdminDtos.RegistrationRequestDto> all = jdbc.query(
+                "SELECT r.id,r.username,r.full_name,r.email,r.requested_role,r.email_verified,r.mfa_verified,r.status,CAST(r.requested_at AS text),COALESCE(u.username,''),CAST(r.reviewed_at AS text),COALESCE(r.rejection_reason,''),r.row_version,COALESCE(r.company_name,''),COALESCE(r.company_code,''),COALESCE(r.machine_id,''),COALESCE(r.notified_admins,'') FROM registration_request r LEFT JOIN users u ON u.id=r.reviewed_by WHERE r.status=? ORDER BY r.requested_at ASC",
+                (row,i)->new AdminDtos.RegistrationRequestDto(
+                        row.getLong(1),row.getString(2),row.getString(3),row.getString(4),row.getString(5),
+                        flag(row.getObject(6)),flag(row.getObject(7)),row.getString(8),row.getString(9),
+                        row.getString(10),row.getString(11),row.getString(12),row.getLong(13),
+                        row.getString(14)==null?"":row.getString(14),
+                        row.getString(15)==null?"":row.getString(15),
+                        row.getString(16)==null?"":row.getString(16),
+                        row.getString(17)==null?"":row.getString(17)),wanted);
+        if ((callerCompanyName == null || callerCompanyName.isBlank()) && (callerCompanyCode == null || callerCompanyCode.isBlank())) {
+            return all;
+        }
+        final String targetName = callerCompanyName == null ? "" : callerCompanyName;
+        final String targetCode = callerCompanyCode == null ? "" : callerCompanyCode;
+        return all.stream()
+                .filter(r -> (r.companyName().isBlank() && r.companyCode().isBlank())
+                        || (!targetCode.isBlank() && targetCode.equalsIgnoreCase(r.companyCode()))
+                        || (!targetName.isBlank() && targetName.equalsIgnoreCase(r.companyName())))
+                .toList();
     }
 
     @Transactional
@@ -696,7 +755,7 @@ public class AdminService {
 
     private AdminDtos.Ok approveRegistrationInternal(long id, String requestedRole, Long expectedRowVersion,
                                                      Integer actorId, String actorName, String channel) {
-        var row = jdbc.queryForMap("SELECT id,username,password_hash,full_name,email,COALESCE(phone,'') phone,requested_role,totp_secret_enc,email_verified,mfa_verified,status,row_version FROM registration_request WHERE id=? FOR UPDATE", id);
+        var row = jdbc.queryForMap("SELECT id,username,password_hash,full_name,email,COALESCE(phone,'') phone,requested_role,totp_secret_enc,email_verified,mfa_verified,status,row_version,COALESCE(company_name,'') company_name,COALESCE(company_code,'') company_code FROM registration_request WHERE id=? FOR UPDATE", id);
         long version = ((Number) row.get("row_version")).longValue();
         if (expectedRowVersion != null && expectedRowVersion != version) throw new ConcurrentEditException("Registration request");
         if (!"PENDING_ADMIN_APPROVAL".equals(String.valueOf(row.get("status")))) throw new IllegalArgumentException("Registration request has already been processed");
@@ -706,20 +765,22 @@ public class AdminService {
         if ("ADMIN".equals(assigned) || "SUPER_ADMIN".equals(assigned)) throw new SecurityException("Administrator accounts cannot be created from self-registration. Use User Management.");
         var role = roleMaster.requireActive(assigned);
         String username = String.valueOf(row.get("username")), fullName = clean(String.valueOf(row.get("full_name"))), email = clean(String.valueOf(row.get("email"))), phone = clean(String.valueOf(row.get("phone")));
+        String regCompanyName = clean(String.valueOf(row.get("company_name")));
+        String regCompanyCode = clean(String.valueOf(row.get("company_code")));
         Long duplicates = jdbc.queryForObject("SELECT COUNT(*) FROM users WHERE LOWER(username)=LOWER(?) OR LOWER(COALESCE(email,''))=LOWER(?)", Long.class, username, email);
         if (duplicates != null && duplicates > 0) throw new IllegalArgumentException("Username or email is already registered");
         boolean approvedMfa = effectiveMfa(role.code(), true);
-        Integer userId = jdbc.queryForObject("INSERT INTO users(username,password,full_name,role,email,phone,active,locked,mfa_enabled,access_level,totp_secret_enc,approval_status,row_version) VALUES(?,?,?,?,?,?,1,0,?,'STANDARD',?,'APPROVED',0) RETURNING id",
-                Integer.class, username, String.valueOf(row.get("password_hash")), fullName, role.code(), email, phone, approvedMfa ? 1 : 0, String.valueOf(row.get("totp_secret_enc")));
+        Integer userId = jdbc.queryForObject("INSERT INTO users(username,password,full_name,role,email,phone,active,locked,mfa_enabled,access_level,totp_secret_enc,approval_status,company_name,company_code,row_version) VALUES(?,?,?,?,?,?,1,0,?,'STANDARD',?,'APPROVED',?,?,0) RETURNING id",
+                Integer.class, username, String.valueOf(row.get("password_hash")), fullName, role.code(), email, phone, approvedMfa ? 1 : 0, String.valueOf(row.get("totp_secret_enc")), regCompanyName, regCompanyCode);
         String actorLabel = (actorName == null || actorName.isBlank()) ? "Company Admin" : actorName.trim();
         jdbc.update("UPDATE registration_request SET status='APPROVED',reviewed_by=?,reviewed_at=CURRENT_TIMESTAMP,rejection_reason=NULL,row_version=row_version+1 WHERE id=?", actorId, id);
         jdbc.update("INSERT INTO activity_log(entity_type,entity_id,action,detail,created_by,created_at) VALUES('USER',?,?,?,?,?)",
-                userId, "REGISTRATION_APPROVED", "Self-registration approved via " + channel + " with role " + role.code(), actorLabel, BusinessClock.nowUtcText());
+                userId, "REGISTRATION_APPROVED", "Self-registration approved via " + channel + " with role " + role.code() + (regCompanyName == null || regCompanyName.isBlank() ? "" : " (" + regCompanyName + ")"), actorLabel, BusinessClock.nowUtcText());
         markRegistrationAlertsProcessed(id, "APPROVED", actorId, actorLabel, channel);
         if (regApprovalNotifier != null) {
             String mfaLabel = approvedMfa ? "Password + Authenticator MFA Required" : "Password Only (Per Company MFA Policy)";
             regApprovalNotifier.scheduleUserDecisionNotification(new org.example.server.auth.RegistrationApprovalNotificationService.UserDecisionEvent(
-                    id, true, fullName, username, email, phone, origRequested, role.displayName(), mfaLabel, actorLabel, ""));
+                    id, true, fullName, username, email, phone, origRequested, role.displayName(), mfaLabel, actorLabel, "", channel, regCompanyName, regCompanyCode));
         }
         return new AdminDtos.Ok(true, approvedMfa
                 ? "Registration approved. The user can now sign in with password + authenticator."
@@ -741,7 +802,7 @@ public class AdminService {
 
     private AdminDtos.Ok rejectRegistrationInternal(long id, String rawReason, Long expectedRowVersion,
                                                     Integer actorId, String actorName, String channel) {
-        var row = jdbc.queryForMap("SELECT username,COALESCE(full_name,'') full_name,COALESCE(email,'') email,COALESCE(phone,'') phone,COALESCE(requested_role,'') requested_role,status,row_version FROM registration_request WHERE id=? FOR UPDATE", id);
+        var row = jdbc.queryForMap("SELECT username,COALESCE(full_name,'') full_name,COALESCE(email,'') email,COALESCE(phone,'') phone,COALESCE(requested_role,'') requested_role,status,row_version,COALESCE(company_name,'') company_name,COALESCE(company_code,'') company_code FROM registration_request WHERE id=? FOR UPDATE", id);
         long version = ((Number) row.get("row_version")).longValue();
         if (expectedRowVersion != null && expectedRowVersion != version) throw new ConcurrentEditException("Registration request");
         if (!"PENDING_ADMIN_APPROVAL".equals(String.valueOf(row.get("status")))) throw new IllegalArgumentException("Registration request has already been processed");
@@ -756,7 +817,8 @@ public class AdminService {
                     id, false, clean(String.valueOf(row.get("full_name"))), String.valueOf(row.get("username")),
                     clean(String.valueOf(row.get("email"))), clean(String.valueOf(row.get("phone"))),
                     clean(String.valueOf(row.get("requested_role"))), "", "", actorLabel,
-                    reason.isBlank() ? "No specific remarks recorded." : reason));
+                    reason.isBlank() ? "No specific remarks recorded." : reason, channel,
+                    clean(String.valueOf(row.get("company_name"))), clean(String.valueOf(row.get("company_code")))));
         }
         return new AdminDtos.Ok(true, "Registration rejected");
     }

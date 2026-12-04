@@ -167,6 +167,8 @@ public final class BrandImagePresenter {
             bgView.setPreserveRatio(false);
             bgView.setSmooth(true);
             bgView.setMouseTransparent(true);
+            bgView.setCache(true);
+            bgView.setCacheHint(javafx.scene.CacheHint.SPEED);
 
             scrim = new Region();
             scrim.getStyleClass().add("erp-panel-bg-scrim");
@@ -177,6 +179,8 @@ public final class BrandImagePresenter {
             layer.getStyleClass().add("erp-panel-bg-layer");
             layer.setMouseTransparent(true);
             layer.setManaged(false);
+            layer.setCache(true);
+            layer.setCacheHint(javafx.scene.CacheHint.SPEED);
 
             Rectangle clip = new Rectangle();
             clip.widthProperty().bind(host.widthProperty());

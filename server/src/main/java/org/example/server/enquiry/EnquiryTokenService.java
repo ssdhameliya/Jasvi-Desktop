@@ -1,5 +1,8 @@
 package org.example.server.enquiry;
 
+import org.example.server.security.TokenService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -7,6 +10,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.Locale;
 
@@ -18,19 +22,44 @@ import java.util.Locale;
 public class EnquiryTokenService {
     private static final String HMAC_ALGORITHM = "HmacSHA256";
     private final byte[] signingKey;
+    private final TokenService tokenService;
 
+    @Autowired
     public EnquiryTokenService(
-            @Value("${dse.enquiry.view-secret:jasvi-erp-enquiry-mobile-view-salt-v11-2026}") String secret) {
-        String resolved = (secret == null || secret.isBlank())
-                ? "jasvi-erp-enquiry-mobile-view-salt-v11-2026"
-                : secret.trim();
-        this.signingKey = resolved.getBytes(StandardCharsets.UTF_8);
+            @Value("${dse.enquiry.view-secret:}") String secret,
+            ObjectProvider<TokenService> tokenServiceProvider) {
+        this.tokenService = tokenServiceProvider != null ? tokenServiceProvider.getIfAvailable() : null;
+        if (secret != null && !secret.isBlank()) {
+            this.signingKey = secret.trim().getBytes(StandardCharsets.UTF_8);
+        } else if (this.tokenService != null) {
+            this.signingKey = null;
+        } else {
+            byte[] ephemeral = new byte[32];
+            new SecureRandom().nextBytes(ephemeral);
+            this.signingKey = ephemeral;
+        }
+    }
+
+    public EnquiryTokenService(String secret) {
+        this.tokenService = null;
+        if (secret != null && !secret.isBlank()) {
+            this.signingKey = secret.trim().getBytes(StandardCharsets.UTF_8);
+        } else {
+            byte[] ephemeral = new byte[32];
+            new SecureRandom().nextBytes(ephemeral);
+            this.signingKey = ephemeral;
+        }
     }
 
     public String generateToken(long enquiryId, String enquiryNo) {
         String cleanNo = enquiryNo == null ? "" : enquiryNo.trim().toUpperCase(Locale.ROOT);
         String payload = enquiryId + "|" + cleanNo;
         try {
+            if (signingKey == null && tokenService != null) {
+                String sig = tokenService.signPurposePayload("ENQUIRY_MOBILE_VIEW", payload);
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(sig.getBytes(StandardCharsets.UTF_8));
+                return HexFormat.of().formatHex(digest).substring(0, 32);
+            }
             Mac mac = Mac.getInstance(HMAC_ALGORITHM);
             mac.init(new SecretKeySpec(signingKey, HMAC_ALGORITHM));
             byte[] digest = mac.doFinal(payload.getBytes(StandardCharsets.UTF_8));

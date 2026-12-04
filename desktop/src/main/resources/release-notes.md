@@ -6,6 +6,11 @@
   - Strictly theme-synchronized for both **Light** (sapphire crystalline frosted glass) and **Dark** (cosmic obsidian glass rim-lighting) modes, coexisting cleanly with Settings-managed panel wallpapers (`BrandImagePresenter`), with zero controller color leaks and automatic lifecycle disposal on screen exit.
 - **Smooth Choreography & Splash Progress Transitions (`SplashController.java`, `LoginController.java`, `SetupWizardController.java`, `light-theme.css`, `dark-theme.css`)**:
   - Added staggered entrance animations (`Fade` + cubic-ease lift), smooth `Timeline`-interpolated Splash progress bar fill + active stage row highlight pulse, and fluid cross-fade/slide panel swaps for **Login ↔ Forgot Password**, **MFA OTP reveal**, and **Setup Wizard** steps.
+  - Added software-pipeline safe mode (`prism.order=sw` detection in `Auth3dMotionSupport.java`), static cached aurora backdrops, panel wallpaper `CacheHint.SPEED` caching (`BrandImagePresenter.java`), and a per-keystroke focus-rewire guard (`LoginController.java`) so typing remains instant across Login, Registration, Reset Password, Email Settings, and Setup Wizard screens.
+- **Company-Scoped User Registration, Company Codes & Cross-Node Visibility (`V11_0_104`, `AuthService.java`, `RegistrationApprovalNotificationService.java`, `ClientRegistryService.java`, `RegistrationController.java`, `RegistrationApprovalsController.java`, `ClientRegistryController.java`)**:
+  - Added auto-generated unique `Company Code` support (`PREFIX-###`), automatic single-company lock vs multi-company `Company Code` resolution (`GET /api/auth/registration/resolve-company`), strict Company Admin approval routing, `SUPER_ADMIN` cross-company filterable approval queues, and live pending-registration visibility relayed from local nodes via client heartbeats.
+- **Ed25519 Licensing Security Hardening & Key Rotation (`Ed25519CryptoUtil.java`, `ClientRegistryService.java`, `SecurityHardeningRegressionTest.java`)**:
+  - Removed hardcoded private signing keys from source, enforced external `JASVI_LICENSE_PRIVATE_KEY` / workspace key storage, rotated `EMBEDDED_PUBLIC_KEY_BASE64`, and added security hardening regression tests.
 
 # What's New in DSE ERP v11.0.90
 

@@ -13,13 +13,16 @@ import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import org.example.api.ApiRuntime;
 import org.example.api.ApiSession;
 import org.example.api.licensing.LicenseApiClient;
 import org.example.shared.licensing.HardwareFingerprintUtil;
+import org.example.util.AdminReviewTrackerPane;
 import org.example.util.AppDialogRenderer;
+import org.example.util.Auth3dMotionSupport;
 import org.example.util.BusinessClock;
 import org.example.util.AppDialogService;
 import org.example.util.DocumentInspectionScaffold;
@@ -63,6 +66,7 @@ public class LicenseRenewalDialogController {
     @FXML private Label lblDaysRemaining;
 
     @FXML private Button btnSelfActivateNow;
+    @FXML private Button btnTrackPendingRequest;
     @FXML private Button btnCloudRefresh;
     @FXML private Button btnSendEmailLead;
     @FXML private Button btnSendWhatsAppLead;
@@ -72,11 +76,26 @@ public class LicenseRenewalDialogController {
     @FXML private TextArea txtRawLicensePayload;
     @FXML private Button btnApplyActivation;
     @FXML private Button btnClose;
+    @FXML private ScrollPane licenseFormScroll;
+    @FXML private ScrollPane licenseReviewTrackerScroll;
+    @FXML private VBox licenseReviewTrackerHost;
 
     private final LicenseApiClient api = new LicenseApiClient();
     private final ObjectMapper json = ApiRuntime.JSON;
+    private final AdminReviewTrackerPane licenseReviewTracker = new AdminReviewTrackerPane();
     private volatile LicenseApiClient.LicenseStatusDto currentStatusDto;
+    private LicenseApiClient.LicenseStatusDto baselineStatusDto;
     private Dialog<?> hostDialog;
+    private String trackedRequestedTier = "GOLD";
+    private String trackedCompanyName = "";
+    private String trackedUtrReference = "";
+    private String trackedLeadId = "";
+    private String trackedLeadState = "PENDING";
+    private String trackedRejectionReason = "";
+    private String trackedRequestChannel = "Online License Request";
+    private String trackedSubmittedAt = "";
+    private volatile boolean pollingLicenseCloud;
+    private Thread licensePollerThread;
     private String currentUpiUri = "";
     private String supportPhone = "";
     private String supportEmail = "";
@@ -106,6 +125,7 @@ public class LicenseRenewalDialogController {
         if (btnSendWhatsAppLead != null) UiActionIcons.apply(btnSendWhatsAppLead, "communication", "Send via WhatsApp");
         if (btnRegisterOnlineLead != null) UiActionIcons.apply(btnRegisterOnlineLead, "link", "Register Online");
         if (btnCloudRefresh != null) UiActionIcons.apply(btnCloudRefresh, "refresh", "Sync Cloud License");
+        if (btnTrackPendingRequest != null) UiActionIcons.apply(btnTrackPendingRequest, "refresh", "Track Pending Super Admin Review");
         if (btnSelfActivateNow != null) UiActionIcons.apply(btnSelfActivateNow, "security", "Activate Locally");
         if (btnBrowseLicenseFile != null) UiActionIcons.apply(btnBrowseLicenseFile, "folder", "Browse License File");
         if (btnCopyUpiUri != null) UiActionIcons.apply(btnCopyUpiUri, "copy", "Copy UPI Payment String");
@@ -118,8 +138,15 @@ public class LicenseRenewalDialogController {
                 }
             });
         }
+        if (licenseReviewTrackerHost != null) {
+            licenseReviewTracker.setOnPrimaryAction(this::handleClose);
+            licenseReviewTracker.setOnCheckNowAction(() -> pollLicenseCloudOnce(true));
+            licenseReviewTracker.setOnSecondaryBackAction(this::leaveLicenseReviewTracker);
+            licenseReviewTrackerHost.getChildren().setAll(licenseReviewTracker);
+        }
         loadCatalogAsync();
         refreshStatus();
+        probePendingLeadAsync();
     }
 
     static String validatePurchaseRequestSelection(LicenseApiClient.LicenseStatusDto statusDto,
@@ -475,13 +502,12 @@ public class LicenseRenewalDialogController {
             } else {
                 throw new UnsupportedOperationException("Desktop mail and browse actions are unsupported.");
             }
+            enterLicenseReviewTracker("Email Activation Request Sent", company, selectedTierForRequest(), "", "", false);
         } catch (Exception ex) {
             ClipboardContent content = new ClipboardContent();
             content.putString("To: " + targetEmail + "\nSubject: " + subject + "\n\n" + body);
             Clipboard.getSystemClipboard().setContent(content);
-            AppDialogService.info(btnSendEmailLead != null ? btnSendEmailLead : txtMachineId,
-                    "Email Draft Copied",
-                    "License request copied to clipboard!\n\nPlease email this request to: " + targetEmail);
+            enterLicenseReviewTracker("Email Request Copied for Support (" + targetEmail + ")", company, selectedTierForRequest(), "", "", false);
         }
     }
 
@@ -505,6 +531,7 @@ public class LicenseRenewalDialogController {
             if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
                 java.awt.Desktop.getDesktop().browse(java.net.URI.create(url));
             }
+            enterLicenseReviewTracker("WhatsApp License Request Opened", company, selectedTierForRequest(), "", "", false);
         } catch (Exception ex) {
             AppDialogService.error(btnClose, "WhatsApp Error", "Could not open browser", ex.getMessage());
         }
@@ -580,7 +607,15 @@ public class LicenseRenewalDialogController {
             UiTaskExecutor.submitAction(
                     "submit-lead",
                     () -> api.selfRegister(req),
-                    res -> AppDialogService.success(btnClose, "Submitted", "Registration sent to Jasvi Support! We will review and activate your license shortly."),
+                    res -> {
+                        String leadId = res != null && res.get("leadId") != null ? String.valueOf(res.get("leadId")) : "";
+                        enterLicenseReviewTracker("Online Activation Lead Submitted",
+                                String.valueOf(req.getOrDefault("companyName", "")),
+                                chosenTier,
+                                "",
+                                leadId,
+                                true);
+                    },
                     err -> AppDialogService.error(btnClose, "Submission Failed", "Could not submit lead", err.getMessage())
             );
         });
@@ -640,8 +675,13 @@ public class LicenseRenewalDialogController {
                 () -> api.selfRegister(req),
                 res -> {
                     if (txtUtrReference != null) txtUtrReference.clear();
-                    AppDialogService.success(btnClose, "UTR Submitted",
-                            "Payment reference " + utr + " recorded! Your renewal request has been logged for cloud verification.");
+                    String leadId = res != null && res.get("leadId") != null ? String.valueOf(res.get("leadId")) : "";
+                    enterLicenseReviewTracker("UPI Payment Proof (UTR) Submitted",
+                            company,
+                            tier,
+                            utr,
+                            leadId,
+                            true);
                 },
                 err -> AppDialogService.error(btnClose, "UTR Submission Failed", "Could not submit payment reference", err.getMessage())
         );
@@ -845,10 +885,14 @@ public class LicenseRenewalDialogController {
 
     public void setHostDialog(Dialog<?> hostDialog) {
         this.hostDialog = hostDialog;
+        if (hostDialog != null) {
+            hostDialog.setOnHidden(e -> stopLicensePoller());
+        }
     }
 
     @FXML
     private void handleClose() {
+        stopLicensePoller();
         if (hostDialog != null) {
             hostDialog.close();
             return;
@@ -856,6 +900,369 @@ public class LicenseRenewalDialogController {
         if (btnApplyActivation != null && btnApplyActivation.getScene() != null && btnApplyActivation.getScene().getWindow() != null) {
             btnApplyActivation.getScene().getWindow().hide();
         }
+    }
+
+    @FXML
+    private void handleOpenPendingReviewTracker() {
+        if ("REJECTED".equalsIgnoreCase(trackedLeadState)) {
+            if (licenseReviewTrackerScroll == null || licenseFormScroll == null) {
+                AppDialogService.warning(btnClose, "Request Declined",
+                        trackedRejectionReason.isBlank()
+                                ? "Your previous cloud request was declined by Super Admin."
+                                : trackedRejectionReason);
+                return;
+            }
+            if (btnApplyActivation != null) {
+                btnApplyActivation.setVisible(false);
+                btnApplyActivation.setManaged(false);
+            }
+            renderLicenseTracker(
+                    AdminReviewTrackerPane.ReviewState.REJECTED,
+                    currentStatusDto,
+                    true,
+                    "Previous request was declined by Super Admin. Go back to submit a new UTR / request."
+            );
+            Auth3dMotionSupport.transitionPanels(licenseFormScroll, licenseReviewTrackerScroll);
+            return;
+        }
+        enterLicenseReviewTracker(
+                trackedRequestChannel,
+                trackedCompanyName,
+                trackedRequestedTier,
+                trackedUtrReference,
+                trackedLeadId,
+                true
+        );
+    }
+
+    private String selectedTierForRequest() {
+        PlanOption selectedPlan = cmbPlanChoice != null ? cmbPlanChoice.getValue() : null;
+        if (selectedPlan != null && selectedPlan.tier() != null && !selectedPlan.tier().isBlank()) {
+            return selectedPlan.tier().trim().toUpperCase(java.util.Locale.ROOT);
+        }
+        return (lblTier != null && !lblTier.getText().isBlank() && !"-".equals(lblTier.getText()))
+                ? lblTier.getText().trim().toUpperCase(java.util.Locale.ROOT)
+                : "GOLD";
+    }
+
+    private void probePendingLeadAsync() {
+        String machineId = HardwareFingerprintUtil.getDisplayMachineId();
+        UiTaskExecutor.submitLatest(
+                "probe-pending-license-lead",
+                () -> api.checkLead(machineId, true),
+                lead -> {
+                    if (lead == null) return;
+                    String leadStatus = String.valueOf(lead.getOrDefault("leadStatus",
+                            lead.getOrDefault("status", ""))).trim().toUpperCase(java.util.Locale.ROOT);
+                    if ("PENDING".equals(leadStatus) || "REJECTED".equals(leadStatus)) {
+                        trackedLeadState = leadStatus;
+                        trackedLeadId = lead.get("leadId") != null ? String.valueOf(lead.get("leadId")) : "";
+                        trackedRequestedTier = String.valueOf(lead.getOrDefault("requestedTier", selectedTierForRequest())).trim();
+                        trackedCompanyName = String.valueOf(lead.getOrDefault("companyName", "")).trim();
+                        trackedUtrReference = String.valueOf(lead.getOrDefault("utrReference", "")).trim();
+                        Object rawReason = lead.get("rejectionReason");
+                        trackedRejectionReason = (rawReason != null && !"null".equalsIgnoreCase(rawReason.toString()))
+                                ? rawReason.toString().trim() : "";
+                        trackedRequestChannel = "REJECTED".equals(leadStatus)
+                                ? "Previous Request Declined by Super Admin"
+                                : (!trackedUtrReference.isBlank()
+                                        ? "UPI Payment Proof (UTR) Pending Review"
+                                        : "Online Subscription Request Pending Review");
+                        if (btnTrackPendingRequest != null) {
+                            btnTrackPendingRequest.setText("REJECTED".equals(leadStatus)
+                                    ? "View Super Admin Decision (Declined)"
+                                    : "Track Pending Super Admin Review");
+                            btnTrackPendingRequest.setVisible(true);
+                            btnTrackPendingRequest.setManaged(true);
+                        }
+                    }
+                },
+                err -> { }
+        );
+    }
+
+    private void enterLicenseReviewTracker(
+            String channelLabel,
+            String companyName,
+            String requestedTier,
+            String utrReference,
+            String leadId,
+            boolean alertRelayedToSupport
+    ) {
+        if (licenseReviewTrackerScroll == null || licenseFormScroll == null) {
+            AppDialogService.success(btnClose, "Submitted", channelLabel + ". Click 'Sync Cloud License' once approved.");
+            return;
+        }
+        this.baselineStatusDto = currentStatusDto;
+        this.trackedLeadState = "PENDING";
+        this.trackedRejectionReason = "";
+        this.trackedRequestChannel = channelLabel != null ? channelLabel : "License Request Submitted";
+        this.trackedCompanyName = companyName != null ? companyName.trim() : "";
+        this.trackedRequestedTier = (requestedTier == null || requestedTier.isBlank()) ? selectedTierForRequest() : requestedTier.trim().toUpperCase(java.util.Locale.ROOT);
+        this.trackedUtrReference = utrReference != null ? utrReference.trim() : "";
+        this.trackedLeadId = leadId != null ? leadId.trim() : "";
+        this.trackedSubmittedAt = BusinessClock.formatTimestamp(java.time.Instant.now());
+
+        if (btnTrackPendingRequest != null) {
+            btnTrackPendingRequest.setVisible(true);
+            btnTrackPendingRequest.setManaged(true);
+        }
+        if (btnApplyActivation != null) {
+            btnApplyActivation.setVisible(false);
+            btnApplyActivation.setManaged(false);
+        }
+
+        renderLicenseTracker(
+                AdminReviewTrackerPane.ReviewState.PENDING,
+                currentStatusDto,
+                alertRelayedToSupport,
+                "Auto-checking Jasvi Cloud every 10 seconds for Super Admin activation..."
+        );
+        Auth3dMotionSupport.transitionPanels(licenseFormScroll, licenseReviewTrackerScroll);
+        startLicensePoller();
+    }
+
+    private void leaveLicenseReviewTracker() {
+        stopLicensePoller();
+        if (btnApplyActivation != null) {
+            btnApplyActivation.setVisible(true);
+            btnApplyActivation.setManaged(true);
+        }
+        if (licenseReviewTrackerScroll != null && licenseFormScroll != null) {
+            Auth3dMotionSupport.transitionPanels(licenseReviewTrackerScroll, licenseFormScroll);
+        }
+    }
+
+    static boolean hasLicenseActivatedOrUpgraded(
+            LicenseApiClient.LicenseStatusDto baseline,
+            LicenseApiClient.LicenseStatusDto latest,
+            String requestedTier
+    ) {
+        if (latest == null || !latest.isWriteAllowed()) {
+            return false;
+        }
+        if (baseline == null || !baseline.isWriteAllowed()) {
+            return true;
+        }
+        String baseKey = baseline.licenseKey() == null ? "" : baseline.licenseKey().trim();
+        String nextKey = latest.licenseKey() == null ? "" : latest.licenseKey().trim();
+        if (!baseKey.isEmpty() && !nextKey.isEmpty() && !baseKey.equals(nextKey)) {
+            return true;
+        }
+        String baseTier = baseline.tier() == null ? "" : baseline.tier().trim();
+        String nextTier = latest.tier() == null ? "" : latest.tier().trim();
+        String targetTier = requestedTier == null ? "" : requestedTier.trim();
+        if (!targetTier.isEmpty() && !baseTier.equalsIgnoreCase(targetTier) && nextTier.equalsIgnoreCase(targetTier)) {
+            return true;
+        }
+        return latest.validUntil() != null
+                && (baseline.validUntil() == null || latest.validUntil().isAfter(baseline.validUntil()));
+    }
+
+    private void renderLicenseTracker(
+            AdminReviewTrackerPane.ReviewState overallState,
+            LicenseApiClient.LicenseStatusDto latestStatus,
+            boolean relayedToCloud,
+            String syncNote
+    ) {
+        String machineId = HardwareFingerprintUtil.getDisplayMachineId();
+        String activeTier = latestStatus != null && latestStatus.tier() != null ? latestStatus.tier() : trackedRequestedTier;
+        String validUntilText = "-";
+        if (latestStatus != null && latestStatus.validUntil() != null) {
+            try {
+                validUntilText = BusinessClock.formatDate(
+                        latestStatus.validUntil().atZone(java.time.ZoneId.systemDefault()).toLocalDate());
+            } catch (Exception ignored) {
+                validUntilText = latestStatus.validUntil().toString();
+            }
+        }
+
+        String badge = switch (overallState) {
+            case PENDING -> "AWAITING SUPER ADMIN REVIEW";
+            case APPROVED -> "LICENSE ACTIVE & SYNCED";
+            case REJECTED -> "REQUEST NOT APPROVED";
+        };
+        String title = switch (overallState) {
+            case PENDING -> "Super Admin License Review in Progress";
+            case APPROVED -> "Subscription Activated on This Computer!";
+            case REJECTED -> "Activation Request Not Approved";
+        };
+        String subtitle = switch (overallState) {
+            case PENDING -> "Jasvi Support has received your request. This screen syncs automatically the moment Super Admin signs and approves your license.";
+            case APPROVED -> "Your signed " + activeTier + " license has been downloaded and verified automatically. No manual file import is needed.";
+            case REJECTED -> trackedRejectionReason.isBlank()
+                    ? "Your pending cloud activation request was marked declined by Super Admin. Please return to plans or contact Jasvi Support."
+                    : "Super Admin remarks: " + trackedRejectionReason;
+        };
+
+        String step3Title = relayedToCloud
+                ? "3. Relayed to Jasvi Cloud Licensing Team"
+                : "3. Direct Support Request Prepared";
+        String step3Detail = relayedToCloud
+                ? "Super Admin Email / WhatsApp alert dispatched for priority issuance."
+                : trackedRequestChannel + " — awaiting cloud license issuance.";
+
+        String step4Detail = switch (overallState) {
+            case PENDING -> "Polling cloud registry for signed " + trackedRequestedTier + " license...";
+            case APPROVED -> activeTier + " signed license active until " + validUntilText + ".";
+            case REJECTED -> "Request declined by Super Admin.";
+        };
+
+        var stages = java.util.List.of(
+                new AdminReviewTrackerPane.TrackerStage("1. Workstation Hardware Verified", "Terminal ID: " + machineId, AdminReviewTrackerPane.ReviewState.APPROVED),
+                new AdminReviewTrackerPane.TrackerStage("2. Subscription & Payment Request Logged", trackedRequestChannel + " • Plan: " + trackedRequestedTier, AdminReviewTrackerPane.ReviewState.APPROVED),
+                new AdminReviewTrackerPane.TrackerStage(step3Title, step3Detail, AdminReviewTrackerPane.ReviewState.APPROVED),
+                new AdminReviewTrackerPane.TrackerStage("4. Super Admin Approval & Cloud Auto-Sync", step4Detail, overallState)
+        );
+
+        var details = new java.util.ArrayList<AdminReviewTrackerPane.DetailRow>();
+        details.add(new AdminReviewTrackerPane.DetailRow("Terminal ID:", machineId));
+        if (!trackedCompanyName.isBlank()) details.add(new AdminReviewTrackerPane.DetailRow("Company:", trackedCompanyName));
+        details.add(new AdminReviewTrackerPane.DetailRow("Requested Plan:", trackedRequestedTier));
+        if (!trackedUtrReference.isBlank()) details.add(new AdminReviewTrackerPane.DetailRow("UTR / Ref No.:", trackedUtrReference));
+        if (!trackedLeadId.isBlank()) details.add(new AdminReviewTrackerPane.DetailRow("Request ID:", "#" + trackedLeadId));
+        if (!trackedSubmittedAt.isBlank()) details.add(new AdminReviewTrackerPane.DetailRow("Submitted At:", trackedSubmittedAt));
+        if (overallState == AdminReviewTrackerPane.ReviewState.REJECTED && !trackedRejectionReason.isBlank()) {
+            details.add(new AdminReviewTrackerPane.DetailRow("Remarks:", trackedRejectionReason));
+        }
+        if (overallState == AdminReviewTrackerPane.ReviewState.APPROVED && latestStatus != null) {
+            details.add(new AdminReviewTrackerPane.DetailRow("Active Plan Tier:", activeTier));
+            details.add(new AdminReviewTrackerPane.DetailRow("Valid Until:", validUntilText + " (" + latestStatus.daysRemaining() + " Days)"));
+        }
+
+        licenseReviewTracker.render(new AdminReviewTrackerPane.TrackerViewState(
+                overallState,
+                badge,
+                title,
+                subtitle,
+                syncNote,
+                stages,
+                details,
+                "Continue →",
+                overallState == AdminReviewTrackerPane.ReviewState.APPROVED,
+                "Sync Cloud License Now",
+                "← Back to Plans & Offline .jlic"
+        ));
+    }
+
+    private record LicensePollSnapshot(
+            Map<String, Object> refreshRes,
+            LicenseApiClient.LicenseStatusDto nextStatus,
+            Map<String, Object> leadMap
+    ) {}
+
+    private LicensePollSnapshot fetchLicensePollSnapshot(String machineId) {
+        Map<String, Object> refreshRes = Map.of();
+        try { refreshRes = api.cloudRefresh(); } catch (Exception ignored) {}
+        LicenseApiClient.LicenseStatusDto nextStatus = null;
+        try { nextStatus = api.getStatus(); } catch (Exception ignored) {}
+        Map<String, Object> leadMap = Map.of();
+        try { leadMap = api.checkLead(machineId, true); } catch (Exception ignored) {}
+        return new LicensePollSnapshot(refreshRes, nextStatus, leadMap);
+    }
+
+    private void pollLicenseCloudOnce(boolean manual) {
+        if (manual) {
+            licenseReviewTracker.setCheckBusy(true, "Syncing latest license status from Jasvi Cloud...");
+        }
+        String machineId = HardwareFingerprintUtil.getDisplayMachineId();
+        UiTaskExecutor.submitLatest(
+                "license-cloud-tracker-poll",
+                () -> fetchLicensePollSnapshot(machineId),
+                snap -> {
+                    licenseReviewTracker.setCheckBusy(false, null);
+                    handleLicensePollOutcome(snap.refreshRes(), snap.nextStatus(), snap.leadMap(), manual);
+                },
+                err -> licenseReviewTracker.setCheckBusy(false,
+                        "Offline or server unreachable — will keep retrying, or return to load an offline .jlic file.")
+        );
+    }
+
+    private void handleLicensePollOutcome(
+            Map<String, Object> refreshRes,
+            LicenseApiClient.LicenseStatusDto nextStatus,
+            Map<String, Object> leadMap,
+            boolean manual
+    ) {
+        if (nextStatus != null) {
+            applyStatus(nextStatus);
+        }
+        if (hasLicenseActivatedOrUpgraded(baselineStatusDto, nextStatus, trackedRequestedTier)) {
+            stopLicensePoller();
+            renderLicenseTracker(
+                    AdminReviewTrackerPane.ReviewState.APPROVED,
+                    nextStatus,
+                    true,
+                    "✓ License synced & active on this workstation! Click 'Continue →' to proceed."
+            );
+            return;
+        }
+        String leadState = String.valueOf(leadMap != null && leadMap.get("leadStatus") != null
+                ? leadMap.get("leadStatus")
+                : (refreshRes != null && refreshRes.get("leadStatus") != null ? refreshRes.get("leadStatus") : "")).trim().toUpperCase(java.util.Locale.ROOT);
+        if ("REJECTED".equals(leadState)) {
+            stopLicensePoller();
+            Object rawReason = leadMap != null ? leadMap.get("rejectionReason") : null;
+            if (rawReason == null && refreshRes != null) rawReason = refreshRes.get("rejectionReason");
+            trackedLeadState = "REJECTED";
+            trackedRejectionReason = (rawReason != null && !"null".equalsIgnoreCase(rawReason.toString()))
+                    ? rawReason.toString().trim() : "";
+            renderLicenseTracker(
+                    AdminReviewTrackerPane.ReviewState.REJECTED,
+                    nextStatus,
+                    true,
+                    "Request declined by Super Admin. Go back to review details or submit a corrected request."
+            );
+            return;
+        }
+        renderLicenseTracker(
+                AdminReviewTrackerPane.ReviewState.PENDING,
+                nextStatus,
+                true,
+                "Awaiting Super Admin approval • Last synced " + BusinessClock.formatTime(java.time.Instant.now())
+                        + (manual ? " (up to date)" : "")
+        );
+    }
+
+    private synchronized void startLicensePoller() {
+        stopLicensePoller();
+        pollingLicenseCloud = true;
+        String machineId = HardwareFingerprintUtil.getDisplayMachineId();
+        licensePollerThread = Thread.ofVirtual().name("license-cloud-sync-poller").start(() -> {
+            int checks = 0;
+            while (pollingLicenseCloud && checks < 120) {
+                try {
+                    Thread.sleep(10_000L);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                if (!pollingLicenseCloud) break;
+                try {
+                    LicensePollSnapshot snap = fetchLicensePollSnapshot(machineId);
+                    javafx.application.Platform.runLater(() ->
+                            handleLicensePollOutcome(snap.refreshRes(), snap.nextStatus(), snap.leadMap(), false));
+                    if (hasLicenseActivatedOrUpgraded(baselineStatusDto, snap.nextStatus(), trackedRequestedTier)) {
+                        break;
+                    }
+                    String leadState = String.valueOf(snap.leadMap() != null ? snap.leadMap().getOrDefault("leadStatus", "") : "");
+                    if ("REJECTED".equalsIgnoreCase(leadState.trim())) {
+                        break;
+                    }
+                } catch (Exception ignored) {}
+                checks++;
+            }
+            pollingLicenseCloud = false;
+        });
+    }
+
+    private synchronized void stopLicensePoller() {
+        pollingLicenseCloud = false;
+        if (licensePollerThread != null) {
+            licensePollerThread.interrupt();
+            licensePollerThread = null;
+        }
+        licenseReviewTracker.stopAnimations();
     }
 
     public static void show(javafx.stage.Window owner) {

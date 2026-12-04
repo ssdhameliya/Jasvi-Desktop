@@ -151,6 +151,19 @@ public class TokenService {
         return rows.stream().findFirst();
     }
 
+    /** Issues a compact purpose-scoped HMAC proof bound to the company signing key. */
+    @Transactional
+    public String signPurposePayload(String purpose, String payload) {
+        return SignedTokenCodec.signPurpose(purpose, payload, signingKey(true));
+    }
+
+    /** Verifies a compact purpose-scoped HMAC proof in constant time. */
+    @Transactional(readOnly = true)
+    public boolean verifyPurposeSignature(String purpose, String payload, String signature) {
+        byte[] key = signingKey(false);
+        return SignedTokenCodec.verifyPurpose(purpose, payload, signature, key);
+    }
+
     private Optional<Instant> tokenExpiry(String token) {
         byte[] key = signingKey(false);
         if (key == null) return Optional.empty();

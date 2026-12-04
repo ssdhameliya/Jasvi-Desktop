@@ -541,6 +541,16 @@ public class DashboardController implements ScreenLifecycle {
                         machineId, ver, isLogout ? 0 : 1, remoteUrl, companyName, users
                 );
 
+                if (!isLogout && resp != null && resp.get("features") != null) {
+                    String rawFeatures = String.valueOf(resp.get("features")).trim();
+                    if (!rawFeatures.isBlank() && !"null".equalsIgnoreCase(rawFeatures)) {
+                        var remoteSet = org.example.shared.PermissionCatalog.expandFeatureTokens(java.util.List.of(rawFeatures));
+                        if (!remoteSet.isEmpty() && !remoteSet.equals(org.example.service.PermissionService.getSubscribedFeatures())) {
+                            org.example.service.PermissionService.refresh();
+                        }
+                    }
+                }
+
                 if (!isLogout && resp != null && "BLOCKED".equalsIgnoreCase(String.valueOf(resp.get("status")))) {
                     javafx.application.Platform.runLater(() -> {
                         AppDialogService.error(

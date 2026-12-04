@@ -87,6 +87,28 @@ final class SignedTokenCodec {
         }
     }
 
+    static String signPurpose(String purpose, String payload, byte[] key) {
+        requireKey(key);
+        try {
+            byte[] input = (purpose + ":" + (payload == null ? "" : payload)).getBytes(StandardCharsets.UTF_8);
+            return ENCODER.encodeToString(hmac(input, key));
+        } catch (Exception failure) {
+            throw new IllegalStateException("Unable to sign security payload", failure);
+        }
+    }
+
+    static boolean verifyPurpose(String purpose, String payload, String signature, byte[] key) {
+        if (signature == null || signature.isBlank() || key == null || key.length < 32) return false;
+        try {
+            byte[] supplied = DECODER.decode(signature.trim());
+            byte[] input = (purpose + ":" + (payload == null ? "" : payload)).getBytes(StandardCharsets.UTF_8);
+            byte[] expected = hmac(input, key);
+            return MessageDigest.isEqual(expected, supplied);
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     private static byte[] hmac(byte[] payload, byte[] key) throws Exception {
         Mac mac = Mac.getInstance(HMAC_ALGORITHM);
         mac.init(new SecretKeySpec(key, HMAC_ALGORITHM));

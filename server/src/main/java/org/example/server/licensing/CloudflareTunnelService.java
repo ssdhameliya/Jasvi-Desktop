@@ -36,7 +36,14 @@ public class CloudflareTunnelService {
     private final AtomicReference<String> lastError = new AtomicReference<>(null);
     private int currentPort = 58080;
 
+    @org.springframework.beans.factory.annotation.Value("${dse.deployment.environment:LOCAL}")
+    private String deploymentEnvironment = "LOCAL";
+
     public synchronized Map<String, Object> startTunnel(int port) {
+        String env = deploymentEnvironment == null ? "LOCAL" : deploymentEnvironment.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("PROD".equals(env) || "PRODUCTION".equals(env) || "UAT".equals(env) || "STAGING".equals(env)) {
+            throw new IllegalStateException("Ad-hoc remote tunnels are disabled on cloud deployments (" + env + ").");
+        }
         if ("ONLINE".equals(status.get()) && currentProcess.get() != null && currentProcess.get().isAlive()) {
             return getStatus();
         }
@@ -161,24 +168,12 @@ public class CloudflareTunnelService {
         Path jasviBin = Path.of(userHome, ".jasvi", "bin", "cloudflared.exe");
         if (Files.isExecutable(jasviBin)) return jasviBin;
 
-        // 3. Check system PATH
-        try {
-            Process which = new ProcessBuilder("where.exe", "cloudflared").start();
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(which.getInputStream()))) {
-                String line = r.readLine();
-                if (line != null && !line.isBlank()) {
-                    Path sysPath = Path.of(line.trim());
-                    if (Files.exists(sysPath)) return sysPath;
-                }
-            }
-        } catch (Exception ignored) {}
-
-        // 4. Download single portable binary
+        // 3. Download official HTTPS binary to private .jasvi/bin (never execute arbitrary PATH binaries)
         try {
             log.info("[CloudflareTunnel] Downloading official portable cloudflared binary to: {}", jasviBin);
             Files.createDirectories(jasviBin.getParent());
             HttpClient client = HttpClient.newBuilder()
-                    .followRedirects(HttpClient.Redirect.ALWAYS)
+                    .followRedirects(HttpClient.Redirect.NORMAL)
                     .connectTimeout(Duration.ofSeconds(15))
                     .build();
 
@@ -187,16 +182,27 @@ public class CloudflareTunnelService {
                     .timeout(Duration.ofSeconds(60))
                     .build();
 
-            HttpResponse<InputStream> resp = client.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (resp.statusCode() == 200) {
-                try (InputStream in = resp.body()) {
-                    Files.copy(in, jasviBin, StandardCopyOption.REPLACE_EXISTING);
+            HttpResponse<byte[]> resp = client.send(req, HttpResponse.BodyHandlers.ofByteArray());
+            if (resp.statusCode() == 200 && resp.body() != null && resp.body().length > 1024 * 1024
+                    && resp.body()[0] == 'M' && resp.body()[1] == 'Z') {
+                String expectedSha = System.getenv("JASVI_CLOUDFLARED_SHA256");
+                if (expectedSha == null || expectedSha.isBlank()) {
+                    expectedSha = System.getProperty("jasvi.cloudflared.sha256", "");
                 }
+                if (!expectedSha.isBlank()) {
+                    byte[] digest = java.security.MessageDigest.getInstance("SHA-256").digest(resp.body());
+                    String actualSha = java.util.HexFormat.of().formatHex(digest);
+                    if (!actualSha.equalsIgnoreCase(expectedSha.trim())) {
+                        log.error("[CloudflareTunnel] Checksum mismatch for downloaded cloudflared binary.");
+                        return null;
+                    }
+                }
+                Files.write(jasviBin, resp.body());
                 jasviBin.toFile().setExecutable(true);
                 log.info("[CloudflareTunnel] Download complete ({} bytes)", Files.size(jasviBin));
                 return jasviBin;
             } else {
-                log.error("[CloudflareTunnel] Download failed with HTTP {}", resp.statusCode());
+                log.error("[CloudflareTunnel] Download failed or invalid executable payload (HTTP {})", resp.statusCode());
             }
         } catch (Exception e) {
             log.error("[CloudflareTunnel] Failed downloading cloudflared", e);

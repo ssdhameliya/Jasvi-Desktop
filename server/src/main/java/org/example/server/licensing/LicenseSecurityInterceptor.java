@@ -29,11 +29,14 @@ public class LicenseSecurityInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        String uri = request.getRequestURI();
-        if (uri.startsWith("/api/license") || uri.startsWith("/api/remote-access") || uri.startsWith("/api/auth") || uri.startsWith("/api/setup")
-                || uri.startsWith("/api/public/") || uri.startsWith("/public/")
-                || uri.startsWith("/actuator") || uri.startsWith("/api/health")
-                || uri.endsWith("/verify-gstin") || uri.startsWith("/api/support/search")) {
+        String path = request.getServletPath();
+        if (path == null || path.isBlank()) {
+            path = request.getRequestURI();
+        }
+        if (path != null && (path.startsWith("/api/license/") || path.startsWith("/api/auth/") || path.startsWith("/api/setup/")
+                || path.startsWith("/api/public/") || path.startsWith("/public/")
+                || path.equals("/api/health") || path.equals("/api/runtime/health")
+                || path.endsWith("/verify-gstin") || path.equals("/api/support/search"))) {
             return true;
         }
 

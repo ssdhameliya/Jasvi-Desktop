@@ -8,6 +8,7 @@ import org.example.server.persistence.JpaNativeRepository;
 import org.example.server.whatsapp.BusinessWhatsappService;
 import org.example.server.whatsapp.WahaDtos;
 import org.example.server.auth.SmtpMailService;
+import org.example.server.util.BusinessClock;
 import org.example.shared.licensing.LicenseHeartbeatSigner;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,7 +38,119 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ClientRegistryService {
 
     private static final Logger log = LoggerFactory.getLogger(ClientRegistryService.class);
-    private static final String DEFAULT_PRIV_KEY = "MC4CAQAwBQYDK2VwBCIEIOzrtL2IsC8IKub6TbLVTvXk4kw/FmOmeA0UUEnHFvCA";
+
+    private static volatile String springConfiguredWorkspacePath = "";
+    private static volatile String springConfiguredPrivateKeyFile = "";
+
+    public record SigningKeyDescriptor(boolean configured, String source, boolean editable, String storageHint) {}
+
+    public static Optional<String> tryResolveConfiguredPrivateKey() {
+        return tryResolveConfiguredPrivateKey(springConfiguredWorkspacePath, springConfiguredPrivateKeyFile)
+                .map(ResolvedKey::privateKeyBase64);
+    }
+
+    private static final String MISSING_SIGNING_KEY_MSG =
+            "JASVI_LICENSE_PRIVATE_KEY is not configured on this server. "
+                    + "Open Client Registry -> Tab 3 (Subscription Plans & Commercial Settings) -> Commercial & Platform Security Settings (local), "
+                    + "or set JASVI_LICENSE_PRIVATE_KEY (server env).";
+
+    public static String resolveConfiguredPrivateKey() {
+        return tryResolveConfiguredPrivateKey()
+                .orElseThrow(() -> new IllegalStateException(MISSING_SIGNING_KEY_MSG));
+    }
+
+    static Optional<ResolvedKey> tryResolveConfiguredPrivateKey(String explicitWorkspace, String explicitKeyFile) {
+        String envKey = System.getenv("JASVI_LICENSE_PRIVATE_KEY");
+        if (envKey != null && !envKey.isBlank()) {
+            return Optional.of(new ResolvedKey(normalizeBase64Key(envKey), "ENV"));
+        }
+        String propKey = System.getProperty("jasvi.license.private-key");
+        if (propKey != null && !propKey.isBlank()) {
+            return Optional.of(new ResolvedKey(normalizeBase64Key(propKey), "JVM_PROPERTY"));
+        }
+        for (String candidateFile : List.of(
+                explicitKeyFile != null ? explicitKeyFile : "",
+                Optional.ofNullable(System.getenv("JASVI_LICENSE_PRIVATE_KEY_FILE")).orElse(""),
+                System.getProperty("jasvi.license.private-key-file", "")
+        )) {
+            if (!candidateFile.isBlank()) {
+                Optional<String> loaded = readSigningKeyFile(java.nio.file.Path.of(candidateFile.trim()));
+                if (loaded.isPresent()) {
+                    return Optional.of(new ResolvedKey(loaded.get(), "KEY_FILE"));
+                }
+            }
+        }
+        java.nio.file.Path localFile = resolveWorkspaceSigningKeyPath(explicitWorkspace);
+        if (localFile != null) {
+            Optional<String> loaded = readSigningKeyFile(localFile);
+            if (loaded.isPresent()) {
+                return Optional.of(new ResolvedKey(loaded.get(), "LOCAL_FILE"));
+            }
+        }
+        return Optional.empty();
+    }
+
+    private record ResolvedKey(String privateKeyBase64, String source) {}
+
+    private static String normalizeBase64Key(String raw) {
+        return raw == null ? "" : raw.replaceAll("\\s+", "").trim();
+    }
+
+    private static Optional<String> readSigningKeyFile(java.nio.file.Path path) {
+        try {
+            if (path == null || !java.nio.file.Files.isRegularFile(path)) return Optional.empty();
+            String content = normalizeBase64Key(java.nio.file.Files.readString(path, StandardCharsets.UTF_8));
+            return content.isBlank() ? Optional.empty() : Optional.of(content);
+        } catch (Exception ignored) {
+            return Optional.empty();
+        }
+    }
+
+    static java.nio.file.Path resolveWorkspaceSigningKeyPath(String explicitWorkspace) {
+        for (String ws : List.of(
+                explicitWorkspace != null ? explicitWorkspace : "",
+                springConfiguredWorkspacePath != null ? springConfiguredWorkspacePath : "",
+                System.getProperty("dse.workspace.path", ""),
+                Optional.ofNullable(System.getenv("DSE_WORKSPACE_PATH")).orElse("")
+        )) {
+            if (!ws.isBlank()) {
+                return java.nio.file.Path.of(ws.trim()).toAbsolutePath().normalize()
+                        .resolve("Config")
+                        .resolve("master-license-signing.key");
+            }
+        }
+        for (String cfgFile : List.of(
+                System.getProperty("dse.smtp.config-file", ""),
+                Optional.ofNullable(System.getenv("DSE_SMTP_CONFIG_FILE")).orElse("")
+        )) {
+            if (!cfgFile.isBlank()) {
+                java.nio.file.Path parent = java.nio.file.Path.of(cfgFile.trim()).toAbsolutePath().normalize().getParent();
+                if (parent != null) {
+                    return parent.resolve("master-license-signing.key");
+                }
+            }
+        }
+        return null;
+    }
+
+    @Value("${dse.workspace.path:}")
+    void setConfiguredWorkspacePath(String workspacePath) {
+        this.configuredWorkspacePath = workspacePath != null ? workspacePath.trim() : "";
+        if (!this.configuredWorkspacePath.isBlank()) {
+            springConfiguredWorkspacePath = this.configuredWorkspacePath;
+        }
+    }
+
+    @Value("${jasvi.license.private-key-file:}")
+    void setConfiguredPrivateKeyFile(String privateKeyFile) {
+        this.configuredPrivateKeyFile = privateKeyFile != null ? privateKeyFile.trim() : "";
+        if (!this.configuredPrivateKeyFile.isBlank()) {
+            springConfiguredPrivateKeyFile = this.configuredPrivateKeyFile;
+        }
+    }
+
+    private String configuredWorkspacePath = "";
+    private String configuredPrivateKeyFile = "";
 
     @Value("${dse.deployment.environment:LOCAL}")
     private String deploymentEnv = "LOCAL";
@@ -66,6 +179,55 @@ public class ClientRegistryService {
 
     @Autowired(required = false)
     private ObjectProvider<LicenseVerifierService> verifierProvider;
+
+    @Autowired(required = false)
+    private org.example.server.security.TokenService tokenService;
+
+    private static final java.util.regex.Pattern VALID_MACHINE_ID_PATTERN = java.util.regex.Pattern.compile("^[A-Z0-9]{8,64}$");
+
+    public static boolean isValidMachineId(String raw) {
+        if (raw == null || raw.isBlank()) return false;
+        String clean = raw.replace("-", "").trim().toUpperCase(Locale.ROOT);
+        return VALID_MACHINE_ID_PATTERN.matcher(clean).matches();
+    }
+
+    public String issueLeadToken(String rawMachine) {
+        if (!isValidMachineId(rawMachine)) return "";
+        String clean = rawMachine.replace("-", "").trim().toUpperCase(Locale.ROOT);
+        if (tokenService != null) {
+            try {
+                return tokenService.signPurposePayload("LEAD_STATUS", clean);
+            } catch (Exception ignored) {}
+        }
+        long ts = Instant.now().getEpochSecond();
+        return ts + "." + LicenseHeartbeatSigner.sign(clean, ts);
+    }
+
+    public boolean verifyLeadToken(String rawMachine, String token) {
+        if (!isValidMachineId(rawMachine) || token == null || token.isBlank()) return false;
+        String clean = rawMachine.replace("-", "").trim().toUpperCase(Locale.ROOT);
+        String trimmed = token.trim();
+        if (tokenService != null && !trimmed.contains(".")) {
+            try {
+                return tokenService.verifyPurposeSignature("LEAD_STATUS", clean, trimmed);
+            } catch (Exception ignored) {}
+        }
+        int dot = trimmed.indexOf('.');
+        if (dot > 0 && dot < trimmed.length() - 1) {
+            return LicenseHeartbeatSigner.verify(clean, trimmed.substring(0, dot), trimmed.substring(dot + 1));
+        }
+        return false;
+    }
+
+    private static String sha256Hex(String value) {
+        try {
+            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest((value == null ? "" : value).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (Exception e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
 
     private TransactionTemplate requiresNewTx;
 
@@ -171,7 +333,9 @@ public class ClientRegistryService {
                 "WHERE (t.machine_id = r.machine_id OR UPPER(TRIM(COALESCE(t.company_name, ''))) = UPPER(TRIM(COALESCE(r.company_name, '')))) " +
                 "AND t.work_date = CAST((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Kolkata') AS date) " +
                 "AND (COALESCE(t.total_seconds_today, 0) > 0 OR t.first_login_today IS NOT NULL)), 0) AS today_users_count, " +
-                "r.features, COALESCE(r.is_purchased, true) AS is_purchased, r.last_alert_sent_at, r.kicked_at, r.kick_reason " +
+                "r.features, COALESCE(r.is_purchased, true) AS is_purchased, r.last_alert_sent_at, r.kicked_at, r.kick_reason, " +
+                "COALESCE(r.company_code, '') AS company_code, COALESCE(r.pending_registrations_count, 0) AS pending_registrations_count, " +
+                "COALESCE(r.pending_registrations_summary, '') AS pending_registrations_summary " +
                 "FROM licensed_client_registry r WHERE 1=1 ");
         List<Object> params = new ArrayList<>();
 
@@ -189,7 +353,8 @@ public class ClientRegistryService {
 
         if (query != null && !query.isBlank()) {
             String q = "%" + query.trim().toLowerCase(Locale.ROOT) + "%";
-            sql.append("AND (LOWER(r.company_name) LIKE ? OR LOWER(r.machine_id) LIKE ? OR LOWER(r.contact_person) LIKE ? OR LOWER(r.phone) LIKE ?) ");
+            sql.append("AND (LOWER(r.company_name) LIKE ? OR LOWER(COALESCE(r.company_code, '')) LIKE ? OR LOWER(r.machine_id) LIKE ? OR LOWER(r.contact_person) LIKE ? OR LOWER(r.phone) LIKE ?) ");
+            params.add(q);
             params.add(q);
             params.add(q);
             params.add(q);
@@ -203,10 +368,12 @@ public class ClientRegistryService {
     @Transactional(readOnly = true)
     public Map<String, Object> getClientById(Long id) {
         List<Map<String, Object>> list = jdbc.queryForList(
-                "SELECT id, company_name, machine_id, contact_person, phone, email, " +
+                "SELECT id, company_name, COALESCE(company_code, '') AS company_code, machine_id, contact_person, phone, email, " +
                         "tier, max_users, annual_fee, issued_at, valid_until, status, license_payload_enc, notes, row_version, " +
                         "remote_url, last_heartbeat_at, client_version, active_users_count, features, " +
-                        "COALESCE(is_purchased, true) AS is_purchased, last_alert_sent_at, kicked_at, kick_reason " +
+                        "COALESCE(is_purchased, true) AS is_purchased, last_alert_sent_at, kicked_at, kick_reason, " +
+                        "COALESCE(pending_registrations_count, 0) AS pending_registrations_count, " +
+                        "COALESCE(pending_registrations_summary, '') AS pending_registrations_summary " +
                         "FROM licensed_client_registry WHERE id = ?", id
         );
         if (list.isEmpty()) {
@@ -259,6 +426,7 @@ public class ClientRegistryService {
 
         List<String> features = extractFeatures(req, tier);
         String featuresStr = String.join(",", features);
+        String companyCode = resolveOrGenerateCompanyCode(req.get("companyCode"), companyName, existingId);
 
         // Generate signed license payload
         String licenseKey = "JASVI-" + tier + "-" + (System.currentTimeMillis() % 1000000);
@@ -298,6 +466,7 @@ public class ClientRegistryService {
             jdbc.update(
                     "UPDATE licensed_client_registry SET " +
                             "company_name = ?, " +
+                            "company_code = ?, " +
                             "machine_id = ?, " +
                             "contact_person = ?, " +
                             "phone = ?, " +
@@ -322,6 +491,7 @@ public class ClientRegistryService {
                             "row_version = licensed_client_registry.row_version + 1 " +
                             "WHERE id = ?",
                     companyName,
+                    companyCode,
                     machineId,
                     contactPerson,
                     phone,
@@ -339,11 +509,12 @@ public class ClientRegistryService {
             );
         } else {
             jdbc.update(
-                    "INSERT INTO licensed_client_registry (company_name, machine_id, contact_person, phone, email, " +
+                    "INSERT INTO licensed_client_registry (company_name, company_code, machine_id, contact_person, phone, email, " +
                             "tier, max_users, annual_fee, issued_at, valid_until, status, is_purchased, license_payload_enc, notes, row_version, remote_url, features) " +
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, 'ACTIVE', ?, ?, ?, 1, ?, ?) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, 'ACTIVE', ?, ?, ?, 1, ?, ?) " +
                             "ON CONFLICT (machine_id) DO UPDATE SET " +
                             "company_name = EXCLUDED.company_name, " +
+                            "company_code = COALESCE(NULLIF(TRIM(licensed_client_registry.company_code), ''), EXCLUDED.company_code), " +
                             "contact_person = EXCLUDED.contact_person, " +
                             "phone = EXCLUDED.phone, " +
                             "email = EXCLUDED.email, " +
@@ -366,6 +537,7 @@ public class ClientRegistryService {
                             "features = EXCLUDED.features, " +
                             "row_version = licensed_client_registry.row_version + 1",
                     companyName,
+                    companyCode,
                     machineId,
                     contactPerson,
                     phone,
@@ -395,9 +567,9 @@ public class ClientRegistryService {
             String hostClean = HardwareFingerprintUtil.getDisplayMachineId().replace("-", "").toUpperCase(Locale.ROOT);
             if (machineId.equalsIgnoreCase(hostClean) || "JASVI INDUSTRIES".equalsIgnoreCase(companyName)) {
                 jdbc.update(
-                        "UPDATE app_license SET tier = ?, max_users = ?, valid_until = ?, features = ?, signature = ?, canonical_payload = ?, " +
+                        "UPDATE app_license SET tier = ?, max_users = ?, valid_until = ?, features = ?, company_code = COALESCE(NULLIF(?, ''), company_code), signature = ?, canonical_payload = ?, " +
                                 "last_verified_at = CURRENT_TIMESTAMP, status = 'ACTIVE' WHERE UPPER(TRIM(company_name)) = ?",
-                        tier, maxUsers, java.util.Date.from(resolvedValidUntil), featuresStr, signature, payload.toCanonicalString(),
+                        tier, maxUsers, java.util.Date.from(resolvedValidUntil), featuresStr, companyCode, signature, payload.toCanonicalString(),
                         companyName.toUpperCase(Locale.ROOT)
                 );
 
@@ -430,6 +602,45 @@ public class ClientRegistryService {
             rows = jdbc.queryForList("SELECT * FROM licensed_client_registry WHERE machine_id = ?", machineId);
         }
         return rows.isEmpty() ? getClients(null, "ALL").getFirst() : rows.getFirst();
+    }
+
+    String resolveOrGenerateCompanyCode(Object rawRequested, String companyName, Long existingId) {
+        String requested = rawRequested == null ? "" : String.valueOf(rawRequested).trim().toUpperCase(Locale.ROOT)
+                .replaceAll("[^A-Z0-9-]", "");
+        if (!requested.isBlank()) {
+            return requested.length() > 32 ? requested.substring(0, 32) : requested;
+        }
+        if (existingId != null) {
+            try {
+                List<String> existing = jdbc.query(
+                        "SELECT COALESCE(company_code, '') FROM licensed_client_registry WHERE id = ?",
+                        (rs, i) -> rs.getString(1), existingId
+                );
+                if (!existing.isEmpty() && existing.getFirst() != null && !existing.getFirst().isBlank()) {
+                    return existing.getFirst().trim();
+                }
+            } catch (Exception ignored) {}
+        }
+        String cleanSlug = (companyName == null ? "" : companyName).toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+        String prefix = cleanSlug.length() >= 4 ? cleanSlug.substring(0, 4) : (cleanSlug.isBlank() ? "CMP" : cleanSlug);
+        int seq = 1;
+        try {
+            Long maxId = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) + 1 FROM licensed_client_registry", Long.class);
+            if (maxId != null && maxId > 0) seq = maxId.intValue();
+        } catch (Exception ignored) {}
+        for (int attempt = 0; attempt < 50; attempt++) {
+            String candidate = String.format(Locale.ROOT, "%s-%03d", prefix, seq + attempt);
+            try {
+                Long dup = jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM licensed_client_registry WHERE UPPER(TRIM(COALESCE(company_code, ''))) = ?",
+                        Long.class, candidate
+                );
+                if (dup == null || dup == 0) return candidate;
+            } catch (Exception ignored) {
+                return candidate;
+            }
+        }
+        return prefix + "-" + (System.currentTimeMillis() % 10000);
     }
 
     @Transactional
@@ -769,13 +980,103 @@ public class ClientRegistryService {
 
     private String signPayload(LicensePayload payload) {
         try {
-            String envKey = System.getenv("JASVI_LICENSE_PRIVATE_KEY");
-            String keyBase64 = (envKey != null && !envKey.isBlank()) ? envKey.trim() : DEFAULT_PRIV_KEY;
+            String keyBase64 = resolveInstanceSigningKey();
             PrivateKey privateKey = Ed25519CryptoUtil.loadPrivateKey(keyBase64);
             return Ed25519CryptoUtil.signString(payload.toCanonicalString(), privateKey);
+        } catch (IllegalStateException e) {
+            throw e;
         } catch (Exception e) {
             throw new RuntimeException("Failed to sign license with master private key", e);
         }
+    }
+
+    private String resolveInstanceSigningKey() {
+        return tryResolveConfiguredPrivateKey(configuredWorkspacePath, configuredPrivateKeyFile)
+                .map(ResolvedKey::privateKeyBase64)
+                .orElseThrow(() -> new IllegalStateException(MISSING_SIGNING_KEY_MSG));
+    }
+
+    private boolean isCloudManagedEnvironment() {
+        String env = deploymentEnv != null ? deploymentEnv.trim().toUpperCase(Locale.ROOT) : "LOCAL";
+        return "PROD".equals(env) || "PRODUCTION".equals(env) || "UAT".equals(env) || "STAGING".equals(env);
+    }
+
+    public SigningKeyDescriptor getSigningKeyStatus() {
+        Optional<ResolvedKey> resolved = tryResolveConfiguredPrivateKey(configuredWorkspacePath, configuredPrivateKeyFile);
+        java.nio.file.Path localPath = resolveWorkspaceSigningKeyPath(configuredWorkspacePath);
+        boolean editable = !isCloudManagedEnvironment() && localPath != null;
+        String hint;
+        if (isCloudManagedEnvironment()) {
+            hint = "Cloud " + deploymentEnv + " server reads JASVI_LICENSE_PRIVATE_KEY from /etc/dse-erp/";
+        } else if (localPath != null) {
+            hint = localPath.toString();
+        } else {
+            hint = "Set JASVI_LICENSE_PRIVATE_KEY env or DSE_WORKSPACE_PATH";
+        }
+        return new SigningKeyDescriptor(
+                resolved.isPresent(),
+                resolved.map(ResolvedKey::source).orElse("NONE"),
+                editable,
+                hint
+        );
+    }
+
+    public SigningKeyDescriptor saveSigningPrivateKey(String rawKeyBase64) {
+        if (isCloudManagedEnvironment()) {
+            throw new IllegalStateException(
+                    "On " + deploymentEnv + " servers, configure JASVI_LICENSE_PRIVATE_KEY in /etc/dse-erp/ rather than saving via UI.");
+        }
+        String clean = normalizeBase64Key(rawKeyBase64);
+        if (clean.isBlank()) {
+            throw new IllegalArgumentException("Master Ed25519 private key is required.");
+        }
+        try {
+            PrivateKey privateKey = Ed25519CryptoUtil.loadPrivateKey(clean);
+            String probeSig = Ed25519CryptoUtil.signString("jasvi-master-signing-key-probe", privateKey);
+            if (!Ed25519CryptoUtil.verifyStringWithEmbeddedKey("jasvi-master-signing-key-probe", probeSig)) {
+                throw new IllegalArgumentException(
+                        "Private key does not match this build's embedded Master Public Key.");
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid Ed25519 PKCS#8 Base64 private key.", e);
+        }
+
+        java.nio.file.Path target = resolveWorkspaceSigningKeyPath(configuredWorkspacePath);
+        if (target == null) {
+            throw new IllegalStateException("Server workspace Config folder is not configured (set dse.workspace.path or JASVI_LICENSE_PRIVATE_KEY).");
+        }
+        try {
+            java.nio.file.Path parent = target.getParent();
+            if (parent != null) {
+                java.nio.file.Files.createDirectories(parent);
+            }
+            java.nio.file.Files.writeString(target, clean + System.lineSeparator(), StandardCharsets.UTF_8);
+            restrictOwnerOnlyPermissions(target);
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not store master signing key file safely: " + e.getMessage(), e);
+        }
+        runOptionalIsolated(() -> {
+            if (auditService != null) {
+                auditService.log("SECURITY", 0L, "KEY_CONFIGURED", "Master Ed25519 signing key configured in host workspace Config");
+            }
+        });
+        return getSigningKeyStatus();
+    }
+
+    private static void restrictOwnerOnlyPermissions(java.nio.file.Path path) {
+        try {
+            java.io.File file = path.toFile();
+            file.setReadable(false, false);
+            file.setReadable(true, true);
+            file.setWritable(false, false);
+            file.setWritable(true, true);
+        } catch (Exception ignored) {}
+        try {
+            var perms = java.nio.file.attribute.PosixFilePermissions.fromString("rw-------");
+            java.nio.file.Files.setPosixFilePermissions(path, perms);
+        } catch (Exception ignored) {}
     }
 
     public String resolveDefaultServerPublicUrl() {
@@ -846,6 +1147,11 @@ public class ClientRegistryService {
         result.put("superAdminEmail", defaultEmail != null ? defaultEmail : "");
         result.put("superAdminWhatsapp", defaultPhone != null ? defaultPhone : "");
         result.put("serverPublicUrl", resolveEffectiveServerPublicUrl());
+        SigningKeyDescriptor signingKey = getSigningKeyStatus();
+        result.put("signingKeyConfigured", signingKey.configured());
+        result.put("signingKeySource", signingKey.source());
+        result.put("signingKeyEditable", signingKey.editable());
+        result.put("signingKeyStorageHint", signingKey.storageHint());
         return result;
     }
 
@@ -863,6 +1169,10 @@ public class ClientRegistryService {
         saveSetting("licensing.superadmin_email", settings.get("superAdminEmail"));
         saveSetting("licensing.superadmin_whatsapp", settings.get("superAdminWhatsapp"));
         saveSetting("licensing.server_public_url", settings.get("serverPublicUrl"));
+        Object rawSigningKey = settings.get("signingPrivateKey");
+        if (rawSigningKey != null && !String.valueOf(rawSigningKey).isBlank()) {
+            saveSigningPrivateKey(String.valueOf(rawSigningKey));
+        }
     }
 
     @Transactional(readOnly = true)
@@ -946,10 +1256,28 @@ public class ClientRegistryService {
         String company = String.valueOf(req.getOrDefault("companyName", "New Client")).trim();
         String rawMachine = String.valueOf(req.getOrDefault("machineId", "")).trim();
         if (rawMachine.isBlank()) rawMachine = HardwareFingerprintUtil.getDisplayMachineId();
+        if (!isValidMachineId(rawMachine)) {
+            throw new IllegalArgumentException("Invalid workstation hardware identifier format.");
+        }
         String machineId = rawMachine.replace("-", "").toUpperCase(Locale.ROOT);
         String contact = req.get("contactPerson") != null ? String.valueOf(req.get("contactPerson")).trim() : "";
         String phone = req.get("phone") != null ? String.valueOf(req.get("phone")).trim() : "";
         String email = req.get("email") != null ? String.valueOf(req.get("email")).trim() : "";
+        if (contact.isBlank() || phone.isBlank() || email.isBlank()) {
+            Map<String, String> fallbackContact = resolveFallbackLeadContact(machineId);
+            if (contact.isBlank() || "Self-Service UTR Renewal".equalsIgnoreCase(contact)) {
+                String fallbackName = fallbackContact.get("contactPerson");
+                if (fallbackName != null && !fallbackName.isBlank()) contact = fallbackName;
+            }
+            if (phone.isBlank() || "N/A".equalsIgnoreCase(phone)) {
+                String fallbackPhone = fallbackContact.get("phone");
+                if (fallbackPhone != null && !fallbackPhone.isBlank()) phone = fallbackPhone;
+            }
+            if (email.isBlank()) {
+                String fallbackEmail = fallbackContact.get("email");
+                if (fallbackEmail != null && !fallbackEmail.isBlank()) email = fallbackEmail;
+            }
+        }
         String tier = req.get("requestedTier") != null ? String.valueOf(req.get("requestedTier")).trim().toUpperCase(Locale.ROOT) : "GOLD";
         if (tier.isBlank()) tier = "GOLD";
         String notes = req.get("notes") != null ? String.valueOf(req.get("notes")).trim() : "Pre-login desktop auto-registration";
@@ -970,14 +1298,18 @@ public class ClientRegistryService {
         }
 
         List<Map<String, Object>> existingPending = jdbc.queryForList(
-                "SELECT id FROM licensing_registration_lead WHERE machine_id = ? AND UPPER(status) = 'PENDING' ORDER BY id DESC LIMIT 1",
+                "SELECT id, contact_person, phone, email FROM licensing_registration_lead WHERE machine_id = ? AND UPPER(status) = 'PENDING' ORDER BY id DESC LIMIT 1",
                 machineId);
         Map<String, Object> savedLead;
         if (!existingPending.isEmpty()) {
-            Long existingId = ((Number) existingPending.getFirst().get("id")).longValue();
-            String safeContact = (contact == null || contact.isBlank() || "Self-Service UTR Renewal".equalsIgnoreCase(contact)) ? null : contact;
-            String safePhone = (phone == null || phone.isBlank() || "N/A".equalsIgnoreCase(phone)) ? null : phone;
-            String safeEmail = (email == null || email.isBlank()) ? null : email;
+            Map<String, Object> existingRow = existingPending.getFirst();
+            Long existingId = ((Number) existingRow.get("id")).longValue();
+            String existingContact = nonEmptyString(existingRow.get("contact_person"));
+            String existingPhone = nonEmptyString(existingRow.get("phone"));
+            String existingEmail = nonEmptyString(existingRow.get("email"));
+            String safeContact = (!existingContact.isBlank() || contact == null || contact.isBlank() || "Self-Service UTR Renewal".equalsIgnoreCase(contact)) ? null : contact;
+            String safePhone = (!existingPhone.isBlank() || phone == null || phone.isBlank() || "N/A".equalsIgnoreCase(phone)) ? null : phone;
+            String safeEmail = (!existingEmail.isBlank() || email == null || email.isBlank()) ? null : email;
             jdbc.update("""
                     UPDATE licensing_registration_lead SET
                         company_name = COALESCE(NULLIF(?, ''), company_name),
@@ -1016,6 +1348,7 @@ public class ClientRegistryService {
         }
 
         final Map<String, Object> alertPayload = new LinkedHashMap<>(req);
+        alertPayload.put("leadId", savedLead.get("id"));
         alertPayload.put("companyName", savedLead.getOrDefault("company_name", company));
         alertPayload.put("machineId", machineId);
         alertPayload.put("contactPerson", savedLead.getOrDefault("contact_person", contact));
@@ -1033,12 +1366,60 @@ public class ClientRegistryService {
         final String finalCurrentTier = currentTierLabel;
         final boolean finalRelayed = relayed;
         runAfterTxCommitAsync("purchase-request-notify", () -> {
-            dispatchSuperAdminPurchaseRequestAlert(alertPayload, finalRequestType, finalCurrentTier);
-            if (!finalRelayed) {
-                relaySelfRegisterToMasterIfLocal(alertPayload);
+            boolean handledByCloud = !finalRelayed && !isMasterCloudHost() && relaySelfRegisterToMasterIfLocal(alertPayload);
+            if (!handledByCloud) {
+                dispatchSuperAdminPurchaseRequestAlert(alertPayload, finalRequestType, finalCurrentTier);
+                dispatchClientLeadSubmissionReceipt(alertPayload, finalRequestType);
             }
         });
         return savedLead;
+    }
+
+    private Map<String, String> resolveFallbackLeadContact(String machineId) {
+        String contactPerson = "";
+        String phone = "";
+        String email = "";
+        try {
+            List<Map<String, Object>> clients = jdbc.queryForList(
+                    "SELECT contact_person, phone, email FROM licensed_client_registry " +
+                            "WHERE UPPER(REPLACE(machine_id, '-', '')) = ? ORDER BY id DESC LIMIT 1",
+                    machineId
+            );
+            if (!clients.isEmpty()) {
+                Map<String, Object> c = clients.getFirst();
+                contactPerson = nonEmptyString(c.get("contact_person"));
+                phone = nonEmptyString(c.get("phone"));
+                email = nonEmptyString(c.get("email"));
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (contactPerson.isBlank() || phone.isBlank() || email.isBlank()) {
+                List<Map<String, Object>> admins = jdbc.queryForList(
+                        "SELECT full_name, phone, email FROM users " +
+                                "WHERE UPPER(TRIM(COALESCE(role, ''))) IN ('ADMIN', 'SUPER_ADMIN') " +
+                                "AND COALESCE(active, 1) <> 0 ORDER BY id ASC LIMIT 1"
+                );
+                if (!admins.isEmpty()) {
+                    Map<String, Object> a = admins.getFirst();
+                    if (contactPerson.isBlank()) contactPerson = nonEmptyString(a.get("full_name"));
+                    if (phone.isBlank()) phone = nonEmptyString(a.get("phone"));
+                    if (email.isBlank()) email = nonEmptyString(a.get("email"));
+                }
+            }
+        } catch (Exception ignored) {}
+        if (email.isBlank()) email = getSetting("company.email", "");
+        if (phone.isBlank()) phone = getSetting("company.phone", "");
+        Map<String, String> out = new LinkedHashMap<>();
+        out.put("contactPerson", contactPerson);
+        out.put("phone", phone);
+        out.put("email", email);
+        return out;
+    }
+
+    private static String nonEmptyString(Object value) {
+        if (value == null) return "";
+        String text = String.valueOf(value).trim();
+        return "null".equalsIgnoreCase(text) ? "" : text;
     }
 
     private record SubscriptionCheck(String currentTier, String requestType, String upgradeNote) {}
@@ -1150,6 +1531,7 @@ public class ClientRegistryService {
             validUntil = base.plus(days, ChronoUnit.DAYS);
         }
 
+        String utr = nonEmptyString(lead.get("utr_reference"));
         Map<String, Object> regReq = new LinkedHashMap<>();
         regReq.put("companyName", lead.get("company_name"));
         regReq.put("machineId", lead.get("machine_id"));
@@ -1163,18 +1545,47 @@ public class ClientRegistryService {
         regReq.put("validUntilOverride", validUntil.toString());
         regReq.put("isPurchased", true);
         regReq.put("remoteUrl", lead.get("remote_url"));
-        regReq.put("notes", "Approved from Lead #" + leadId);
+        regReq.put("notes", "Approved from Lead #" + leadId + (utr.isBlank() ? "" : " | UTR: " + utr));
 
         Map<String, Object> client = registerClient(regReq);
-        jdbc.update("UPDATE licensing_registration_lead SET status = 'APPROVED', updated_at = CURRENT_TIMESTAMP WHERE id = ?", leadId);
-        return client;
+        jdbc.update("UPDATE licensing_registration_lead SET status = 'APPROVED', rejection_reason = NULL, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?", leadId);
+        Map<String, Object> out = new LinkedHashMap<>(client);
+        out.put("leadId", leadId);
+        out.put("utrReference", utr);
+        return out;
     }
 
     @Transactional
     public Map<String, Object> rejectLead(Long leadId) {
+        return rejectLead(leadId, null, null);
+    }
+
+    @Transactional
+    public Map<String, Object> rejectLead(Long leadId, String rawReason, String actorName) {
         if (leadId == null) throw new IllegalArgumentException("Lead ID is required");
-        jdbc.update("UPDATE licensing_registration_lead SET status = 'REJECTED', updated_at = CURRENT_TIMESTAMP WHERE id = ?", leadId);
-        return Map.of("success", true, "leadId", leadId, "status", "REJECTED");
+        List<Map<String, Object>> leads = jdbc.queryForList("SELECT * FROM licensing_registration_lead WHERE id = ?", leadId);
+        if (leads.isEmpty()) throw new NoSuchElementException("Lead not found: " + leadId);
+        Map<String, Object> lead = leads.getFirst();
+        String reason = (rawReason == null || rawReason.isBlank())
+                ? "Payment reference or workstation details could not be verified."
+                : rawReason.trim();
+        String reviewedBy = (actorName == null || actorName.isBlank()) ? "Super Admin" : actorName.trim();
+        jdbc.update(
+                "UPDATE licensing_registration_lead SET status = 'REJECTED', rejection_reason = ?, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                reason, leadId
+        );
+        Map<String, Object> leadCopy = new LinkedHashMap<>(lead);
+        leadCopy.put("leadId", leadId);
+        runAfterTxCommitAsync("lead-rejection-notify", () -> {
+            Map<String, Object> clientDispatch = dispatchClientLeadRejectionNotice(leadCopy, reason, reviewedBy);
+            dispatchSuperAdminLeadActionConfirmation(leadId, false, leadCopy, clientDispatch, reason, reviewedBy);
+        });
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("success", true);
+        out.put("leadId", leadId);
+        out.put("status", "REJECTED");
+        out.put("rejectionReason", reason);
+        return out;
     }
 
     @Transactional
@@ -1192,7 +1603,15 @@ public class ClientRegistryService {
     @Transactional
     public Map<String, Object> recordHeartbeat(String rawMachine, String clientVersion, Integer activeUsers, String remoteUrl,
                                                String companyName, String clientIp, List<Map<String, Object>> users) {
+        return recordHeartbeat(rawMachine, clientVersion, activeUsers, remoteUrl, companyName, clientIp, users, null, null);
+    }
+
+    @Transactional
+    public Map<String, Object> recordHeartbeat(String rawMachine, String clientVersion, Integer activeUsers, String remoteUrl,
+                                               String companyName, String clientIp, List<Map<String, Object>> users,
+                                               Integer pendingRegistrationsCount, String pendingRegistrationsSummary) {
         if (rawMachine == null || rawMachine.isBlank()) return Map.of("status", "UNKNOWN_MACHINE");
+        if (!isValidMachineId(rawMachine)) return Map.of("status", "INVALID_MACHINE");
         String machineId = rawMachine.replace("-", "").toUpperCase(Locale.ROOT);
 
         // 30-day automated telemetry retention purge
@@ -1205,7 +1624,18 @@ public class ClientRegistryService {
             }
         }
         syncLocalWorkstationUsersIfHost(machineId, companyName);
-        relayHeartbeatToCentralCloudAsync(machineId, clientVersion, activeUsers, remoteUrl, companyName, users);
+
+        boolean relayed = users != null && users.stream().anyMatch(u -> Boolean.TRUE.equals(u.get("relayedFromLocal")));
+        PendingRegistrationSnapshot localPending = relayed ? null : collectPendingRegistrationSnapshot();
+        int resolvedPendingCount = pendingRegistrationsCount != null
+                ? Math.max(0, pendingRegistrationsCount)
+                : (localPending != null ? localPending.count() : 0);
+        String resolvedPendingSummary = pendingRegistrationsSummary != null
+                ? pendingRegistrationsSummary
+                : (localPending != null ? localPending.summary() : "");
+
+        relayHeartbeatToCentralCloudAsync(machineId, clientVersion, activeUsers, remoteUrl, companyName, users,
+                resolvedPendingCount, resolvedPendingSummary);
 
         int resolvedActiveUsers;
         if (users != null && !users.isEmpty()) {
@@ -1231,10 +1661,14 @@ public class ClientRegistryService {
         StringBuilder updateSql = new StringBuilder("UPDATE licensed_client_registry SET " +
                 "last_heartbeat_at = CURRENT_TIMESTAMP, " +
                 "client_version = COALESCE(?, client_version), " +
-                "active_users_count = ? ");
+                "active_users_count = ?, " +
+                "pending_registrations_count = ?, " +
+                "pending_registrations_summary = ? ");
         List<Object> params = new ArrayList<>();
         params.add(clientVersion != null && !clientVersion.isBlank() ? clientVersion.trim() : null);
         params.add(resolvedActiveUsers);
+        params.add(resolvedPendingCount);
+        params.add(resolvedPendingSummary);
 
         if (remoteUrl != null && !remoteUrl.isBlank()) {
             updateSql.append(", remote_url = ? ");
@@ -1271,19 +1705,20 @@ public class ClientRegistryService {
         }
 
         if (updated == 0 && companyName != null && !companyName.isBlank()) {
-            // Company-wide authorized workstation seat recognition (Cloud Gateway / Multi-seat license)
+            // Exact company-wide authorized workstation seat recognition (no fuzzy wildcard LIKE)
             List<Map<String, Object>> companyLicenses = jdbc.queryForList(
                     "SELECT id, company_name, tier, max_users, status FROM licensed_client_registry " +
-                            "WHERE (UPPER(TRIM(company_name)) = UPPER(TRIM(?)) OR UPPER(TRIM(company_name)) LIKE UPPER(TRIM(?))) " +
+                            "WHERE UPPER(TRIM(company_name)) = UPPER(TRIM(?)) " +
                             "AND status = 'ACTIVE' LIMIT 1",
-                    companyName.trim(), "%" + companyName.trim() + "%"
+                    companyName.trim()
             );
             if (!companyLicenses.isEmpty()) {
                 Long companyId = ((Number) companyLicenses.getFirst().get("id")).longValue();
                 jdbc.update("UPDATE licensed_client_registry SET last_heartbeat_at = CURRENT_TIMESTAMP, " +
-                        "client_version = COALESCE(?, client_version), active_users_count = ? WHERE id = ?",
+                        "client_version = COALESCE(?, client_version), active_users_count = ?, " +
+                        "pending_registrations_count = ?, pending_registrations_summary = ? WHERE id = ?",
                         clientVersion != null && !clientVersion.isBlank() ? clientVersion.trim() : null,
-                        resolvedActiveUsers, companyId);
+                        resolvedActiveUsers, resolvedPendingCount, resolvedPendingSummary, companyId);
                 updated = 1;
             }
         }
@@ -1295,7 +1730,7 @@ public class ClientRegistryService {
         }
 
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, company_name, tier, status, valid_until, remote_url, last_heartbeat_at, client_version, " +
+                "SELECT id, company_name, tier, status, valid_until, remote_url, last_heartbeat_at, client_version, features, " +
                         "COALESCE(is_purchased, true) AS is_purchased, kicked_at, kick_reason " +
                         "FROM licensed_client_registry WHERE machine_id = ? " +
                         "OR UPPER(REPLACE(machine_id, '-', '')) = UPPER(REPLACE(?, '-', '')) " +
@@ -1304,7 +1739,7 @@ public class ClientRegistryService {
         );
         if (rows.isEmpty() && companyName != null && !companyName.isBlank()) {
             rows = jdbc.queryForList(
-                    "SELECT id, company_name, tier, status, valid_until, remote_url, last_heartbeat_at, client_version, " +
+                    "SELECT id, company_name, tier, status, valid_until, remote_url, last_heartbeat_at, client_version, features, " +
                             "COALESCE(is_purchased, true) AS is_purchased, kicked_at, kick_reason " +
                             "FROM licensed_client_registry WHERE status = 'ACTIVE' AND UPPER(TRIM(company_name)) = UPPER(TRIM(?)) " +
                             "ORDER BY id ASC LIMIT 1",
@@ -1341,6 +1776,7 @@ public class ClientRegistryService {
                 "validUntil", String.valueOf(client.get("valid_until")),
                 "remoteUrl", client.get("remote_url") != null ? client.get("remote_url") : "",
                 "clientVersion", client.get("client_version") != null ? client.get("client_version") : "",
+                "features", client.get("features") != null ? String.valueOf(client.get("features")) : "",
                 "isPurchased", isPurchased
         );
     }
@@ -1490,8 +1926,46 @@ public class ClientRegistryService {
         }
     }
 
+    private record PendingRegistrationSnapshot(int count, String summary) {}
+
+    PendingRegistrationSnapshot collectPendingRegistrationSnapshot() {
+        try {
+            List<Map<String, Object>> pending = jdbc.queryForList("""
+                    SELECT username, COALESCE(requested_role, '') AS role,
+                           COALESCE(NULLIF(TRIM(company_name), ''), '') AS company_name,
+                           COALESCE(notified_admins, '') AS notified_admins
+                    FROM registration_request
+                    WHERE status = 'PENDING_ADMIN_APPROVAL'
+                    ORDER BY requested_at ASC
+                    LIMIT 10
+                    """);
+            if (pending.isEmpty()) {
+                return new PendingRegistrationSnapshot(0, "");
+            }
+            Long totalObj = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM registration_request WHERE status = 'PENDING_ADMIN_APPROVAL'", Long.class);
+            int total = totalObj != null ? totalObj.intValue() : pending.size();
+            List<String> items = new ArrayList<>();
+            for (Map<String, Object> r : pending) {
+                String u = String.valueOf(r.getOrDefault("username", ""));
+                String role = String.valueOf(r.getOrDefault("role", ""));
+                String comp = String.valueOf(r.getOrDefault("company_name", ""));
+                String admins = String.valueOf(r.getOrDefault("notified_admins", ""));
+                StringBuilder line = new StringBuilder(u);
+                if (!role.isBlank()) line.append(" [").append(role).append("]");
+                if (!comp.isBlank()) line.append(" → ").append(comp);
+                if (!admins.isBlank()) line.append(" (Admin: ").append(admins).append(")");
+                items.add(line.toString());
+            }
+            return new PendingRegistrationSnapshot(total, String.join(" | ", items));
+        } catch (Exception ignored) {
+            return new PendingRegistrationSnapshot(0, "");
+        }
+    }
+
     private void relayHeartbeatToCentralCloudAsync(String machineId, String clientVersion, Integer activeUsers,
-                                                   String remoteUrl, String companyName, List<Map<String, Object>> users) {
+                                                   String remoteUrl, String companyName, List<Map<String, Object>> users,
+                                                   int pendingRegistrationsCount, String pendingRegistrationsSummary) {
         if (users != null && users.stream().anyMatch(u -> Boolean.TRUE.equals(u.get("relayedFromLocal")))) {
             return;
         }
@@ -1522,6 +1996,10 @@ public class ClientRegistryService {
                 if (activeUsers != null) payload.put("activeUsers", activeUsers);
                 if (remoteUrl != null) payload.put("remoteUrl", remoteUrl);
                 if (companyName != null) payload.put("companyName", companyName);
+                payload.put("pendingRegistrationsCount", pendingRegistrationsCount);
+                if (pendingRegistrationsSummary != null && !pendingRegistrationsSummary.isBlank()) {
+                    payload.put("pendingRegistrationsSummary", pendingRegistrationsSummary);
+                }
                 payload.put("users", enrichedUsers);
 
                 long ts = Instant.now().getEpochSecond();
@@ -2029,12 +2507,13 @@ public class ClientRegistryService {
         rogueAlertDebounceMap.put(machineId, Instant.now());
 
         String token = java.util.UUID.randomUUID().toString().replace("-", "") + Long.toHexString(System.currentTimeMillis());
+        String tokenHash = sha256Hex(token);
 
         try {
             jdbc.update(
                     "INSERT INTO license_revocation_token (token, machine_id, company_name, client_ip, expires_at) " +
                             "VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP + INTERVAL '72 hours')",
-                    token, machineId, (companyName != null && !companyName.isBlank()) ? companyName : "Unregistered Client",
+                    tokenHash, machineId, (companyName != null && !companyName.isBlank()) ? companyName : "Unregistered Client",
                     clientIp != null ? clientIp : "Unknown IP"
             );
             jdbc.update("UPDATE licensed_client_registry SET last_alert_sent_at = CURRENT_TIMESTAMP WHERE machine_id = ?", machineId);
@@ -2180,15 +2659,72 @@ public class ClientRegistryService {
         }
     }
 
+    @Transactional(readOnly = true)
+    public String previewOneClickKick(String token, String rawMachine) {
+        if (token == null || token.isBlank()) {
+            return renderKickHtmlResponse(false, "Invalid Token", "Revocation token is missing.", null);
+        }
+        String tokenTrimmed = token.trim();
+        String tokenHash = sha256Hex(tokenTrimmed);
+        List<Map<String, Object>> tokenRows = jdbc.queryForList(
+                "SELECT * FROM license_revocation_token WHERE token = ? OR token = ?", tokenHash, tokenTrimmed
+        );
+        if (tokenRows.isEmpty()) {
+            return renderKickHtmlResponse(false, "Invalid Token", "This revocation token does not exist or has expired.", null);
+        }
+        Map<String, Object> tok = tokenRows.getFirst();
+        if (tok.get("used_at") != null) {
+            return renderKickHtmlResponse(false, "Already Executed", "This instance was already kicked on " + tok.get("used_at"), null);
+        }
+        Instant expiresAt = toInstant(tok.get("expires_at"));
+        if (expiresAt != null && expiresAt.isBefore(Instant.now())) {
+            return renderKickHtmlResponse(false, "Token Expired", "This revocation token has expired.", null);
+        }
+        String targetMachine = String.valueOf(tok.getOrDefault("machine_id", rawMachine == null ? "" : rawMachine));
+        String company = String.valueOf(tok.getOrDefault("company_name", "Unlicensed Client"));
+        return """
+                <!DOCTYPE html>
+                <html lang="en">
+                <head>
+                  <meta charset="UTF-8">
+                  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                  <title>Confirm Workstation Revocation</title>
+                </head>
+                <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b1120; color: #f8fafc; margin: 0; padding: 32px 16px; display: flex; justify-content: center; align-items: center; min-height: 80vh;">
+                  <div style="max-width: 540px; width: 100%%; background: #1e293b; border-radius: 16px; border: 1px solid #334155; padding: 36px 28px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5); text-align: center;">
+                    <h2 style="color: #f59e0b; margin: 0 0 12px 0; font-size: 22px;">Confirm Remote Workstation Kick</h2>
+                    <p style="color: #94a3b8; font-size: 14px; line-height: 1.6; margin: 0 0 18px 0;">
+                      Client: <strong>%s</strong><br/>Terminal ID: <code>%s</code>
+                    </p>
+                    <form method="POST" action="/api/license/super/kick-client">
+                      <input type="hidden" name="token" value="%s"/>
+                      <input type="hidden" name="machineId" value="%s"/>
+                      <button type="submit" style="background: #dc2626; color: #fff; border: 0; border-radius: 10px; padding: 12px 20px; font-size: 15px; font-weight: 700; cursor: pointer; width: 100%%;">
+                        Confirm Kick &amp; Blacklist Workstation
+                      </button>
+                    </form>
+                  </div>
+                </body>
+                </html>
+                """.formatted(
+                org.springframework.web.util.HtmlUtils.htmlEscape(company),
+                org.springframework.web.util.HtmlUtils.htmlEscape(targetMachine),
+                org.springframework.web.util.HtmlUtils.htmlEscape(tokenTrimmed),
+                org.springframework.web.util.HtmlUtils.htmlEscape(targetMachine)
+        );
+    }
+
     @Transactional
     public String executeOneClickKick(String token, String rawMachine, String clientIp) {
         if (token == null || token.isBlank()) {
             return renderKickHtmlResponse(false, "Invalid Token", "Revocation token is missing.", null);
         }
+        String tokenTrimmed = token.trim();
+        String tokenHash = sha256Hex(tokenTrimmed);
         String machineId = rawMachine != null ? rawMachine.replace("-", "").toUpperCase(Locale.ROOT) : "";
 
         List<Map<String, Object>> tokenRows = jdbc.queryForList(
-                "SELECT * FROM license_revocation_token WHERE token = ?", token
+                "SELECT * FROM license_revocation_token WHERE token = ? OR token = ?", tokenHash, tokenTrimmed
         );
         if (tokenRows.isEmpty()) {
             return renderKickHtmlResponse(false, "Invalid Token", "This revocation token does not exist or has expired.", null);
@@ -2208,7 +2744,8 @@ public class ClientRegistryService {
         if (machineId.isBlank()) machineId = targetMachine;
 
         // Mark token used
-        jdbc.update("UPDATE license_revocation_token SET used_at = CURRENT_TIMESTAMP, used_by_ip = ? WHERE token = ?", clientIp, token);
+        jdbc.update("UPDATE license_revocation_token SET used_at = CURRENT_TIMESTAMP, used_by_ip = ? WHERE token = ? OR token = ?",
+                clientIp, tokenHash, tokenTrimmed);
 
         // Update or insert client registry record as BLOCKED
         int updated = jdbc.update(
@@ -2264,8 +2801,15 @@ public class ClientRegistryService {
                   </div>
                 </body>
                 </html>
-                """.formatted(icon, badgeColor, title, message,
-                machineId != null ? "<div style=\"background: #0f172a; padding: 12px; border-radius: 8px; font-family: monospace; color: #38bdf8; font-size: 14px;\">Terminal ID: " + machineId + "</div>" : "");
+                """.formatted(
+                icon,
+                badgeColor,
+                org.springframework.web.util.HtmlUtils.htmlEscape(title == null ? "" : title),
+                org.springframework.web.util.HtmlUtils.htmlEscape(message == null ? "" : message),
+                machineId != null
+                        ? "<div style=\"background: #0f172a; padding: 12px; border-radius: 8px; font-family: monospace; color: #38bdf8; font-size: 14px;\">Terminal ID: "
+                        + org.springframework.web.util.HtmlUtils.htmlEscape(machineId) + "</div>"
+                        : "");
     }
 
     /**
@@ -2444,28 +2988,58 @@ public class ClientRegistryService {
         String machineId = rawMachine.replace("-", "").toUpperCase(Locale.ROOT);
         List<Map<String, Object>> clients = jdbc.queryForList(
                 "SELECT id, company_name, machine_id, tier, valid_until, status, license_payload_enc " +
-                        "FROM licensed_client_registry WHERE machine_id = ?", machineId);
+                        "FROM licensed_client_registry WHERE UPPER(REPLACE(machine_id, '-', '')) = ? ORDER BY id DESC LIMIT 1", machineId);
+        List<Map<String, Object>> leads = jdbc.queryForList(
+                "SELECT id, company_name, status, requested_tier, utr_reference, COALESCE(rejection_reason, '') rejection_reason, created_at, updated_at, reviewed_at " +
+                        "FROM licensing_registration_lead WHERE UPPER(REPLACE(machine_id, '-', '')) = ? ORDER BY id DESC LIMIT 1", machineId);
+
+        Map<String, Object> out = new LinkedHashMap<>();
         if (!clients.isEmpty()) {
             Map<String, Object> c = clients.getFirst();
-            return Map.of(
-                    "status", c.get("status"),
-                    "companyName", c.get("company_name"),
-                    "licensePayload", c.get("license_payload_enc"),
-                    "validUntil", String.valueOf(c.get("valid_until"))
-            );
+            out.put("status", c.get("status"));
+            out.put("companyName", c.get("company_name"));
+            out.put("tier", c.get("tier"));
+            out.put("licenseKey", extractLicenseKeyFromPayloadJson(c.get("license_payload_enc")));
+            out.put("licensePayload", c.get("license_payload_enc"));
+            out.put("validUntil", c.get("valid_until") != null ? String.valueOf(c.get("valid_until")) : "");
+            if (!leads.isEmpty()) {
+                Map<String, Object> l = leads.getFirst();
+                out.put("leadId", l.get("id"));
+                out.put("leadStatus", l.get("status"));
+                out.put("requestedTier", l.get("requested_tier"));
+                out.put("utrReference", l.get("utr_reference") != null ? l.get("utr_reference") : "");
+                out.put("rejectionReason", l.get("rejection_reason") != null ? l.get("rejection_reason") : "");
+                out.put("leadUpdatedAt", l.get("updated_at") != null ? String.valueOf(l.get("updated_at")) : "");
+                out.put("reviewedAt", l.get("reviewed_at") != null ? String.valueOf(l.get("reviewed_at")) : "");
+            }
+            return out;
         }
-        List<Map<String, Object>> leads = jdbc.queryForList(
-                "SELECT id, company_name, status, requested_tier, created_at " +
-                        "FROM licensing_registration_lead WHERE machine_id = ? ORDER BY id DESC LIMIT 1", machineId);
         if (!leads.isEmpty()) {
             Map<String, Object> l = leads.getFirst();
-            return Map.of(
-                    "status", l.get("status"),
-                    "companyName", l.get("company_name"),
-                    "requestedTier", l.get("requested_tier")
-            );
+            out.put("status", l.get("status"));
+            out.put("leadStatus", l.get("status"));
+            out.put("leadId", l.get("id"));
+            out.put("companyName", l.get("company_name"));
+            out.put("requestedTier", l.get("requested_tier"));
+            out.put("utrReference", l.get("utr_reference") != null ? l.get("utr_reference") : "");
+            out.put("rejectionReason", l.get("rejection_reason") != null ? l.get("rejection_reason") : "");
+            out.put("leadUpdatedAt", l.get("updated_at") != null ? String.valueOf(l.get("updated_at")) : "");
+            out.put("reviewedAt", l.get("reviewed_at") != null ? String.valueOf(l.get("reviewed_at")) : "");
+            return out;
         }
         return Map.of("status", "UNREGISTERED");
+    }
+
+    private String extractLicenseKeyFromPayloadJson(Object rawPayload) {
+        String payloadJson = nonEmptyString(rawPayload);
+        if (payloadJson.isBlank()) return "";
+        try {
+            var node = objectMapper.readTree(payloadJson);
+            if (node != null && node.hasNonNull("licenseKey")) {
+                return node.get("licenseKey").asText("").trim();
+            }
+        } catch (Exception ignored) {}
+        return "";
     }
 
     private String resolveMasterRegistryField(String column) {
@@ -2511,6 +3085,17 @@ public class ClientRegistryService {
             email = resolveSuperAdminUserField("email");
         }
         return email != null ? email.trim() : "";
+    }
+
+    String resolveSuperAdminPhone() {
+        String phone = resolveMasterRegistryField("phone");
+        if (phone == null || phone.isBlank()) {
+            phone = getSetting("licensing.superadmin_whatsapp", "").trim();
+        }
+        if (phone == null || phone.isBlank()) {
+            phone = resolveSuperAdminUserField("phone");
+        }
+        return phone != null ? phone.replaceAll("[^0-9+]", "").trim() : "";
     }
 
     public String resolveMasterCloudUrl() {
@@ -2569,8 +3154,10 @@ public class ClientRegistryService {
 
     void dispatchSuperAdminPurchaseRequestAlert(Map<String, Object> req, String requestType, String currentTier) {
         String superAdminEmail = resolveSuperAdminEmail();
-        if (superAdminEmail.isBlank()) return;
-        if (emailOutboxService == null && (mailService == null || !mailService.isConfigured())) return;
+        String superAdminPhone = resolveSuperAdminPhone();
+        boolean canEmail = !superAdminEmail.isBlank() && (emailOutboxService != null || (mailService != null && mailService.isConfigured()));
+        boolean canWhatsapp = !superAdminPhone.isBlank() && whatsappService != null;
+        if (!canEmail && !canWhatsapp) return;
 
         String company = String.valueOf(req.getOrDefault("companyName", "Client Workstation")).trim();
         String machineId = String.valueOf(req.getOrDefault("machineId", "")).trim();
@@ -2587,68 +3174,336 @@ public class ClientRegistryService {
         var templates = org.example.server.communication.ServerNotificationTemplateService.forJdbc(jdbc);
         String issuerBrand = getSetting("licensing.issuer_brand", templates.companyName() + " ERP");
         String supportEmail = templates.companySupportEmail();
+        Map<String, String> tokens = Map.ofEntries(
+                Map.entry("CompanyName", company),
+                Map.entry("MachineId", machineId),
+                Map.entry("RequestType", requestType),
+                Map.entry("CurrentTier", currentTier),
+                Map.entry("RequestedTier", reqTier),
+                Map.entry("RequestedDays", reqDays),
+                Map.entry("ContactPerson", contact),
+                Map.entry("Phone", phone),
+                Map.entry("Email", email),
+                Map.entry("AmountPaid", amountText),
+                Map.entry("UtrReference", utr),
+                Map.entry("IssuerBrand", issuerBrand)
+        );
 
-        try {
-            String kpiHtml = org.example.shared.communication.TokenTemplateEngine.kpiGridHtml(
-                    "Purchase / Upgrade Request Summary",
-                    List.of(
-                            new org.example.shared.communication.TokenTemplateEngine.KpiTile("Current Tier", currentTier, "Terminal Plan", "#475569"),
-                            new org.example.shared.communication.TokenTemplateEngine.KpiTile("Requested Tier", reqTier, reqDays + " Days", "#0369a1"),
-                            new org.example.shared.communication.TokenTemplateEngine.KpiTile("Declared Amount", amountText, utr, "#15803d")
-                    ),
-                    3
-            );
-            String metaRows = org.example.shared.communication.TokenTemplateEngine.keyValueSectionHtml(
-                    "Client & Payment Particulars",
-                    "#0369a1",
-                    List.of(
-                            new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Company Name", company, false),
-                            new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Machine Hardware ID", machineId, true, "#0369a1", "#e0f2fe"),
-                            new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Request Type", requestType, false),
-                            new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Contact Person", contact, false),
-                            new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Phone / WhatsApp", phone, false),
-                            new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Client Email", email, false),
-                            new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("UTR / Settlement Ref", utr, true, "#15803d", "#dcfce7")
-                    )
-            );
-            var rendered = templates.renderRichEmail(
-                    "superadmin_purchase_request",
-                    Map.ofEntries(
-                            Map.entry("CompanyName", company),
-                            Map.entry("MachineId", machineId),
-                            Map.entry("RequestType", requestType),
-                            Map.entry("CurrentTier", currentTier),
-                            Map.entry("RequestedTier", reqTier),
-                            Map.entry("RequestedDays", reqDays),
-                            Map.entry("ContactPerson", contact),
-                            Map.entry("Phone", phone),
-                            Map.entry("Email", email),
-                            Map.entry("AmountPaid", amountText),
-                            Map.entry("UtrReference", utr),
-                            Map.entry("IssuerBrand", issuerBrand)
-                    ),
-                    new org.example.server.communication.ServerNotificationTemplateService.RichCardStyle(
-                            "#0284c7", "#0369a1",
-                            "PLATFORM LICENSING • INCOMING REQUEST",
-                            requestType.toUpperCase(Locale.ROOT),
-                            "#0369a1",
-                            "License Request: " + company,
-                            currentTier + " -> " + reqTier + " • Terminal " + machineId,
-                            "License purchase request from " + company + " (" + currentTier + " -> " + reqTier + ", UTR: " + utr + ").",
-                            List.of(
-                                    new org.example.shared.communication.TokenTemplateEngine.MetaColumn("COMPANY", company),
-                                    new org.example.shared.communication.TokenTemplateEngine.MetaColumn("REQUESTED PLAN", reqTier, "#0369a1"),
-                                    new org.example.shared.communication.TokenTemplateEngine.MetaColumn("AMOUNT", amountText, "#15803d")
-                            ),
-                            List.of(kpiHtml, metaRows),
-                            List.of(),
-                            issuerBrand + (supportEmail.isBlank() ? "" : " • Support: " + supportEmail),
-                            null
-                    )
-            );
-            dispatchLicensingEmail(superAdminEmail, rendered.subject(), rendered.body(), machineId, "superadmin_purchase_request");
-        } catch (Exception ex) {
-            log.warn("Super Admin purchase request email failed for {}: {}", company, ex.getMessage());
+        if (canEmail) {
+            try {
+                String kpiHtml = org.example.shared.communication.TokenTemplateEngine.kpiGridHtml(
+                        "Purchase / Upgrade Request Summary",
+                        List.of(
+                                new org.example.shared.communication.TokenTemplateEngine.KpiTile("Current Tier", currentTier, "Terminal Plan", "#475569"),
+                                new org.example.shared.communication.TokenTemplateEngine.KpiTile("Requested Tier", reqTier, reqDays + " Days", "#0369a1"),
+                                new org.example.shared.communication.TokenTemplateEngine.KpiTile("Declared Amount", amountText, utr, "#15803d")
+                        ),
+                        3
+                );
+                String metaRows = org.example.shared.communication.TokenTemplateEngine.keyValueSectionHtml(
+                        "Client & Payment Particulars",
+                        "#0369a1",
+                        List.of(
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Company Name", company, false),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Machine Hardware ID", machineId, true, "#0369a1", "#e0f2fe"),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Request Type", requestType, false),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Contact Person", contact, false),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Phone / WhatsApp", phone, false),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Client Email", email, false),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("UTR / Settlement Ref", utr, true, "#15803d", "#dcfce7")
+                        )
+                );
+                var rendered = templates.renderRichEmail(
+                        "superadmin_purchase_request",
+                        tokens,
+                        new org.example.server.communication.ServerNotificationTemplateService.RichCardStyle(
+                                "#0284c7", "#0369a1",
+                                "PLATFORM LICENSING • INCOMING REQUEST",
+                                requestType.toUpperCase(Locale.ROOT),
+                                "#0369a1",
+                                "License Request: " + company,
+                                currentTier + " -> " + reqTier + " • Terminal " + machineId,
+                                "License purchase request from " + company + " (" + currentTier + " -> " + reqTier + ", UTR: " + utr + ").",
+                                List.of(
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("COMPANY", company),
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("REQUESTED PLAN", reqTier, "#0369a1"),
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("AMOUNT", amountText, "#15803d")
+                                ),
+                                List.of(kpiHtml, metaRows),
+                                List.of(),
+                                issuerBrand + (supportEmail.isBlank() ? "" : " • Support: " + supportEmail),
+                                null
+                        )
+                );
+                dispatchLicensingEmail(superAdminEmail, rendered.subject(), rendered.body(), machineId, "superadmin_purchase_request");
+            } catch (Exception ex) {
+                log.warn("Super Admin purchase request email failed for {}: {}", company, ex.getMessage());
+            }
+        }
+        if (canWhatsapp) {
+            try {
+                String waMsg = templates.renderWhatsapp("superadmin_purchase_request", tokens);
+                whatsappService.sendText(new WahaDtos.TextSendRequest(superAdminPhone, waMsg, null));
+            } catch (Exception ex) {
+                log.warn("Super Admin purchase request WhatsApp failed for {}: {}", company, ex.getMessage());
+            }
+        }
+    }
+
+    void dispatchClientLeadSubmissionReceipt(Map<String, Object> req, String requestType) {
+        String email = nonEmptyString(req.get("email"));
+        String phone = nonEmptyString(req.get("phone")).replaceAll("[^0-9+]", "");
+        boolean canEmail = !email.isBlank() && (emailOutboxService != null || (mailService != null && mailService.isConfigured()));
+        boolean canWhatsapp = !phone.isBlank() && whatsappService != null;
+        if (!canEmail && !canWhatsapp) return;
+
+        String company = String.valueOf(req.getOrDefault("companyName", "Client Workstation")).trim();
+        String machineId = String.valueOf(req.getOrDefault("machineId", "")).trim();
+        String leadId = nonBlankOrDash(req.get("leadId"));
+        String reqTier = String.valueOf(req.getOrDefault("requestedTier", "GOLD")).trim().toUpperCase(Locale.ROOT);
+        String reqDays = String.valueOf(req.getOrDefault("requestedDays", "365")).trim();
+        String utr = nonBlankOrDash(req.get("utrReference"));
+        double amount = req.get("paymentAmount") instanceof Number n ? n.doubleValue() : 0.0;
+        String amountText = amount > 0
+                ? java.text.NumberFormat.getCurrencyInstance(Locale.of("en", "IN")).format(amount)
+                : "Pending / Quotation";
+        String submittedAt = BusinessClock.formatTimestamp(BusinessClock.nowUtc());
+        var templates = org.example.server.communication.ServerNotificationTemplateService.forJdbc(jdbc);
+        String issuerBrand = getSetting("licensing.issuer_brand", templates.companyName() + " ERP");
+        String supportEmail = templates.companySupportEmail();
+
+        Map<String, String> tokens = Map.ofEntries(
+                Map.entry("CompanyName", company),
+                Map.entry("MachineId", machineId),
+                Map.entry("LeadId", leadId),
+                Map.entry("RequestType", requestType),
+                Map.entry("RequestedTier", reqTier),
+                Map.entry("RequestedDays", reqDays),
+                Map.entry("AmountPaid", amountText),
+                Map.entry("UtrReference", utr),
+                Map.entry("SubmittedAt", submittedAt),
+                Map.entry("IssuerBrand", issuerBrand),
+                Map.entry("SupportEmail", supportEmail)
+        );
+        if (canEmail) {
+            try {
+                String kpiHtml = org.example.shared.communication.TokenTemplateEngine.kpiGridHtml(
+                        "Submitted Request Receipt",
+                        List.of(
+                                new org.example.shared.communication.TokenTemplateEngine.KpiTile("Request ID", "#" + leadId, "Submitted", "#0369a1"),
+                                new org.example.shared.communication.TokenTemplateEngine.KpiTile("Requested Plan", reqTier, reqDays + " Days", "#0284c7"),
+                                new org.example.shared.communication.TokenTemplateEngine.KpiTile("UTR / Amount", utr, amountText, "#15803d")
+                        ),
+                        3
+                );
+                var rendered = templates.renderRichEmail(
+                        "license_client_request_submitted",
+                        tokens,
+                        new org.example.server.communication.ServerNotificationTemplateService.RichCardStyle(
+                                "#0284c7", "#0369a1",
+                                "SUBSCRIPTION REQUEST SUBMITTED",
+                                "AWAITING SUPER ADMIN REVIEW",
+                                "#0369a1",
+                                "License Request Received — " + company,
+                                "Request #" + leadId + " • Machine ID " + machineId,
+                                "Your subscription request (#" + leadId + ", UTR: " + utr + ") has been submitted for Super Admin review.",
+                                List.of(
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("COMPANY", company),
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("REQUESTED PLAN", reqTier, "#0369a1"),
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("UTR / REF", utr, "#15803d")
+                                ),
+                                List.of(kpiHtml),
+                                List.of(),
+                                issuerBrand + (supportEmail.isBlank() ? "" : " • Support: " + supportEmail),
+                                null
+                        )
+                );
+                dispatchLicensingEmail(email, rendered.subject(), rendered.body(), machineId, "license_client_request_submitted");
+            } catch (Exception ex) {
+                log.warn("Client license receipt email failed for {}: {}", company, ex.getMessage());
+            }
+        }
+        if (canWhatsapp) {
+            try {
+                String waMsg = templates.renderWhatsapp("license_client_request_submitted", tokens);
+                whatsappService.sendText(new WahaDtos.TextSendRequest(phone, waMsg, null));
+            } catch (Exception ex) {
+                log.warn("Client license receipt WhatsApp failed for {}: {}", company, ex.getMessage());
+            }
+        }
+    }
+
+    Map<String, Object> dispatchClientLeadRejectionNotice(Map<String, Object> lead, String reason, String reviewedBy) {
+        String email = nonEmptyString(lead.get("email"));
+        String phone = nonEmptyString(lead.get("phone")).replaceAll("[^0-9+]", "");
+        boolean emailSent = false;
+        boolean whatsappSent = false;
+        String company = String.valueOf(lead.getOrDefault("company_name", "Valued Client")).trim();
+        String machineId = String.valueOf(lead.getOrDefault("machine_id", "")).trim();
+        String leadId = nonBlankOrDash(lead.get("leadId") != null ? lead.get("leadId") : lead.get("id"));
+        String reqTier = String.valueOf(lead.getOrDefault("requested_tier", "GOLD")).trim().toUpperCase(Locale.ROOT);
+        String utr = nonBlankOrDash(lead.get("utr_reference"));
+        String reviewedAt = BusinessClock.formatTimestamp(BusinessClock.nowUtc());
+        var templates = org.example.server.communication.ServerNotificationTemplateService.forJdbc(jdbc);
+        String issuerBrand = getSetting("licensing.issuer_brand", templates.companyName() + " ERP");
+        String supportEmail = templates.companySupportEmail();
+
+        Map<String, String> tokens = Map.ofEntries(
+                Map.entry("CompanyName", company),
+                Map.entry("MachineId", machineId),
+                Map.entry("LeadId", leadId),
+                Map.entry("RequestedTier", reqTier),
+                Map.entry("UtrReference", utr),
+                Map.entry("RejectionReason", reason),
+                Map.entry("ReviewedBy", reviewedBy),
+                Map.entry("ReviewedAt", reviewedAt),
+                Map.entry("IssuerBrand", issuerBrand),
+                Map.entry("SupportEmail", supportEmail)
+        );
+        if (!email.isBlank() && (emailOutboxService != null || (mailService != null && mailService.isConfigured()))) {
+            try {
+                String detailHtml = org.example.shared.communication.TokenTemplateEngine.keyValueSectionHtml(
+                        "Review Decision Details",
+                        "#dc2626",
+                        List.of(
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Request ID", "#" + leadId, false),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Company", company, false),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Machine ID", machineId, true),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Requested Plan", reqTier, false),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("UTR / Ref", utr, true),
+                                new org.example.shared.communication.TokenTemplateEngine.KeyValueRow("Rejection Reason", reason, false)
+                        )
+                );
+                var rendered = templates.renderRichEmail(
+                        "license_client_rejected",
+                        tokens,
+                        new org.example.server.communication.ServerNotificationTemplateService.RichCardStyle(
+                                "#991b1b", "#dc2626",
+                                "PLATFORM LICENSING • REQUEST DECLINED",
+                                "REJECTED",
+                                "#dc2626",
+                                "License Request Not Approved — " + company,
+                                "Request #" + leadId + " • Machine ID " + machineId,
+                                "Your license request (#" + leadId + ") was declined: " + reason,
+                                List.of(
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("COMPANY", company),
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("PLAN", reqTier),
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("UTR", utr, "#dc2626")
+                                ),
+                                List.of(detailHtml),
+                                List.of(),
+                                issuerBrand + (supportEmail.isBlank() ? "" : " • Support: " + supportEmail),
+                                null
+                        )
+                );
+                dispatchLicensingEmail(email, rendered.subject(), rendered.body(), machineId, "license_client_rejected");
+                emailSent = true;
+            } catch (Exception ex) {
+                log.warn("Client license rejection email failed for {}: {}", company, ex.getMessage());
+            }
+        }
+        if (!phone.isBlank() && whatsappService != null) {
+            try {
+                String waMsg = templates.renderWhatsapp("license_client_rejected", tokens);
+                var resp = whatsappService.sendText(new WahaDtos.TextSendRequest(phone, waMsg, null));
+                whatsappSent = resp != null && resp.success();
+            } catch (Exception ex) {
+                log.warn("Client license rejection WhatsApp failed for {}: {}", company, ex.getMessage());
+            }
+        }
+        return Map.of("emailSent", emailSent, "whatsappSent", whatsappSent);
+    }
+
+    public void dispatchSuperAdminLeadActionConfirmation(
+            Long leadId,
+            boolean approved,
+            Map<String, Object> record,
+            Map<String, Object> clientDispatch,
+            String rejectionReason,
+            String reviewedBy
+    ) {
+        String superAdminEmail = resolveSuperAdminEmail();
+        String superAdminPhone = resolveSuperAdminPhone();
+        boolean canEmail = !superAdminEmail.isBlank() && (emailOutboxService != null || (mailService != null && mailService.isConfigured()));
+        boolean canWhatsapp = !superAdminPhone.isBlank() && whatsappService != null;
+        if (!canEmail && !canWhatsapp) return;
+
+        String company = String.valueOf(record.getOrDefault("company_name", record.getOrDefault("companyName", "Client"))).trim();
+        String machineId = String.valueOf(record.getOrDefault("machine_id", record.getOrDefault("machineId", ""))).trim();
+        String tier = String.valueOf(record.getOrDefault("tier", record.getOrDefault("requested_tier", record.getOrDefault("requestedTier", "GOLD")))).trim().toUpperCase(Locale.ROOT);
+        String validUntil = nonBlankOrDash(record.get("valid_until") != null ? record.get("valid_until") : record.get("validUntil"));
+        String utr = nonBlankOrDash(record.get("utrReference") != null ? record.get("utrReference") : record.get("utr_reference"));
+        boolean emSent = clientDispatch != null && Boolean.TRUE.equals(clientDispatch.get("emailSent"));
+        boolean waSent = clientDispatch != null && Boolean.TRUE.equals(clientDispatch.get("whatsappSent"));
+        String clientSummary = "Email: " + (emSent ? "Sent" : "Skipped") + " | WhatsApp: " + (waSent ? "Sent" : "Skipped");
+        String decision = approved ? "APPROVED" : "REJECTED";
+        String reasonText = approved ? "License issued & activated" : (rejectionReason == null || rejectionReason.isBlank() ? "No remarks specified" : rejectionReason.trim());
+        String actor = (reviewedBy == null || reviewedBy.isBlank()) ? "Super Admin" : reviewedBy.trim();
+        String reviewedAt = BusinessClock.formatTimestamp(BusinessClock.nowUtc());
+        var templates = org.example.server.communication.ServerNotificationTemplateService.forJdbc(jdbc);
+        String issuerBrand = getSetting("licensing.issuer_brand", templates.companyName() + " ERP");
+        String supportEmail = templates.companySupportEmail();
+
+        Map<String, String> tokens = Map.ofEntries(
+                Map.entry("CompanyName", company),
+                Map.entry("MachineId", machineId),
+                Map.entry("LeadId", String.valueOf(leadId)),
+                Map.entry("Decision", decision),
+                Map.entry("RequestedTier", tier),
+                Map.entry("ValidUntil", validUntil),
+                Map.entry("UtrReference", utr),
+                Map.entry("RejectionReason", reasonText),
+                Map.entry("ClientDispatchSummary", clientSummary),
+                Map.entry("ReviewedBy", actor),
+                Map.entry("ReviewedAt", reviewedAt),
+                Map.entry("IssuerBrand", issuerBrand)
+        );
+        if (canEmail) {
+            try {
+                String kpiHtml = org.example.shared.communication.TokenTemplateEngine.kpiGridHtml(
+                        "Super Admin Decision Audit",
+                        List.of(
+                                new org.example.shared.communication.TokenTemplateEngine.KpiTile("Decision", decision, "Lead #" + leadId, approved ? "#15803d" : "#dc2626"),
+                                new org.example.shared.communication.TokenTemplateEngine.KpiTile("Plan Tier", tier, validUntil, "#0369a1"),
+                                new org.example.shared.communication.TokenTemplateEngine.KpiTile("Client Delivery", emSent || waSent ? "Notified" : "Pending", clientSummary, "#475569")
+                        ),
+                        3
+                );
+                var rendered = templates.renderRichEmail(
+                        "superadmin_lead_action_confirmation",
+                        tokens,
+                        new org.example.server.communication.ServerNotificationTemplateService.RichCardStyle(
+                                approved ? "#166534" : "#991b1b",
+                                approved ? "#16a34a" : "#dc2626",
+                                "SUPER ADMIN AUDIT CONFIRMATION",
+                                decision,
+                                approved ? "#16a34a" : "#dc2626",
+                                "Lead #" + leadId + " " + decision + " — " + company,
+                                "Processed by " + actor + " • " + reviewedAt,
+                                "Confirmation: Lead #" + leadId + " for " + company + " marked " + decision + ".",
+                                List.of(
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("COMPANY", company),
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("UTR / REF", utr),
+                                        new org.example.shared.communication.TokenTemplateEngine.MetaColumn("CLIENT NOTIFY", clientSummary)
+                                ),
+                                List.of(kpiHtml),
+                                List.of(),
+                                issuerBrand + (supportEmail.isBlank() ? "" : " • Support: " + supportEmail),
+                                null
+                        )
+                );
+                dispatchLicensingEmail(superAdminEmail, rendered.subject(), rendered.body(), machineId, "superadmin_lead_action_confirmation");
+            } catch (Exception ex) {
+                log.warn("Super Admin lead confirmation email failed for {}: {}", company, ex.getMessage());
+            }
+        }
+        if (canWhatsapp) {
+            try {
+                String waMsg = templates.renderWhatsapp("superadmin_lead_action_confirmation", tokens);
+                whatsappService.sendText(new WahaDtos.TextSendRequest(superAdminPhone, waMsg, null));
+            } catch (Exception ex) {
+                log.warn("Super Admin lead confirmation WhatsApp failed for {}: {}", company, ex.getMessage());
+            }
         }
     }
 
@@ -2729,14 +3584,14 @@ public class ClientRegistryService {
         }
     }
 
-    private void relaySelfRegisterToMasterIfLocal(Map<String, Object> payload) {
-        relayPayloadToMasterIfLocal("/api/license/self-register", payload);
+    private boolean relaySelfRegisterToMasterIfLocal(Map<String, Object> payload) {
+        return relayPayloadToMasterIfLocal("/api/license/self-register", payload);
     }
 
-    private void relayPayloadToMasterIfLocal(String endpointPath, Map<String, Object> payload) {
-        if (isMasterCloudHost()) return;
+    private boolean relayPayloadToMasterIfLocal(String endpointPath, Map<String, Object> payload) {
+        if (isMasterCloudHost()) return false;
         String masterUrl = resolveMasterCloudUrl();
-        if (masterUrl.isBlank()) return;
+        if (masterUrl.isBlank()) return false;
         try {
             String machineId = String.valueOf(payload.getOrDefault("machineId", HardwareFingerprintUtil.getDisplayMachineId()))
                     .replace("-", "").toUpperCase(Locale.ROOT);
@@ -2752,8 +3607,11 @@ public class ClientRegistryService {
                     .header(LicenseHeartbeatSigner.HEADER_SIGNATURE, sig)
                     .POST(java.net.http.HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(payload), StandardCharsets.UTF_8))
                     .build();
-            http.send(req, java.net.http.HttpResponse.BodyHandlers.discarding());
-        } catch (Exception ignored) {}
+            var resp = http.send(req, java.net.http.HttpResponse.BodyHandlers.discarding());
+            return resp.statusCode() >= 200 && resp.statusCode() < 300;
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private void runAfterTxCommitAsync(String threadName, Runnable task) {

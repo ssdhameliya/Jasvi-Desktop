@@ -7,11 +7,18 @@ import org.example.server.persistence.entity.SalesHeaderEntity;
 import org.example.server.persistence.repository.PaymentRecordRepository;
 import org.example.server.persistence.repository.PurchaseHeaderRepository;
 import org.example.server.persistence.repository.SalesHeaderRepository;
+import org.example.server.security.TokenService;
 import org.example.shared.PaymentStatusTokenService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -28,16 +35,78 @@ public class PublicPaymentStatusService {
     private final PurchaseHeaderRepository purchaseRepository;
     private final PaymentRecordRepository paymentRecordRepository;
     private final JpaNativeRepository db;
+    private final TokenService tokenService;
+    private final String configuredSecret;
 
     public PublicPaymentStatusService(
             SalesHeaderRepository salesRepository,
             PurchaseHeaderRepository purchaseRepository,
             PaymentRecordRepository paymentRecordRepository,
             JpaNativeRepository db) {
+        this(salesRepository, purchaseRepository, paymentRecordRepository, db, (TokenService) null, "");
+    }
+
+    @Autowired
+    public PublicPaymentStatusService(
+            SalesHeaderRepository salesRepository,
+            PurchaseHeaderRepository purchaseRepository,
+            PaymentRecordRepository paymentRecordRepository,
+            JpaNativeRepository db,
+            ObjectProvider<TokenService> tokenServiceProvider,
+            @Value("${dse.payment-status.secret:}") String configuredSecret) {
+        this(salesRepository, purchaseRepository, paymentRecordRepository, db,
+                tokenServiceProvider != null ? tokenServiceProvider.getIfAvailable() : null,
+                configuredSecret);
+    }
+
+    PublicPaymentStatusService(
+            SalesHeaderRepository salesRepository,
+            PurchaseHeaderRepository purchaseRepository,
+            PaymentRecordRepository paymentRecordRepository,
+            JpaNativeRepository db,
+            TokenService tokenService,
+            String configuredSecret) {
         this.salesRepository = salesRepository;
         this.purchaseRepository = purchaseRepository;
         this.paymentRecordRepository = paymentRecordRepository;
         this.db = db;
+        this.tokenService = tokenService;
+        this.configuredSecret = configuredSecret == null ? "" : configuredSecret.trim();
+    }
+
+    public String issueToken(String invoiceNo, double totalAmount) {
+        String cleanNo = invoiceNo == null ? "" : invoiceNo.trim().toUpperCase(Locale.ROOT);
+        if (cleanNo.isBlank()) throw new IllegalArgumentException("Invoice number is required.");
+        if (!configuredSecret.isBlank()) {
+            return PaymentStatusTokenService.generateToken(cleanNo, totalAmount, configuredSecret);
+        }
+        if (tokenService != null) {
+            String payload = cleanNo + "|" + String.format(Locale.ROOT, "%.2f", totalAmount);
+            String sig = tokenService.signPurposePayload("PAYMENT_STATUS", payload);
+            try {
+                byte[] digest = MessageDigest.getInstance("SHA-256").digest(sig.getBytes(StandardCharsets.UTF_8));
+                return HexFormat.of().formatHex(digest).substring(0, 32);
+            } catch (Exception ex) {
+                throw new IllegalStateException("Failed to sign payment status token", ex);
+            }
+        }
+        throw new IllegalStateException("Payment status signing key is not available on this server.");
+    }
+
+    private boolean verifyServerToken(String invoiceNo, double totalAmount, String providedToken) {
+        if (invoiceNo == null || invoiceNo.isBlank() || providedToken == null || providedToken.isBlank()) {
+            return false;
+        }
+        if (!configuredSecret.isBlank()) {
+            return PaymentStatusTokenService.verifyToken(invoiceNo, totalAmount, providedToken, configuredSecret);
+        }
+        if (tokenService != null) {
+            String expected = issueToken(invoiceNo, totalAmount);
+            return MessageDigest.isEqual(
+                    expected.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8),
+                    providedToken.trim().toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8));
+        }
+        return false;
     }
 
     private static String cleanParam(String val) {
@@ -55,56 +124,14 @@ public class PublicPaymentStatusService {
         return trimmed;
     }
 
-    private Optional<SalesHeaderEntity> resolveSale(String invoiceNo, String verifyInvoiceNo) {
-        if (invoiceNo != null && !invoiceNo.isBlank()) {
-            Optional<SalesHeaderEntity> direct = salesRepository.findByInvoiceNo(invoiceNo.trim());
-            if (direct.isPresent()) return direct;
-        }
-        if (verifyInvoiceNo != null && !verifyInvoiceNo.isBlank() && !verifyInvoiceNo.equalsIgnoreCase(invoiceNo)) {
-            Optional<SalesHeaderEntity> verifyDirect = salesRepository.findByInvoiceNo(verifyInvoiceNo.trim());
-            if (verifyDirect.isPresent()) return verifyDirect;
-        }
-        String candidate = (verifyInvoiceNo != null && !verifyInvoiceNo.isBlank()) ? verifyInvoiceNo.trim() : (invoiceNo != null ? invoiceNo.trim() : null);
-        if (candidate != null && candidate.matches("^[0-9A-Za-z_/-]{2,40}$")) {
-            try {
-                List<Map<String, Object>> rows = db.queryForList(
-                        "SELECT id FROM sales_header WHERE invoice_no = ? OR invoice_no LIKE ? OR invoice_no LIKE ? ORDER BY id DESC LIMIT 2",
-                        candidate, "%/" + candidate, "%-" + candidate);
-                if (rows.size() == 1) {
-                    Object val = rows.get(0).get("id");
-                    if (val instanceof Number n) {
-                        return salesRepository.findById(n.intValue());
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-        return Optional.empty();
+    private Optional<SalesHeaderEntity> resolveSale(String invoiceNo) {
+        if (invoiceNo == null || invoiceNo.isBlank()) return Optional.empty();
+        return salesRepository.findByInvoiceNo(invoiceNo.trim());
     }
 
-    private Optional<PurchaseHeaderEntity> resolvePurchase(String invoiceNo, String verifyInvoiceNo) {
-        if (invoiceNo != null && !invoiceNo.isBlank()) {
-            Optional<PurchaseHeaderEntity> direct = purchaseRepository.findByInvoiceNo(invoiceNo.trim());
-            if (direct.isPresent()) return direct;
-        }
-        if (verifyInvoiceNo != null && !verifyInvoiceNo.isBlank() && !verifyInvoiceNo.equalsIgnoreCase(invoiceNo)) {
-            Optional<PurchaseHeaderEntity> verifyDirect = purchaseRepository.findByInvoiceNo(verifyInvoiceNo.trim());
-            if (verifyDirect.isPresent()) return verifyDirect;
-        }
-        String candidate = (verifyInvoiceNo != null && !verifyInvoiceNo.isBlank()) ? verifyInvoiceNo.trim() : (invoiceNo != null ? invoiceNo.trim() : null);
-        if (candidate != null && candidate.matches("^[0-9A-Za-z_/-]{2,40}$")) {
-            try {
-                List<Map<String, Object>> rows = db.queryForList(
-                        "SELECT id FROM purchase_header WHERE invoice_no = ? OR invoice_no LIKE ? OR invoice_no LIKE ? ORDER BY id DESC LIMIT 2",
-                        candidate, "%/" + candidate, "%-" + candidate);
-                if (rows.size() == 1) {
-                    Object val = rows.get(0).get("id");
-                    if (val instanceof Number n) {
-                        return purchaseRepository.findById(n.intValue());
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
-        return Optional.empty();
+    private Optional<PurchaseHeaderEntity> resolvePurchase(String invoiceNo) {
+        if (invoiceNo == null || invoiceNo.isBlank()) return Optional.empty();
+        return purchaseRepository.findByInvoiceNo(invoiceNo.trim());
     }
 
     public ResponseEntity<String> renderPublicPaymentStatus(String invoiceNo, String token) {
@@ -120,11 +147,12 @@ public class PublicPaymentStatusService {
         verifyDate = cleanParam(verifyDate);
         verifyAmount = cleanParam(verifyAmount);
 
-        if ((invoiceNo == null || invoiceNo.isBlank()) && (verifyInvoiceNo == null || verifyInvoiceNo.isBlank())) {
-            return ResponseEntity.ok(renderVerificationChallengePage("", token != null ? token : "", null));
+        if (invoiceNo == null || invoiceNo.isBlank() || token == null || token.isBlank()) {
+            return ResponseEntity.status(403).body(renderErrorPage(
+                    "Invalid or missing payment verification link. Please open the full signed link sent by the supplier."));
         }
 
-        Optional<SalesHeaderEntity> optionalSale = resolveSale(invoiceNo, verifyInvoiceNo);
+        Optional<SalesHeaderEntity> optionalSale = resolveSale(invoiceNo);
         double totalAmount = 0.0;
         double paidAmount = 0.0;
         String docType = "SALE";
@@ -145,7 +173,7 @@ public class PublicPaymentStatusService {
             invoiceDate = sale.getInvoiceDate() == null ? "-" : sale.getInvoiceDate();
             dueDate = sale.getDueDate() == null ? "-" : sale.getDueDate();
         } else {
-            Optional<PurchaseHeaderEntity> optionalPurchase = resolvePurchase(invoiceNo, verifyInvoiceNo);
+            Optional<PurchaseHeaderEntity> optionalPurchase = resolvePurchase(invoiceNo);
             if (optionalPurchase.isPresent()) {
                 PurchaseHeaderEntity purchase = optionalPurchase.get();
                 invoiceNo = purchase.getInvoiceNo();
@@ -162,34 +190,32 @@ public class PublicPaymentStatusService {
             }
         }
 
-        boolean tokenValid = (token != null && !token.isBlank() && PaymentStatusTokenService.verifyToken(invoiceNo, totalAmount, token));
+        boolean tokenValid = verifyServerToken(invoiceNo, totalAmount, token);
+        if (!tokenValid) {
+            return ResponseEntity.status(403).body(renderErrorPage(
+                    "Invalid or expired payment verification link. Please request a fresh payment status link."));
+        }
 
         // Privacy Verification Gate Option B:
         // Configurable setting (default true). When true, recipient must answer at least one verification question
-        // before the private financial payment & invoice record is displayed.
+        // in addition to holding the valid HMAC link token before the payment & invoice record is displayed.
         boolean requireVerificationPrompt = !"false".equalsIgnoreCase(querySetting("payment.status.requireVerificationPrompt", "true"));
 
         boolean hasVerificationInput = (verifyInvoiceNo != null && !verifyInvoiceNo.isBlank())
                 || (verifyDate != null && !verifyDate.isBlank())
                 || (verifyAmount != null && !verifyAmount.isBlank());
 
-        // If verification prompt is enforced and user has not provided verification input yet, present challenge page:
         if (requireVerificationPrompt && !hasVerificationInput) {
-            return ResponseEntity.ok(renderVerificationChallengePage(invoiceNo, token != null ? token : "", null));
-        }
-
-        // If token is invalid and no verification input was provided:
-        if (!tokenValid && !hasVerificationInput) {
-            return ResponseEntity.ok(renderVerificationChallengePage(invoiceNo, token != null ? token : "", null));
+            return ResponseEntity.ok(renderVerificationChallengePage(invoiceNo, token, null));
         }
 
         boolean verified = false;
 
-        // Check 3 verification questions:
+        // Check 3 verification questions (minimum length required so punctuation cannot sanitize to empty match):
         if (verifyInvoiceNo != null && !verifyInvoiceNo.isBlank()) {
             String cleanInput = verifyInvoiceNo.replaceAll("[^a-zA-Z0-9]", "").toLowerCase(Locale.ROOT);
             String cleanDocNo = invoiceNo.replaceAll("[^a-zA-Z0-9]", "").toLowerCase(Locale.ROOT);
-            if (cleanDocNo.equals(cleanInput) || cleanDocNo.endsWith(cleanInput) || cleanInput.endsWith(cleanDocNo)) {
+            if (cleanInput.length() >= 3 && (cleanDocNo.equals(cleanInput) || cleanDocNo.endsWith(cleanInput))) {
                 verified = true;
             }
         }
@@ -197,14 +223,16 @@ public class PublicPaymentStatusService {
             String cleanDate = verifyDate.replaceAll("[^a-zA-Z0-9]", "").toLowerCase(Locale.ROOT);
             String cleanInvDate = invoiceDate.replaceAll("[^a-zA-Z0-9]", "").toLowerCase(Locale.ROOT);
             String cleanDueDate = dueDate.replaceAll("[^a-zA-Z0-9]", "").toLowerCase(Locale.ROOT);
-            if (cleanInvDate.contains(cleanDate) || cleanDate.contains(cleanInvDate) || cleanDueDate.contains(cleanDate)) {
+            if (cleanDate.length() >= 4
+                    && ((cleanInvDate.length() >= 4 && cleanInvDate.contains(cleanDate))
+                        || (cleanDueDate.length() >= 4 && cleanDueDate.contains(cleanDate)))) {
                 verified = true;
             }
         }
         if (!verified && verifyAmount != null && !verifyAmount.isBlank()) {
             try {
                 double parsed = Double.parseDouble(verifyAmount.replaceAll("[^0-9.]", "").trim());
-                if (Math.abs(parsed - totalAmount) < 1.0 || Math.abs(parsed - paidAmount) < 1.0 || Math.abs(parsed - Math.max(0.0, totalAmount - paidAmount)) < 1.0) {
+                if (parsed > 0 && (Math.abs(parsed - totalAmount) < 1.0 || Math.abs(parsed - paidAmount) < 1.0 || Math.abs(parsed - Math.max(0.0, totalAmount - paidAmount)) < 1.0)) {
                     verified = true;
                 }
             } catch (Exception ignored) {}
@@ -216,7 +244,7 @@ public class PublicPaymentStatusService {
         }
 
         if (!verified) {
-            return ResponseEntity.ok(renderVerificationChallengePage(invoiceNo, token != null ? token : "",
+            return ResponseEntity.ok(renderVerificationChallengePage(invoiceNo, token,
                     "The verification details entered do not match our records for this document. Please check your invoice or email and try again."));
         }
 

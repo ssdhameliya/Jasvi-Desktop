@@ -116,7 +116,13 @@ public class ClientRegistryApiClient {
     }
 
     public Map<String, Object> rejectLead(Long leadId) {
-        return post("/api/license/registry/leads/" + leadId + "/reject", Map.of(), new TypeReference<>() {});
+        return rejectLead(leadId, null);
+    }
+
+    public Map<String, Object> rejectLead(Long leadId, String reason) {
+        java.util.Map<String, Object> body = new java.util.HashMap<>();
+        if (reason != null && !reason.isBlank()) body.put("reason", reason.trim());
+        return post("/api/license/registry/leads/" + leadId + "/reject", body, new TypeReference<>() {});
     }
 
     public Map<String, Object> deleteLead(Long leadId) {

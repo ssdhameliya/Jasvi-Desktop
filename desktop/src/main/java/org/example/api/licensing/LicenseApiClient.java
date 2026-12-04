@@ -74,13 +74,26 @@ public class LicenseApiClient {
         }
     }
 
+    private volatile String lastLeadToken = "";
+
     public Map<String, Object> selfRegister(Map<String, Object> req) {
-        return post("/api/license/self-register", req, new TypeReference<>() {});
+        Map<String, Object> res = post("/api/license/self-register", req, new TypeReference<>() {});
+        if (res != null && res.get("leadToken") != null) {
+            lastLeadToken = String.valueOf(res.get("leadToken")).trim();
+        }
+        return res;
     }
 
     public Map<String, Object> checkLead(String machineId) {
+        return checkLead(machineId, false);
+    }
+
+    public Map<String, Object> checkLead(String machineId, boolean includeCloud) {
         String enc = java.net.URLEncoder.encode(machineId == null ? "" : machineId, StandardCharsets.UTF_8);
-        return get("/api/license/check-lead?machineId=" + enc, new TypeReference<>() {});
+        String tok = (lastLeadToken != null && !lastLeadToken.isBlank())
+                ? "&token=" + java.net.URLEncoder.encode(lastLeadToken, StandardCharsets.UTF_8)
+                : "";
+        return get("/api/license/check-lead?machineId=" + enc + (includeCloud ? "&includeCloud=true" : "") + tok, new TypeReference<>() {});
     }
 
     public Map<String, Object> cloudRefresh() {

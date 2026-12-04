@@ -805,7 +805,7 @@ public final class NotificationTemplateCatalog {
                             Thank you for continuing with {IssuerBrand}!"""
             ),
             new TemplateSpec(
-                    "superadmin_purchase_request", "License Purchase & Upgrade Request Alert", Category.PLATFORM_LICENSING, true, false, true, true,
+                    "superadmin_purchase_request", "License Purchase & Upgrade Request Alert", Category.PLATFORM_LICENSING, true, true, true, true,
                     List.of("{CompanyName}", "{MachineId}", "{RequestType}", "{CurrentTier}", "{RequestedTier}", "{RequestedDays}", "{ContactPerson}", "{Phone}", "{Email}", "{AmountPaid}", "{UtrReference}", "{IssuerBrand}"),
                     "License Request ({RequestType}): {CompanyName} -> {RequestedTier}",
                     """
@@ -823,7 +823,103 @@ public final class NotificationTemplateCatalog {
                             • UTR / Reference: {UtrReference}
 
                             Open Platform Client Registry in {IssuerBrand} Desktop to verify payment and approve.""",
-                    null
+                    """
+                            *{IssuerBrand}* — Incoming License Request ({RequestType})
+
+                            Company: {CompanyName}
+                            Machine ID: {MachineId}
+                            Plan: {CurrentTier} -> {RequestedTier} ({RequestedDays} Days)
+                            Contact: {ContactPerson} ({Phone})
+                            Declared Amount: {AmountPaid}
+                            UTR / Ref: {UtrReference}
+
+                            Review under Platform Licensing Hub → Approval Requests."""
+            ),
+            new TemplateSpec(
+                    "license_client_request_submitted", "Client License Request & UTR Receipt", Category.PLATFORM_LICENSING, true, true, true, false,
+                    List.of("{CompanyName}", "{MachineId}", "{LeadId}", "{RequestType}", "{RequestedTier}", "{RequestedDays}", "{AmountPaid}", "{UtrReference}", "{SubmittedAt}", "{IssuerBrand}", "{SupportEmail}"),
+                    "[{IssuerBrand}] License Request Received (#{LeadId}) — {CompanyName}",
+                    """
+                            Dear {CompanyName} Team,
+
+                            We have received your subscription / activation request on {IssuerBrand}:
+
+                            • Request ID: #{LeadId}
+                            • Terminal / Machine ID: {MachineId}
+                            • Request Type: {RequestType}
+                            • Requested Plan: {RequestedTier} ({RequestedDays} Days)
+                            • Declared Amount: {AmountPaid}
+                            • UTR / Payment Reference: {UtrReference}
+                            • Submitted At: {SubmittedAt}
+
+                            Super Admin review is now in progress. Your workstation will automatically sync the signed license upon approval, and you will receive an official confirmation email.
+
+                            Support Contact: {SupportEmail}""",
+                    """
+                            *{IssuerBrand}* — License Request Submitted (#{LeadId})
+
+                            Company: {CompanyName}
+                            Plan: {RequestedTier} ({RequestedDays} Days)
+                            Amount: {AmountPaid}
+                            UTR / Ref: {UtrReference}
+                            Machine ID: {MachineId}
+
+                            Super Admin review is in progress. Your workstation will auto-sync as soon as it is approved."""
+            ),
+            new TemplateSpec(
+                    "license_client_rejected", "Client License Request Decision Notice", Category.PLATFORM_LICENSING, true, true, true, false,
+                    List.of("{CompanyName}", "{MachineId}", "{LeadId}", "{RequestedTier}", "{UtrReference}", "{RejectionReason}", "{ReviewedBy}", "{ReviewedAt}", "{IssuerBrand}", "{SupportEmail}"),
+                    "[{IssuerBrand}] Update on License Request (#{LeadId}) — {CompanyName}",
+                    """
+                            Dear {CompanyName} Team,
+
+                            Your recent subscription / activation request (#{LeadId}) could not be approved at this time:
+
+                            • Company: {CompanyName}
+                            • Terminal / Machine ID: {MachineId}
+                            • Requested Plan: {RequestedTier}
+                            • UTR / Reference: {UtrReference}
+                            • Reason / Remarks: {RejectionReason}
+                            • Reviewed By: {ReviewedBy}
+                            • Reviewed At: {ReviewedAt}
+
+                            Please verify the UTR / payment details or submit a fresh request inside Subscription & Machine Activation.
+                            Support Contact: {SupportEmail}""",
+                    """
+                            *{IssuerBrand}* — License Request Not Approved (#{LeadId})
+
+                            Company: {CompanyName}
+                            Requested Plan: {RequestedTier}
+                            UTR / Ref: {UtrReference}
+                            Remarks: {RejectionReason}
+                            Support: {SupportEmail}"""
+            ),
+            new TemplateSpec(
+                    "superadmin_lead_action_confirmation", "Super Admin License Action Confirmation", Category.PLATFORM_LICENSING, true, true, true, true,
+                    List.of("{CompanyName}", "{MachineId}", "{LeadId}", "{Decision}", "{RequestedTier}", "{ValidUntil}", "{UtrReference}", "{RejectionReason}", "{ClientDispatchSummary}", "{ReviewedBy}", "{ReviewedAt}", "{IssuerBrand}"),
+                    "[{IssuerBrand}] Action Confirmed: Lead #{LeadId} {Decision} — {CompanyName}",
+                    """
+                            Super Admin action audit confirmation in {IssuerBrand}:
+
+                            • Decision: {Decision}
+                            • Request ID: #{LeadId}
+                            • Company Name: {CompanyName}
+                            • Machine Hardware ID: {MachineId}
+                            • Plan / Validity: {RequestedTier} (Valid Until: {ValidUntil})
+                            • UTR / Reference: {UtrReference}
+                            • Remarks: {RejectionReason}
+                            • Client Notification Status: {ClientDispatchSummary}
+                            • Processed By: {ReviewedBy}
+                            • Processed At: {ReviewedAt}""",
+                    """
+                            *{IssuerBrand}* — Lead #{LeadId} {Decision}
+
+                            Company: {CompanyName}
+                            Machine ID: {MachineId}
+                            Plan: {RequestedTier}
+                            UTR: {UtrReference}
+                            Client Dispatch: {ClientDispatchSummary}
+                            By: {ReviewedBy} at {ReviewedAt}"""
             ),
             new TemplateSpec(
                     "superadmin_admin_bootstrap", "New Workstation Admin Bootstrap Alert", Category.PLATFORM_LICENSING, true, false, true, true,
@@ -839,6 +935,58 @@ public final class NotificationTemplateCatalog {
                             • Admin Email: {AdminEmail}
                             • Contact Phone: {Phone}""",
                     null
+            ),
+            new TemplateSpec(
+                    "registration_user_submitted", "User Registration Submission Receipt", Category.AUTH_SECURITY, true, true, false, false,
+                    List.of("{CompanyName}", "{FullName}", "{Username}", "{RequestedRole}", "{SubmittedAt}", "{Signature}"),
+                    "[{CompanyName}] Registration Submitted — Awaiting Admin Approval ({Username})",
+                    """
+                            Dear {FullName},
+
+                            Thank you! Your account registration request for {CompanyName} ERP has been verified and submitted for Administrator approval.
+
+                            • Username: {Username}
+                            • Requested Role: {RequestedRole}
+                            • Submitted At: {SubmittedAt}
+                            • Current Status: Awaiting Company Administrator Review
+
+                            You will receive an update by Email/WhatsApp once an Administrator approves or reviews your request, and the desktop tracker updates automatically.
+
+                            {Signature}""",
+                    """
+                            *{CompanyName}* — Registration Submitted
+
+                            Hello {FullName},
+                            Your registration request ({Username} • {RequestedRole}) was submitted at {SubmittedAt} and is awaiting Administrator approval.
+
+                            You will be notified here once approved."""
+            ),
+            new TemplateSpec(
+                    "registration_admin_action_confirmation", "Company Admin Registration Action Confirmation", Category.AUTH_SECURITY, true, true, true, false,
+                    List.of("{CompanyName}", "{FullName}", "{Username}", "{Decision}", "{AssignedRole}", "{RejectionReason}", "{ReviewedBy}", "{ReviewedAt}", "{Channel}", "{Signature}"),
+                    "[{CompanyName}] Action Confirmed: {FullName} ({Username}) {Decision}",
+                    """
+                            Dear Administrator,
+
+                            This is an audit confirmation for a user registration decision processed in {CompanyName} ERP:
+
+                            • Decision: {Decision}
+                            • Applicant: {FullName} ({Username})
+                            • Assigned / Requested Role: {AssignedRole}
+                            • Remarks / Reason: {RejectionReason}
+                            • Processed Via: {Channel}
+                            • Processed By: {ReviewedBy}
+                            • Processed At: {ReviewedAt}
+
+                            {Signature}""",
+                    """
+                            *{CompanyName}* — Registration Action Confirmed
+
+                            Applicant: {FullName} ({Username})
+                            Decision: *{Decision}*
+                            Role: {AssignedRole}
+                            Remarks: {RejectionReason}
+                            By: {ReviewedBy} via {Channel}"""
             ),
             new TemplateSpec(
                     "registration_admin_approval_request", "New User Registration Approval (Online Link)", Category.AUTH_SECURITY, true, true, true, false,
@@ -1151,6 +1299,10 @@ public final class NotificationTemplateCatalog {
         tokens.put("ReviewedBy", "Company Admin");
         tokens.put("ReviewedAt", safeDate + " 10:25 UTC");
         tokens.put("RejectionReason", "Role verification pending supervisor confirmation");
+        tokens.put("LeadId", "104");
+        tokens.put("Decision", "APPROVED");
+        tokens.put("Channel", "ONLINE_LINK");
+        tokens.put("ClientDispatchSummary", "Email: Sent | WhatsApp: Sent");
         return tokens;
     }
 }

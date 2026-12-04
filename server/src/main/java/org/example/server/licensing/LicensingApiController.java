@@ -4,10 +4,12 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.itextpdf.barcodes.BarcodeQRCode;
 import jakarta.servlet.http.HttpServletRequest;
 import org.example.server.security.CurrentUser;
+import org.example.server.security.EndpointRateLimiter;
 import org.example.shared.licensing.Ed25519CryptoUtil;
 import org.example.shared.licensing.HardwareFingerprintUtil;
 import org.example.shared.licensing.LicenseHeartbeatSigner;
 import org.example.shared.licensing.LicensePayload;
+import org.springframework.http.CacheControl;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -74,16 +76,27 @@ public class LicensingApiController {
     @PostMapping("/cloud-refresh")
     public ResponseEntity<?> cloudRefresh() {
         String machineId = HardwareFingerprintUtil.getDisplayMachineId();
-        String payloadEnc = fetchRemoteCloudPayload(machineId);
+        Map<String, Object> remoteLead = fetchRemoteLeadMap(machineId);
+        String payloadEnc = remoteLead != null && "ACTIVE".equalsIgnoreCase(String.valueOf(remoteLead.get("status")))
+                && remoteLead.get("licensePayload") != null
+                ? String.valueOf(remoteLead.get("licensePayload"))
+                : null;
         if (payloadEnc == null || payloadEnc.isBlank()) {
             payloadEnc = registryService.fetchActivePayloadForMachine(machineId);
         }
         if (payloadEnc == null || payloadEnc.isBlank()) {
-            return ResponseEntity.ok(Map.of(
-                    "success", true,
-                    "refreshed", false,
-                    "message", "No newer active cloud license record was found for Terminal ID " + machineId
-            ));
+            Map<String, Object> localLead = registryService.checkLeadStatus(machineId);
+            Map<String, Object> effectiveLead = (remoteLead != null && !remoteLead.isEmpty()) ? remoteLead : localLead;
+            Map<String, Object> out = new java.util.LinkedHashMap<>();
+            out.put("success", true);
+            out.put("refreshed", false);
+            out.put("message", "No newer active cloud license record was found for Terminal ID " + machineId);
+            if (effectiveLead != null) {
+                if (effectiveLead.get("leadStatus") != null) out.put("leadStatus", effectiveLead.get("leadStatus"));
+                else if (effectiveLead.get("status") != null) out.put("leadStatus", effectiveLead.get("status"));
+                if (effectiveLead.get("requestedTier") != null) out.put("requestedTier", effectiveLead.get("requestedTier"));
+            }
+            return ResponseEntity.ok(out);
         }
         try {
             @SuppressWarnings("unchecked")
@@ -94,6 +107,9 @@ public class LicensingApiController {
                 actMap.forEach((k, v) -> result.put(String.valueOf(k), v));
                 result.put("refreshed", true);
                 result.put("message", "Latest cloud license synced and activated on this workstation.");
+                if (remoteLead != null && remoteLead.get("leadStatus") != null) {
+                    result.put("leadStatus", remoteLead.get("leadStatus"));
+                }
                 return ResponseEntity.ok(result);
             }
             return activation;
@@ -106,48 +122,63 @@ public class LicensingApiController {
         }
     }
 
-    private String fetchRemoteCloudPayload(String machineId) {
+    private Map<String, Object> fetchRemoteLeadMap(String machineId) {
         String masterUrl = System.getProperty("jasvi.licensing.master-url",
                 System.getenv().getOrDefault("JASVI_LICENSING_MASTER_URL", "https://erp.jasviindustries.in")).trim();
-        if (masterUrl.isBlank()) return null;
+        if (masterUrl.isBlank()) return Map.of();
         while (masterUrl.endsWith("/")) masterUrl = masterUrl.substring(0, masterUrl.length() - 1);
         try {
             String encId = java.net.URLEncoder.encode(machineId, java.nio.charset.StandardCharsets.UTF_8);
+            long ts = Instant.now().getEpochSecond();
+            String sig = LicenseHeartbeatSigner.sign(machineId, ts);
             var client = java.net.http.HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
             var req = java.net.http.HttpRequest.newBuilder(
                     java.net.URI.create(masterUrl + "/api/license/check-lead?machineId=" + encId))
                     .timeout(Duration.ofSeconds(5))
                     .header("Accept", "application/json")
+                    .header(LicenseHeartbeatSigner.HEADER_TIMESTAMP, Long.toString(ts))
+                    .header(LicenseHeartbeatSigner.HEADER_SIGNATURE, sig)
                     .GET().build();
             var resp = client.send(req, java.net.http.HttpResponse.BodyHandlers.ofString());
             if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
                 @SuppressWarnings("unchecked")
                 Map<String, Object> map = objectMapper.readValue(resp.body(), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() {});
-                if ("ACTIVE".equalsIgnoreCase(String.valueOf(map.get("status"))) && map.get("licensePayload") != null) {
-                    return String.valueOf(map.get("licensePayload"));
-                }
+                return map != null ? map : Map.of();
             }
         } catch (Exception ignored) {}
-        return null;
+        return Map.of();
     }
 
     @PostMapping("/self-register")
     public ResponseEntity<?> selfRegister(@RequestBody Map<String, Object> body, HttpServletRequest request) {
+        if (!EndpointRateLimiter.allow("license.self-register", request, 10, 60_000L)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(Map.of("error", "Too many registration attempts. Please try again shortly."));
+        }
         if (body == null || body.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Empty registration request"));
         }
         Map<String, Object> req = new java.util.LinkedHashMap<>(body);
+        String relayedMachine = String.valueOf(req.getOrDefault("machineId", ""));
         if (request != null && "1".equals(request.getHeader("X-Jasvi-Relayed"))) {
-            req.put("_relayedFromLocal", Boolean.TRUE);
+            String ts = request.getHeader(LicenseHeartbeatSigner.HEADER_TIMESTAMP);
+            String sig = request.getHeader(LicenseHeartbeatSigner.HEADER_SIGNATURE);
+            if (LicenseHeartbeatSigner.verify(relayedMachine, ts, sig)) {
+                req.put("_relayedFromLocal", Boolean.TRUE);
+            }
         }
         try {
             Map<String, Object> lead = registryService.registerLead(req);
-            return ResponseEntity.ok(Map.of(
-                    "success", true,
-                    "message", "Lead submitted successfully. SuperAdmin will review and issue your license.",
-                    "leadId", lead.get("id"),
-                    "status", lead.get("status")
-            ));
+            String leadToken = registryService.issueLeadToken(String.valueOf(lead.getOrDefault("machine_id", relayedMachine)));
+            Map<String, Object> resp = new java.util.LinkedHashMap<>();
+            resp.put("success", true);
+            resp.put("message", "Lead submitted successfully. SuperAdmin will review and issue your license.");
+            resp.put("leadId", lead.get("id"));
+            resp.put("status", lead.get("status"));
+            if (!leadToken.isBlank()) {
+                resp.put("leadToken", leadToken);
+            }
+            return ResponseEntity.ok(resp);
         } catch (IllegalArgumentException ex) {
             return ResponseEntity.badRequest().body(Map.of("error", ex.getMessage()));
         } catch (IllegalStateException ex) {
@@ -177,9 +208,48 @@ public class LicensingApiController {
     }
 
     @GetMapping("/check-lead")
-    public ResponseEntity<?> checkLead(@RequestParam String machineId) {
-        Map<String, Object> status = registryService.checkLeadStatus(machineId);
-        return ResponseEntity.ok(status);
+    public ResponseEntity<?> checkLead(
+            @RequestParam String machineId,
+            @RequestParam(value = "includeCloud", defaultValue = "false") boolean includeCloud,
+            @RequestParam(value = "token", required = false) String token,
+            HttpServletRequest request) {
+        if (!EndpointRateLimiter.allow("license.check-lead", request, 30, 60_000L)) {
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(Map.of("error", "Too many lead status checks."));
+        }
+        if (!ClientRegistryService.isValidMachineId(machineId)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid machineId format"));
+        }
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        boolean isAuthenticatedUser = auth != null && auth.isAuthenticated() && !(auth instanceof AnonymousAuthenticationToken);
+        String leadToken = token != null && !token.isBlank()
+                ? token
+                : (request != null ? request.getHeader("X-Jasvi-Lead-Token") : null);
+        String ts = request != null ? request.getHeader(LicenseHeartbeatSigner.HEADER_TIMESTAMP) : null;
+        String sig = request != null ? request.getHeader(LicenseHeartbeatSigner.HEADER_SIGNATURE) : null;
+        String remoteAddr = request != null ? request.getRemoteAddr() : null;
+        boolean localSelfQuery = ("127.0.0.1".equals(remoteAddr) || "::1".equals(remoteAddr) || "0:0:0:0:0:0:0:1".equals(remoteAddr))
+                && machineId.replace("-", "").equalsIgnoreCase(HardwareFingerprintUtil.getDisplayMachineId().replace("-", ""));
+        boolean authorized = isAuthenticatedUser
+                || localSelfQuery
+                || registryService.verifyLeadToken(machineId, leadToken)
+                || LicenseHeartbeatSigner.verify(machineId, ts, sig);
+        if (!authorized) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Authentication or signed lead token required."));
+        }
+        Map<String, Object> localStatus = registryService.checkLeadStatus(machineId);
+        if (!includeCloud) {
+            return ResponseEntity.ok(localStatus);
+        }
+        Map<String, Object> cloudStatus = fetchRemoteLeadMap(machineId);
+        if (cloudStatus != null && !cloudStatus.isEmpty()) {
+            Map<String, Object> merged = new java.util.LinkedHashMap<>();
+            if (localStatus != null) merged.putAll(localStatus);
+            merged.putAll(cloudStatus);
+            return ResponseEntity.ok(merged);
+        }
+        return ResponseEntity.ok(localStatus);
     }
 
     @PostMapping("/heartbeat")
@@ -202,31 +272,37 @@ public class LicensingApiController {
         Integer activeUsers = body.get("activeUsers") instanceof Number n ? n.intValue() : 1;
         String remoteUrl = body.get("remoteUrl") != null ? String.valueOf(body.get("remoteUrl")) : null;
         String companyName = body.get("companyName") != null ? String.valueOf(body.get("companyName")) : null;
+        Integer pendingRegs = body.get("pendingRegistrationsCount") instanceof Number n ? n.intValue() : null;
+        String pendingSummary = body.get("pendingRegistrationsSummary") != null ? String.valueOf(body.get("pendingRegistrationsSummary")) : null;
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> users = (body.get("users") instanceof List<?>) ? (List<Map<String, Object>>) body.get("users") : null;
 
-        String clientIp = request != null ? request.getHeader("X-Forwarded-For") : null;
-        if (clientIp == null || clientIp.isBlank()) {
-            clientIp = request != null ? request.getRemoteAddr() : "127.0.0.1";
-        }
+        String clientIp = request != null && request.getRemoteAddr() != null && !request.getRemoteAddr().isBlank()
+                ? request.getRemoteAddr() : "127.0.0.1";
 
-        Map<String, Object> result = registryService.recordHeartbeat(machineId, clientVersion, activeUsers, remoteUrl, companyName, clientIp, users);
+        Map<String, Object> result = registryService.recordHeartbeat(machineId, clientVersion, activeUsers, remoteUrl, companyName, clientIp, users, pendingRegs, pendingSummary);
         return ResponseEntity.ok(result);
     }
 
     @GetMapping(value = "/super/kick-client", produces = MediaType.TEXT_HTML_VALUE)
+    public ResponseEntity<String> previewKickClientOneClick(
+            @RequestParam(required = false) String token,
+            @RequestParam(required = false) String machineId) {
+        String html = registryService.previewOneClickKick(token, machineId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_HTML).body(html);
+    }
+
+    @PostMapping(value = "/super/kick-client", produces = MediaType.TEXT_HTML_VALUE)
     public ResponseEntity<String> kickClientOneClick(
             @RequestParam(required = false) String token,
             @RequestParam(required = false) String machineId,
             HttpServletRequest request
     ) {
-        String clientIp = request != null ? request.getHeader("X-Forwarded-For") : null;
-        if (clientIp == null || clientIp.isBlank()) {
-            clientIp = request != null ? request.getRemoteAddr() : "127.0.0.1";
-        }
+        String clientIp = request != null && request.getRemoteAddr() != null && !request.getRemoteAddr().isBlank()
+                ? request.getRemoteAddr() : "127.0.0.1";
         String html = registryService.executeOneClickKick(token, machineId, clientIp);
-        return ResponseEntity.ok().contentType(MediaType.TEXT_HTML).body(html);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.TEXT_HTML).body(html);
     }
 
     @PostMapping("/super/test-rogue-alert")
@@ -235,10 +311,8 @@ public class LicensingApiController {
         if (!"SUPER_ADMIN".equalsIgnoreCase(user.role())) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Access restricted to Platform Super Admin"));
         }
-        String clientIp = request != null ? request.getHeader("X-Forwarded-For") : null;
-        if (clientIp == null || clientIp.isBlank()) {
-            clientIp = request != null ? request.getRemoteAddr() : "127.0.0.1";
-        }
+        String clientIp = request != null && request.getRemoteAddr() != null && !request.getRemoteAddr().isBlank()
+                ? request.getRemoteAddr() : "127.0.0.1";
         registryService.sendRogueClientSecurityAlerts(
                 "TEST-ROGUE-" + (System.currentTimeMillis() % 100000),
                 "Unauthorized Test Workstation",
@@ -356,23 +430,34 @@ public class LicensingApiController {
 
     @GetMapping("/upi-payload")
     public Map<String, Object> getUpiPayload(@RequestParam(defaultValue = "3500.00") String amount) {
+        String formattedAmount;
+        try {
+            java.math.BigDecimal parsed = new java.math.BigDecimal(amount == null ? "" : amount.trim());
+            if (parsed.compareTo(java.math.BigDecimal.ZERO) <= 0
+                    || parsed.compareTo(new java.math.BigDecimal("10000000")) > 0) {
+                throw new IllegalArgumentException("UPI amount must be between 0.01 and 10,000,000.00");
+            }
+            formattedAmount = parsed.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
+        } catch (NumberFormatException nfe) {
+            throw new IllegalArgumentException("Invalid UPI payment amount.");
+        }
         String machineId = HardwareFingerprintUtil.getDisplayMachineId();
         Map<String, Object> settings = registryService.getCommercialSettings();
         String vpa = String.valueOf(settings.getOrDefault("upiVpa", "")).trim();
         String name = String.valueOf(settings.getOrDefault("payeeName", settings.getOrDefault("issuerBrand", "Enterprise ERP"))).trim();
         String note = "License Renewal " + machineId;
         String upiUri = vpa.isBlank() ? "" : String.format("upi://pay?pa=%s&pn=%s&am=%s&cu=INR&tn=%s",
-                vpa,
-                name.replace(" ", "+"),
-                amount,
-                note.replace(" ", "+")
+                java.net.URLEncoder.encode(vpa, java.nio.charset.StandardCharsets.UTF_8),
+                java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8),
+                formattedAmount,
+                java.net.URLEncoder.encode(note, java.nio.charset.StandardCharsets.UTF_8)
         );
 
         return Map.of(
                 "upiUri", upiUri,
                 "vpa", vpa,
                 "payeeName", name,
-                "amount", amount,
+                "amount", formattedAmount,
                 "machineId", machineId,
                 "note", note
         );
@@ -444,10 +529,9 @@ public class LicensingApiController {
                     List.of("GST_INVOICE", "EWAY_BILL", "CLOUD_BACKUP")
             );
 
-            // If private key provided in request, sign it directly; else if in development, we load from key
             String privKeyB64 = (req.privateKeyBase64() != null && !req.privateKeyBase64().isBlank())
-                    ? req.privateKeyBase64()
-                    : "MC4CAQAwBQYDK2VwBCIEIOzrtL2IsC8IKub6TbLVTvXk4kw/FmOmeA0UUEnHFvCA";
+                    ? req.privateKeyBase64().trim()
+                    : ClientRegistryService.resolveConfiguredPrivateKey();
 
             PrivateKey privateKey = Ed25519CryptoUtil.loadPrivateKey(privKeyB64);
             String sig = Ed25519CryptoUtil.signString(payload.toCanonicalString(), privateKey);
@@ -510,7 +594,7 @@ public class LicensingApiController {
                     List.of("GST_INVOICE", "EWAY_BILL", "CLOUD_BACKUP")
             );
 
-            String privKeyB64 = "MC4CAQAwBQYDK2VwBCIEIOzrtL2IsC8IKub6TbLVTvXk4kw/FmOmeA0UUEnHFvCA";
+            String privKeyB64 = ClientRegistryService.resolveConfiguredPrivateKey();
             PrivateKey privateKey = Ed25519CryptoUtil.loadPrivateKey(privKeyB64);
             String sig = Ed25519CryptoUtil.signString(payload.toCanonicalString(), privateKey);
 

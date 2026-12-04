@@ -107,7 +107,15 @@ public class ClientRegistryController {
     public ResponseEntity<?> saveCommercialSettings(@RequestBody Map<String, Object> settings) {
         requireSuperAdmin();
         registryService.saveCommercialSettings(settings);
-        return ResponseEntity.ok(Map.of("success", true, "message", "Commercial settings saved successfully"));
+        var keyStatus = registryService.getSigningKeyStatus();
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Commercial settings saved successfully",
+                "signingKeyConfigured", keyStatus.configured(),
+                "signingKeySource", keyStatus.source(),
+                "signingKeyEditable", keyStatus.editable(),
+                "signingKeyStorageHint", keyStatus.storageHint()
+        ));
     }
 
     @GetMapping("/plans")
@@ -140,10 +148,13 @@ public class ClientRegistryController {
             @RequestBody(required = false) Map<String, Object> body
     ) {
         requireSuperAdmin();
+        String actor = CurrentUser.require().username();
         String tier = body != null && body.get("tier") != null ? String.valueOf(body.get("tier")) : null;
         Integer days = body != null && body.get("days") instanceof Number n ? n.intValue() : null;
         Map<String, Object> client = registryService.approveLead(id, tier, days);
         Map<String, Object> dispatch = registryService.dispatchLicenseChannels(client);
+        Thread.ofVirtual().name("superadmin-lead-approve-confirm").start(() ->
+                registryService.dispatchSuperAdminLeadActionConfirmation(id, true, client, dispatch, null, actor));
         Map<String, Object> result = new java.util.LinkedHashMap<>(client);
         result.put("dispatch", dispatch);
         return result;
@@ -171,9 +182,13 @@ public class ClientRegistryController {
     }
 
     @PostMapping("/leads/{id}/reject")
-    public Map<String, Object> rejectLead(@PathVariable Long id) {
+    public Map<String, Object> rejectLead(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> body
+    ) {
         requireSuperAdmin();
-        return registryService.rejectLead(id);
+        String reason = body != null && body.get("reason") != null ? String.valueOf(body.get("reason")) : null;
+        return registryService.rejectLead(id, reason, CurrentUser.require().username());
     }
 
     @DeleteMapping("/leads/{id}")

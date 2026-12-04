@@ -19,7 +19,11 @@ public final class AdminDtos { private AdminDtos(){}
  public record LockRequest(boolean locked){}
  public record MfaState(boolean required,String status,String message){}
  public record AuditRequest(int userId,String action,String detail){}
- public record RegistrationRequestDto(long id,String username,String fullName,String email,String requestedRole,boolean emailVerified,boolean mfaVerified,String status,String requestedAt,String reviewedBy,String reviewedAt,String rejectionReason,long rowVersion){}
+ public record RegistrationRequestDto(long id,String username,String fullName,String email,String requestedRole,boolean emailVerified,boolean mfaVerified,String status,String requestedAt,String reviewedBy,String reviewedAt,String rejectionReason,long rowVersion,String companyName,String companyCode,String machineId,String notifiedAdmins){
+     public RegistrationRequestDto(long id,String username,String fullName,String email,String requestedRole,boolean emailVerified,boolean mfaVerified,String status,String requestedAt,String reviewedBy,String reviewedAt,String rejectionReason,long rowVersion){
+         this(id,username,fullName,email,requestedRole,emailVerified,mfaVerified,status,requestedAt,reviewedBy,reviewedAt,rejectionReason,rowVersion,"","","","");
+     }
+ }
  public record RegistrationDecisionRequest(String role,String reason,long rowVersion){}
  public record ServerLogEntry(String time,String level,String thread,String logger,String message,String stackTrace){}
  public record Ok(boolean success,String message){}

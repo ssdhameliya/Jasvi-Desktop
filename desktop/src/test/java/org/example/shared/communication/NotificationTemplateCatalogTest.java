@@ -18,7 +18,14 @@ class NotificationTemplateCatalogTest {
     @Test
     void allCatalogKeysAreUniqueAndShareableWithoutForbiddenTerms() {
         List<NotificationTemplateCatalog.TemplateSpec> specs = NotificationTemplateCatalog.all();
-        assertEquals(33, specs.size());
+        assertEquals(38, specs.size());
+        assertTrue(NotificationTemplateCatalog.byKey("registration_user_submitted").isPresent());
+        assertTrue(NotificationTemplateCatalog.byKey("registration_admin_action_confirmation").isPresent());
+        assertTrue(NotificationTemplateCatalog.byKey("license_client_request_submitted").isPresent());
+        assertTrue(NotificationTemplateCatalog.byKey("license_client_rejected").isPresent());
+        assertTrue(NotificationTemplateCatalog.byKey("superadmin_lead_action_confirmation").isPresent());
+        var purchaseReq = NotificationTemplateCatalog.byKey("superadmin_purchase_request").orElseThrow();
+        assertTrue(purchaseReq.supportsEmail() && purchaseReq.supportsWhatsapp());
 
         Set<String> seen = new HashSet<>();
         for (var spec : specs) {
