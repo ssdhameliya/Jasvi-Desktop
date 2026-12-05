@@ -26,7 +26,7 @@
             <ScrollPane fx:id="authScrollPane" fitToWidth="true" fitToHeight="true" hbarPolicy="NEVER" vbarPolicy="AS_NEEDED" styleClass="auth-scroll-pane">
                 <content>
                     <StackPane styleClass="auth-content,auth-unified-content">
-                        <VBox maxWidth="720" spacing="14" alignment="CENTER" styleClass="auth-card,auth-unified-card">
+                        <VBox maxWidth="720" maxHeight="-Infinity" spacing="14" alignment="CENTER" styleClass="auth-card,auth-unified-card">
                             <StackPane fx:id="loginSectionIconBox" styleClass="auth-section-icon,auth-login-section-icon">
                                 <ImageView fx:id="imgLoginSectionMark" preserveRatio="true" fitWidth="44" fitHeight="44" smooth="true" managed="false" visible="false"/>
                                 <Label fx:id="lblLoginSectionFallback" text="⌾" styleClass="auth-logo-mark"/>

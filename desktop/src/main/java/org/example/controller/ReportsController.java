@@ -241,12 +241,13 @@ public class ReportsController implements ScreenLifecycle {
         List<Point> ip=d.itemPoints().stream().map(x->new Point(x.label(),x.value())).toList();
         List<String[]> sr=d.salesRows().stream().map(x->new String[]{x.number(),x.date(),x.party(),money(x.amount()),x.status()}).toList();
         List<String[]> pr=d.purchaseRows().stream().map(x->new String[]{x.number(),x.date(),x.party(),money(x.amount()),x.status()}).toList();
-        return new ReportData(d.sales(),d.purchase(),d.profit(),d.receivables(),d.stock(),d.low(),d.customers(),cp,ip,sr,pr,d.salesPaid(),d.payables(),d.purchasesPaid(),d.items(),d.out(),d.salesCount(),d.purchaseCount(),d.averageSale());
+        return new ReportData(d.sales(),d.purchase(),d.profit(),d.receivables(),d.stock(),d.low(),d.customers(),cp,ip,sr,pr,d.salesPaid(),d.payables(),d.purchasesPaid(),d.items(),d.out(),d.salesCount(),d.purchaseCount(),d.averageSale(),d.netTaxableSales());
     }
     private void applyReportCore(ReportData d){
         setMetric(lblSales,d.sales()); setMetric(lblPurchase,d.purchase()); setMetric(lblProfit,d.profit()); setMetric(lblReceivables,d.receivables()); setMetric(lblStock,d.stock());
         lblLowStock.setText(d.low()+" low-stock items"); lblCustomers.setText(String.valueOf(d.customers()));
-        double margin=d.sales()==0?0:(d.profit()/d.sales())*100; lblMargin.setText(String.format("%.2f%%",margin)); profitProgress.setProgress(Math.max(0,Math.min(1,Math.abs(margin)/100)));
+        double marginBase = d.netTaxableSales() > 0 ? d.netTaxableSales() : d.sales();
+        double margin=marginBase==0?0:(d.profit()/marginBase)*100; lblMargin.setText(String.format("%.2f%%",margin)); profitProgress.setProgress(Math.max(0,Math.min(1,Math.abs(margin)/100)));
         tblSales.getItems().setAll(d.salesRows()); tblPurchases.getItems().setAll(d.purchaseRows());
         org.example.util.DynamicTableLayoutManager.forceLayout(tblSales);
         org.example.util.DynamicTableLayoutManager.forceLayout(tblPurchases);
@@ -636,6 +637,6 @@ public class ReportsController implements ScreenLifecycle {
 
     private record FilterData(List<String> parties,List<String> items,List<String> salespeople){}
     private record Point(String label,double value){}
-    private record ReportData(double sales,double purchase,double profit,double receivables,double stock,long low,long customers,List<Point> customerPoints,List<Point> itemPoints,List<String[]> salesRows,List<String[]> purchaseRows,double salesPaid,double payables,double purchasesPaid,long items,long out,long salesCount,long purchaseCount,double averageSale){}
+    private record ReportData(double sales,double purchase,double profit,double receivables,double stock,long low,long customers,List<Point> customerPoints,List<Point> itemPoints,List<String[]> salesRows,List<String[]> purchaseRows,double salesPaid,double payables,double purchasesPaid,long items,long out,long salesCount,long purchaseCount,double averageSale,double netTaxableSales){}
     private record SavedReportRow(String name,String baseReport,String datePreset,String grouping,String sorting,String columns,ReportingSavedConfig savedConfig,ReportRequest request){}
 }

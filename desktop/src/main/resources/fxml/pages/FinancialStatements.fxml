@@ -96,6 +96,8 @@
         <Label fx:id="lblWorkingCapital" text="₹ 0.00" styleClass="bold-label"/>
         <Separator orientation="VERTICAL"/>
         <Label fx:id="lblPriorSummary" text="Prior Comparison: Off" wrapText="true" styleClass="field-caption"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Button fx:id="btnGlHealthStatus" text="GL Health: Checking..." onAction="#openGlHealthCheck" styleClass="status-pill,pill-neutral"/>
       </HBox>
     </VBox>
   </top>

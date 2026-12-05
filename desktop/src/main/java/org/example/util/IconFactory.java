@@ -994,8 +994,8 @@ public final class IconFactory {
             variant = "erp-button-teal";
             if (!button.getStyleClass().contains("approved-teal-button")) button.getStyleClass().add("approved-teal-button");
         } else if ("module".equals(semantic) || "template".equals(semantic)) {
-            variant = "erp-button-pink";
-            if (!button.getStyleClass().contains("approved-pink-button")) button.getStyleClass().add("approved-pink-button");
+            variant = "erp-button-indigo";
+            if (!button.getStyleClass().contains("approved-indigo-button")) button.getStyleClass().add("approved-indigo-button");
         } else if ("update".equals(semantic)) {
             variant = "erp-button-indigo";
             if (!button.getStyleClass().contains("approved-indigo-button")) button.getStyleClass().add("approved-indigo-button");

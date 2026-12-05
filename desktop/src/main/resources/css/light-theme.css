@@ -17161,6 +17161,24 @@
     -fx-text-fill: white;
 }
 
+.catalog-studio-list .list-cell:filled:hover {
+    -fx-background-color: #f8fafc;
+}
+.catalog-studio-list .list-cell:filled:selected,
+.catalog-studio-list .list-cell:filled:selected:hover {
+    -fx-background-color: #eff6ff;
+    -fx-border-color: #bfdbfe #bfdbfe #bfdbfe #2563eb;
+    -fx-border-width: 1 1 1 4;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+}
+.catalog-studio-list .list-cell:filled:selected .bold-label {
+    -fx-text-fill: #1e3a8a;
+}
+.catalog-studio-list .list-cell:filled:selected .muted-text {
+    -fx-text-fill: #475569;
+}
+
 /* Parity closure: .list-view .viewport */
 .list-view .viewport {
     -fx-background-color: transparent;
@@ -19088,14 +19106,14 @@
 /* 9C. Magenta / Pink (Document Studio / PDF / Excel Designer / Templates) */
 .button.approved-pink-button, .button.erp-button-role-pink, .button.erp-button-pink, .approved-pink-button, .erp-button-pink, .btn-pink, .button.approved-rose-button, .button.erp-button-role-rose, .button.erp-button-rose, .approved-rose-button, .erp-button-rose, .dse-theme-light .button.approved-pink-button, .dse-theme-light .button.erp-button-role-pink, .dse-theme-light .button.erp-button-pink, .dse-theme-light .button.approved-rose-button, .dse-theme-light .button.erp-button-role-rose, .dse-theme-light .button.erp-button-rose {
     -fx-background-color: 
-        rgba(131, 24, 67, 0.35),
-        linear-gradient(to bottom, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.02) 40%, transparent 100%),
-        linear-gradient(to bottom, #9d174d 0%, #831843 50%, #500724 100%);
+        rgba(225, 29, 72, 0.25),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 40%, transparent 100%),
+        linear-gradient(to bottom, #f43f5e 0%, #e11d48 50%, #be123c 100%);
     -fx-background-insets: 0 0 -2 0, 0, 1;
     -fx-text-fill: #ffffff;
-    -fx-border-color: linear-gradient(to bottom, rgba(255, 255, 255, 0.85), #9d174d);
+    -fx-border-color: linear-gradient(to bottom, rgba(255, 255, 255, 0.85), #e11d48);
     -fx-border-width: 1px;
-    -fx-effect: dropshadow(gaussian, rgba(219, 39, 119, 0.35), 10, 0.15, 0, 3);
+    -fx-effect: dropshadow(gaussian, rgba(225, 29, 72, 0.30), 10, 0.15, 0, 3);
 }
 .button.approved-pink-button:hover, .button.erp-button-role-pink:hover, .button.erp-button-pink:hover, .approved-pink-button:hover, .btn-pink:hover, .button.approved-rose-button:hover, .button.erp-button-role-rose:hover, .button.erp-button-rose:hover, .approved-rose-button:hover, .dse-theme-light .button.approved-pink-button:hover, .dse-theme-light .button.erp-button-role-pink:hover, .dse-theme-light .button.erp-button-pink:hover, .dse-theme-light .button.approved-rose-button:hover, .dse-theme-light .button.erp-button-role-rose:hover, .dse-theme-light .button.erp-button-rose:hover {
     -fx-translate-y: -1.5px;
@@ -22847,6 +22865,9 @@
 .auth-aurora-orb-accent {
     -fx-background-color: radial-gradient(center 50% 50%, radius 50%, rgba(20, 184, 166, 0.18), rgba(20, 184, 166, 0.0));
 }
+.erp-ui-standard.auth-standard-shell.auth-experience-v2 .auth-card,
+.erp-ui-standard.auth-standard-shell.auth-experience-v2 .auth-unified-card,
+.erp-ui-standard.auth-standard-shell.auth-experience-v2 .auth-card.registration-card,
 .auth-experience-v2 .auth-card,
 .auth-experience-v2 .auth-unified-card,
 .auth-experience-v2 .auth-card.registration-card,

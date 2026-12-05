@@ -357,4 +357,108 @@ class Wave3FinancialLedgerAndReconTest {
         assertTrue(fsSrc.contains("'DRAFT'") && fsSrc.contains("approval_status"), "FinancialStatements must exclude DRAFT & PENDING");
         assertTrue(gstr1Src.contains("'DRAFT'") && gstr1Src.contains("approval_status"), "GSTR-1 must exclude DRAFT & PENDING");
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void glHealthAuditDetectsCoaDriftUsesLiveInventoryPeriodicInfoAndHealsWithoutCrashing() throws Exception {
+        ChartOfAccountsRepository coaRepo = mock(ChartOfAccountsRepository.class);
+        JournalEntryRepository jeRepo = mock(JournalEntryRepository.class);
+        JournalLineRepository jlRepo = mock(JournalLineRepository.class);
+        JpaNativeRepository jdbc = mock(JpaNativeRepository.class);
+
+        ChartOfAccountsEntity cash = new ChartOfAccountsEntity();
+        cash.setId(1L);
+        cash.setAccountCode("1010");
+        cash.setAccountName("Cash on Hand");
+        cash.setAccountType("ASSET");
+        cash.setOpeningBalance(BigDecimal.ZERO);
+        cash.setCurrentBalance(new BigDecimal("1500.00")); // drifted from 1000.00 posted movement
+
+        ChartOfAccountsEntity capital = new ChartOfAccountsEntity();
+        capital.setId(2L);
+        capital.setAccountCode("3010");
+        capital.setAccountName("Owner Capital");
+        capital.setAccountType("EQUITY");
+        capital.setOpeningBalance(BigDecimal.ZERO);
+        capital.setCurrentBalance(new BigDecimal("1000.00"));
+
+        ChartOfAccountsEntity purExp = new ChartOfAccountsEntity();
+        purExp.setId(3L);
+        purExp.setAccountCode("5020");
+        purExp.setAccountName("Raw Material Purchases");
+        purExp.setAccountType("EXPENSE");
+        purExp.setOpeningBalance(BigDecimal.ZERO);
+        purExp.setCurrentBalance(new BigDecimal("500.00"));
+
+        ChartOfAccountsEntity ap = new ChartOfAccountsEntity();
+        ap.setId(4L);
+        ap.setAccountCode("2010");
+        ap.setAccountName("Sundry Creditors");
+        ap.setAccountType("LIABILITY");
+        ap.setOpeningBalance(BigDecimal.ZERO);
+        ap.setCurrentBalance(new BigDecimal("500.00"));
+
+        when(coaRepo.findAllByOrderByAccountCodeAsc()).thenReturn(List.of(cash, capital, purExp, ap));
+        when(coaRepo.findByAccountCode("5020")).thenReturn(Optional.of(purExp));
+        when(coaRepo.findByAccountCode("2010")).thenReturn(Optional.of(ap));
+        when(coaRepo.findByAccountCode("1060")).thenReturn(Optional.empty());
+        when(coaRepo.findByAccountCode(anyString())).thenAnswer(inv -> {
+            String code = inv.getArgument(0);
+            if ("5020".equals(code)) return Optional.of(purExp);
+            if ("2010".equals(code)) return Optional.of(ap);
+            if ("1010".equals(code)) return Optional.of(cash);
+            if ("3010".equals(code)) return Optional.of(capital);
+            return Optional.empty();
+        });
+
+        when(jdbc.queryForObject(anyString(), eq(BigDecimal.class))).thenAnswer(inv -> {
+            String sql = inv.getArgument(0);
+            if (sql.contains("purchase_header")) return new BigDecimal("500.00");
+            if (sql.contains("inventory_cost_state")) return new BigDecimal("500.00");
+            return BigDecimal.ZERO;
+        });
+        when(jdbc.queryForObject(anyString(), eq(Integer.class))).thenReturn(0);
+        when(jdbc.queryForList(contains("FROM journal_line"))).thenReturn(List.of(
+                Map.of("account_id", 1L, "dr", new BigDecimal("1000.00"), "cr", BigDecimal.ZERO),
+                Map.of("account_id", 2L, "dr", BigDecimal.ZERO, "cr", new BigDecimal("1000.00")),
+                Map.of("account_id", 3L, "dr", new BigDecimal("500.00"), "cr", BigDecimal.ZERO),
+                Map.of("account_id", 4L, "dr", BigDecimal.ZERO, "cr", new BigDecimal("500.00"))
+        ));
+        when(jdbc.queryForList(argThat(sql -> sql != null && !sql.contains("FROM journal_line")))).thenReturn(List.of());
+        when(jdbc.query(anyString(), any(BiFunction.class))).thenReturn(List.of());
+
+        GeneralLedgerService glSvc = new GeneralLedgerService(coaRepo, jeRepo, jlRepo, jdbc);
+        var health = glSvc.getReconciliationHealth();
+
+        // Inventory Valuation uses Periodic INFO (not false VARIANCE); COA Ledger Cache detects 500.00 drift!
+        assertTrue(health.controls().stream().anyMatch(c -> "Inventory Valuation".equals(c.area()) && "INFO".equals(c.status())));
+        assertTrue(health.controls().stream().anyMatch(c -> "COA Ledger Cache".equals(c.area()) && "VARIANCE".equals(c.status())
+                && c.variance().compareTo(new BigDecimal("500.00")) == 0));
+
+        var repaired = glSvc.reconcileMissingGlEntries("admin");
+        assertEquals(1, repaired.repairedCount());
+        assertEquals(0, cash.getCurrentBalance().compareTo(new BigDecimal("1000.00")), "COA cache must heal back to 1000.00");
+
+        // Ensure silent swallows are gone on auto-post helpers
+        String glSrc = Files.readString(Path.of("src/main/java/org/example/server/accounting/GeneralLedgerService.java"));
+        assertTrue(glSrc.contains("throw new IllegalStateException(\"Failed to auto-post sales journal"));
+        assertTrue(glSrc.contains("PAYMENT_RECEIPT") && glSrc.contains("CREDIT_NOTE") && glSrc.contains("JOURNAL_DRAFT"));
+        assertFalse(glSrc.contains("opening_stock, 0) * COALESCE(NULLIF(purchase_price"), "Inventory control check must use live inventory_cost_state");
+
+        String reportingSrc = Files.readString(Path.of("src/main/java/org/example/server/reporting/ReportingService.java"));
+        assertTrue(reportingSrc.contains("ZERO COST RISK") && reportingSrc.contains("\"uncosted\""));
+
+        // Non-cash invoice offsets must be excluded from MISSING GL scan, auto-post repair, and gross cash receipts/refunds
+        assertTrue(glSrc.contains("NOT IN ('CREDIT NOTE', 'DEBIT NOTE')") && glSrc.contains("<> 'INVOICE_OFFSET'"));
+        String cashSrc = Files.readString(Path.of("src/main/java/org/example/server/insights/CashPositionService.java"));
+        assertTrue(cashSrc.contains("NOT IN ('CREDIT NOTE','DEBIT NOTE')") && cashSrc.contains("<>'INVOICE_OFFSET'"));
+
+        // Invoice additional charges & 102x bank sub-account routing + Canonical/Operational statement parity
+        String opsSrc = Files.readString(Path.of("src/main/java/org/example/server/operations/BusinessOperationsService.java"));
+        assertTrue(opsSrc.contains("taxableWithAdditionalCharges("));
+        assertTrue(glSrc.contains("includeAdditionalCharges("));
+        assertTrue(glSrc.contains("String bankAccountName, String user") && glSrc.contains("resolveBankGlAccount(bankAccountName)"));
+        String fsSrc = Files.readString(Path.of("src/main/java/org/example/server/financialstatements/FinancialStatementsService.java"));
+        assertTrue(fsSrc.contains("queryCoaCashBankSum(") && fsSrc.contains("isCoreOperationalCurrentAsset("));
+    }
 }

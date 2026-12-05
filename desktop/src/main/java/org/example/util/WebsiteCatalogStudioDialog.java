@@ -55,6 +55,9 @@ public final class WebsiteCatalogStudioDialog {
     private ObjectNode rootNode;
     private boolean dirty = false;
     private boolean syncingUi = false;
+    private boolean remoteLoadFailed = false;
+    private boolean embeddedMode = false;
+    private String lastAutoSlugSource = "";
 
     public record EmbeddedStudio(
             VBox panel,
@@ -97,6 +100,7 @@ public final class WebsiteCatalogStudioDialog {
     private TextArea txtProdFeatures;
     private TextField txtProdImage;
     private Label lblProdGallerySummary;
+    private Label lblProdEditorStatus;
 
     // Tab 2: Hero Slider
     private final ObservableList<ObjectNode> slideItems = FXCollections.observableArrayList();
@@ -209,19 +213,19 @@ public final class WebsiteCatalogStudioDialog {
     }
 
     private VBox buildStudioContent(boolean embedded) {
+        this.embeddedMode = embedded;
         TabPane tabs = buildStudioTabPane();
-        if (embedded) {
-            tabs.setMinHeight(600);
-            tabs.setPrefHeight(660);
-        }
-        VBox content = new VBox(12);
-        content.setPadding(embedded ? new Insets(4, 2, 12, 2) : new Insets(12, 16, 14, 16));
+        tabs.setMinHeight(embedded ? Region.USE_PREF_SIZE : 480);
+        VBox.setVgrow(tabs, Priority.ALWAYS);
+        VBox content = new VBox(10);
+        content.setPadding(embedded ? new Insets(4, 2, 8, 2) : new Insets(12, 16, 14, 16));
         content.getStyleClass().add("settings-section-container");
         content.getChildren().addAll(
                 buildTopActionStrip(),
                 buildKpiStrip(),
                 tabs
         );
+        installAllStudioFocusChains();
         this.rootContent = content;
         return content;
     }
@@ -241,9 +245,12 @@ public final class WebsiteCatalogStudioDialog {
         HBox.setHgrow(spacer, Priority.ALWAYS);
 
         Button btnImportItem = actionButton("Import from Item Master", "import", "approved-secondary-button", this::openItemMasterPicker);
-        Button btnReload = actionButton("Reload", "refresh", "approved-secondary-button", this::loadRemoteShowcaseAsync);
+        Button btnReload = actionButton("Reload", "refresh", "approved-secondary-button", this::reloadShowcaseFromToolbar);
         Button btnPreview = actionButton("Preview Website", "view", "approved-indigo-button", this::openPreviewWebsite);
         Button btnPublish = actionButton("Publish Live Now", "publish", "approved-primary-button", this::publishShowcaseAsync);
+        for (Button b : List.of(btnImportItem, btnReload, btnPreview, btnPublish)) {
+            b.setMinWidth(Region.USE_PREF_SIZE);
+        }
 
         HBox bar = new HBox(10, lblTargetEnv, spacer, btnImportItem, btnReload, btnPreview, btnPublish);
         bar.setAlignment(Pos.CENTER_LEFT);
@@ -330,7 +337,7 @@ public final class WebsiteCatalogStudioDialog {
         });
 
         lstProducts = new ListView<>(filteredProducts);
-        lstProducts.getStyleClass().add("approved-list-view");
+        lstProducts.getStyleClass().addAll("approved-list-view", "catalog-studio-list");
         VBox.setVgrow(lstProducts, Priority.ALWAYS);
         lstProducts.setCellFactory(lv -> new ListCell<>() {
             @Override
@@ -380,7 +387,9 @@ public final class WebsiteCatalogStudioDialog {
 
         // Right Editor
         chkProdActive = new CheckBox("Visible on Website");
+        chkProdActive.setTooltip(new Tooltip("Show this product as LIVE on the public website catalog (uncheck to hide without deleting)."));
         chkProdFlagship = new CheckBox("Feature in Home Spotlight");
+        chkProdFlagship.setTooltip(new Tooltip("Mark as a flagship/featured product in the showcase catalog metadata."));
         HBox toggleRow = new HBox(18, chkProdActive, chkProdFlagship);
         toggleRow.setAlignment(Pos.CENTER_LEFT);
 
@@ -410,14 +419,26 @@ public final class WebsiteCatalogStudioDialog {
                 () -> chooseAndUploadMedia(url -> {
                     txtProdImage.setText(url);
                     commitProductFields();
+                    setProdStatus("Uploaded photo linked to product. Click 'Save Product & Publish Live' to publish.", "status-positive");
                 }));
+        btnUploadMain.setMinWidth(Region.USE_PREF_SIZE);
         HBox.setHgrow(txtProdImage, Priority.ALWAYS);
         HBox imageRow = new HBox(8, txtProdImage, btnUploadMain);
         imageRow.setAlignment(Pos.CENTER_LEFT);
 
         Button btnManageMedia = actionButton("Manage Photo & CAD Gallery", "view", "approved-secondary-button", this::openProductGalleryDialog);
         Button btnManageTech = actionButton("Edit Standards, BOM & Dimensions", "settings", "approved-secondary-button", this::openProductTechTablesDialog);
-        HBox deepEditors = new HBox(10, btnManageMedia, btnManageTech);
+        Button btnSaveProdDraft = actionButton("Save Draft", "save", "approved-secondary-button", this::saveCurrentProductDraftAction);
+        Button btnSaveProdPublish = actionButton("Save Product & Publish Live", "publish", "approved-primary-button", this::publishShowcaseAsync);
+        for (Button b : List.of(btnManageMedia, btnManageTech, btnSaveProdDraft, btnSaveProdPublish)) {
+            b.setMinWidth(Region.USE_PREF_SIZE);
+        }
+
+        lblProdEditorStatus = new Label("Edit fields cleanly using Tab; click Save Product & Publish Live to push updates to website.");
+        lblProdEditorStatus.setWrapText(true);
+        lblProdEditorStatus.getStyleClass().add("settings-field-hint");
+
+        FlowPane deepEditors = new FlowPane(8, 8, btnManageMedia, btnManageTech, btnSaveProdDraft, btnSaveProdPublish);
         deepEditors.setAlignment(Pos.CENTER_LEFT);
 
         GridPane grid = createTwoColFormGrid();
@@ -437,13 +458,21 @@ public final class WebsiteCatalogStudioDialog {
 
         wireProductChangeListeners();
 
-        VBox rightContent = new VBox(12, toggleRow, grid, lblProdGallerySummary, deepEditors);
-        rightContent.setPadding(new Insets(14));
-        ScrollPane rightScroll = wrapFormScroll(rightContent);
+        VBox rightFormBody = new VBox(12, toggleRow, grid);
+        rightFormBody.setPadding(new Insets(12, 14, 10, 14));
+        Region rightBodyHost = wrapFormScrollIfNeeded(rightFormBody);
+        VBox.setVgrow(rightBodyHost, Priority.ALWAYS);
 
-        SplitPane split = new SplitPane(leftPane, rightScroll);
-        split.setDividerPositions(0.32);
-        split.setPadding(new Insets(10, 0, 0, 0));
+        VBox dockedFooter = new VBox(6, new Separator(), lblProdGallerySummary, lblProdEditorStatus, deepEditors);
+        dockedFooter.setPadding(new Insets(8, 14, 10, 14));
+        dockedFooter.getStyleClass().add("approved-card");
+
+        VBox rightPane = new VBox(0, rightBodyHost, dockedFooter);
+        VBox.setVgrow(rightPane, Priority.ALWAYS);
+
+        SplitPane split = new SplitPane(leftPane, rightPane);
+        split.setDividerPositions(0.30);
+        split.setPadding(new Insets(8, 0, 0, 0));
         return split;
     }
 
@@ -456,9 +485,22 @@ public final class WebsiteCatalogStudioDialog {
                 txtProdApplications, txtProdSummary, txtProdFeatures, txtProdImage)) {
             c.textProperty().addListener((o, a, b) -> commitProductFields());
         }
-        txtProdName.focusedProperty().addListener((o, had, focused) -> {
-            if (!focused && selectedProduct != null && safe(txtProdSlug.getText()).isBlank()) {
-                txtProdSlug.setText(slugify(txtProdName.getText()));
+        txtProdName.textProperty().addListener((o, oldName, newName) -> {
+            if (syncingUi || selectedProduct == null) return;
+            String curSlug = safe(txtProdSlug.getText());
+            String autoPrev = lastAutoSlugSource.isBlank() ? "" : slugify(lastAutoSlugSource);
+            if (curSlug.isBlank() || curSlug.matches("new-product-\\d+") || curSlug.equals(autoPrev)) {
+                String generated = uniqueSlugFor(slugify(newName), selectedProduct);
+                lastAutoSlugSource = safe(newName);
+                txtProdSlug.setText(generated);
+            }
+        });
+        txtProdSlug.focusedProperty().addListener((o, had, focused) -> {
+            if (!focused && selectedProduct != null) {
+                String cleaned = safe(txtProdSlug.getText()).isBlank()
+                        ? slugify(txtProdName.getText()) : slugify(txtProdSlug.getText());
+                txtProdSlug.setText(uniqueSlugFor(cleaned, selectedProduct));
+                commitProductFields();
             }
         });
     }
@@ -479,7 +521,7 @@ public final class WebsiteCatalogStudioDialog {
         FlowPane slideCountBar = new FlowPane(6, 6, lblSlideLiveCount, lblSlideHiddenCount);
 
         lstSlides = new ListView<>(slideItems);
-        lstSlides.getStyleClass().add("approved-list-view");
+        lstSlides.getStyleClass().addAll("approved-list-view", "catalog-studio-list");
         VBox.setVgrow(lstSlides, Priority.ALWAYS);
         lstSlides.setCellFactory(lv -> new ListCell<>() {
             @Override
@@ -562,7 +604,7 @@ public final class WebsiteCatalogStudioDialog {
 
         VBox rightContent = new VBox(12, chkSlideActive, grid);
         rightContent.setPadding(new Insets(14));
-        SplitPane split = new SplitPane(left, wrapFormScroll(rightContent));
+        SplitPane split = new SplitPane(left, wrapFormScrollIfNeeded(rightContent));
         split.setDividerPositions(0.30);
         split.setPadding(new Insets(10, 0, 0, 0));
         return split;
@@ -624,7 +666,7 @@ public final class WebsiteCatalogStudioDialog {
 
         VBox box = new VBox(14, topRow, grid);
         box.setPadding(new Insets(16));
-        return wrapFormScroll(box);
+        return wrapFormScrollIfNeeded(box);
     }
 
     /* =========================================================================
@@ -732,35 +774,77 @@ public final class WebsiteCatalogStudioDialog {
 
         VBox box = new VBox(14, logoCard, socialChecks, grid);
         box.setPadding(new Insets(16));
-        return wrapFormScroll(box);
+        return wrapFormScrollIfNeeded(box);
     }
 
     /* =========================================================================
        DATA LOADING, PUBLISHING & ITEM MASTER IMPORT
        ========================================================================= */
+    private void reloadShowcaseFromToolbar() {
+        if (dirty && !AppDialogService.destructive(dialogHostNode(),
+                "Discard Unsaved Changes",
+                "Discard local Website Catalog edits?",
+                "Reloading will replace your unpublished draft edits with the live catalog from the server.",
+                "Reload & Discard")) {
+            return;
+        }
+        loadRemoteShowcaseAsync();
+    }
+
     private void loadRemoteShowcaseAsync() {
         lblKpiSync.setText("Loading...");
         UiTaskExecutor.submitLatest(
                 "website-catalog-studio-load",
                 adminApi::getShowcase,
                 raw -> {
+                    remoteLoadFailed = false;
                     rootNode = ensureValidSchema(raw);
                     populateAllUiFromRoot();
                     markDirty(false);
                 },
                 err -> {
+                    remoteLoadFailed = true;
                     rootNode = ensureValidSchema(null);
                     populateAllUiFromRoot();
-                    lblKpiSync.setText("Load Warning");
-                    showError("Could not load showcase JSON from server: " + messageOf(err));
+                    lblKpiSync.setText("Load Error");
+                    showError("Could not load showcase JSON from server: " + messageOf(err)
+                            + "\n\nReload when server connectivity is restored before publishing.");
                 }
         );
+    }
+
+    private void saveCurrentProductDraftAction() {
+        String err = validateSelectedProductDraft();
+        if (err != null) {
+            setProdStatus(err, "status-warning");
+            showWarning(err);
+            return;
+        }
+        ensureCategoryExistsFor(safe(cmbProdCategory.getValue(), "valves"));
+        commitProductFields();
+        syncProductsArrayFromList();
+        setProdStatus("Draft saved in studio memory. Click 'Save Product & Publish Live' to update live website.", "status-positive");
+        AppDialogService.info(dialogHostNode(), "Product Draft Saved",
+                "Product '" + textOf(selectedProduct, "name") + "' is updated in the current studio draft.\n\nClick 'Save Product & Publish Live' (or 'Publish Live Now') to push it live to PostgreSQL & UserView.");
     }
 
     private void publishShowcaseAsync() {
         commitProductFields();
         commitSlideFields();
         commitSiteConfigFields();
+
+        if (remoteLoadFailed && productItems.isEmpty()) {
+            showError("Cannot publish because initial showcase load from the server failed and no products are loaded.\nClick Reload first to restore the live catalog.");
+            return;
+        }
+        String validationErr = validateCatalogForPublish();
+        if (validationErr != null) {
+            showError(validationErr);
+            return;
+        }
+
+        syncProductsArrayFromList();
+        syncSlidesArrayFromList();
         rootNode.put("catalogSchemaVersion", 2);
         rootNode.put("version", Math.max(2, rootNode.path("version").asInt(2)));
         rootNode.put("lastModified", Instant.now().toString());
@@ -778,8 +862,10 @@ public final class WebsiteCatalogStudioDialog {
                 "website-catalog-studio-publish",
                 () -> adminApi.saveShowcase(payload),
                 ok -> {
+                    remoteLoadFailed = false;
                     markDirty(false);
                     lblKpiSync.setText("Synced Live");
+                    setProdStatus("Published live to PostgreSQL & UserView.", "status-positive");
                     AppDialogService.success(
                             dialogHostNode(),
                             "Website Catalog Published",
@@ -788,7 +874,49 @@ public final class WebsiteCatalogStudioDialog {
                 },
                 err -> {
                     lblKpiSync.setText("Publish Failed");
+                    setProdStatus("Publish failed: " + messageOf(err), "status-warning");
                     showError("Failed to publish website catalog: " + messageOf(err));
+                }
+        );
+    }
+
+    private void chooseAndUploadMultipleMedia(Consumer<List<String>> onUploadedUrls) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Select One or More Images (PNG, JPG, WEBP)");
+        chooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("Images (PNG, JPG, WEBP)", "*.png", "*.jpg", "*.jpeg", "*.webp"));
+        Node host = dialogHostNode();
+        Window w = host != null && host.getScene() != null ? host.getScene().getWindow() : null;
+        List<File> chosen = chooser.showOpenMultipleDialog(w);
+        if (chosen == null || chosen.isEmpty()) return;
+
+        lblKpiSync.setText("Uploading...");
+        UiTaskExecutor.submitAction(
+                "website-catalog-media-upload-batch",
+                () -> {
+                    List<String> urls = new ArrayList<>();
+                    for (File file : chosen) {
+                        var res = adminApi.uploadShowcaseMedia(file.toPath());
+                        if (res != null && !safe(res.url()).isBlank()) {
+                            urls.add(res.url());
+                        }
+                    }
+                    return urls;
+                },
+                urls -> {
+                    if (urls != null && !urls.isEmpty()) {
+                        onUploadedUrls.accept(urls);
+                        markDirty(true);
+                        refreshKpis();
+                        AppDialogService.success(dialogHostNode(), "Images Uploaded",
+                                "Uploaded " + urls.size() + " image(s) to PostgreSQL showcase media storage.");
+                    } else {
+                        refreshKpis();
+                    }
+                },
+                err -> {
+                    refreshKpis();
+                    showError("Media upload failed: " + messageOf(err));
                 }
         );
     }
@@ -1051,7 +1179,9 @@ public final class WebsiteCatalogStudioDialog {
             if (prod == null) return;
             chkProdActive.setSelected(!prod.has("active") || prod.path("active").asBoolean(true));
             chkProdFlagship.setSelected(prod.path("flagship").asBoolean(false));
-            txtProdName.setText(textOf(prod, "name"));
+            String name = textOf(prod, "name");
+            lastAutoSlugSource = name;
+            txtProdName.setText(name);
             txtProdSlug.setText(textOf(prod, "slug"));
             String cat = textOf(prod, "category", "valves");
             if (!cmbProdCategory.getItems().contains(cat)) cmbProdCategory.getItems().add(cat);
@@ -1299,119 +1429,560 @@ public final class WebsiteCatalogStudioDialog {
     }
 
     private void openProductGalleryDialog() {
-        if (selectedProduct == null) return;
+        if (selectedProduct == null) {
+            showWarning("Select or create a product first before managing its Photo & CAD Gallery.");
+            return;
+        }
         OwnedDialog<ButtonType> dlg = new OwnedDialog<>(dialogHostNode());
         dlg.setTitle("Photo & CAD Gallery — " + textOf(selectedProduct, "name"));
+        dlg.setHeaderText("Upload, update, reorder, and set Primary Studio Photo or CAD Blueprints.");
         DialogPane dp = dlg.getDialogPane();
-        dp.setPrefSize(760, 480);
-        dp.getButtonTypes().add(ButtonType.CLOSE);
+        dp.setPrefSize(840, 560);
+        ButtonType saveApplyBtn = new ButtonType("Save & Apply Gallery", ButtonBar.ButtonData.OK_DONE);
+        dp.getButtonTypes().addAll(saveApplyBtn, ButtonType.CANCEL);
 
-        ObservableList<ObjectNode> photos = FXCollections.observableArrayList(asObjectList(selectedProduct.withArray("images")));
-        ObservableList<ObjectNode> cads = FXCollections.observableArrayList(asObjectList(selectedProduct.withArray("cadImages")));
+        ObservableList<ObjectNode> photos = FXCollections.observableArrayList();
+        for (ObjectNode src : asObjectList(selectedProduct.withArray("images"))) photos.add(src.deepCopy());
+        ObservableList<ObjectNode> cads = FXCollections.observableArrayList();
+        for (ObjectNode src : asObjectList(selectedProduct.withArray("cadImages"))) cads.add(src.deepCopy());
+
+        Label lblGalleryStatus = new Label("Select an existing row to update its URL/caption, or upload a new image and click Add Entry.");
+        lblGalleryStatus.setWrapText(true);
+        lblGalleryStatus.getStyleClass().add("settings-field-hint");
+
+        MediaEditorState photoEditor = buildMediaArrayEditor(photos, false, lblGalleryStatus);
+        MediaEditorState cadEditor = buildMediaArrayEditor(cads, true, lblGalleryStatus);
 
         TabPane inner = new TabPane();
         inner.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        inner.getStyleClass().addAll("erp-inspection-tabs", "approved-tab-pane");
         inner.getTabs().addAll(
-                new Tab("Product Photos", buildMediaArrayEditor(photos, () -> {
-                    writeArray(selectedProduct, "images", photos);
-                    updateProductGalleryLabel(selectedProduct);
-                    markDirty(true);
-                    refreshKpis();
-                })),
-                new Tab("CAD Drawings", buildMediaArrayEditor(cads, () -> {
-                    writeArray(selectedProduct, "cadImages", cads);
-                    updateProductGalleryLabel(selectedProduct);
-                    markDirty(true);
-                    refreshKpis();
-                }))
+                new Tab("Product Photos (" + photos.size() + ")", photoEditor.root()),
+                new Tab("CAD Drawings (" + cads.size() + ")", cadEditor.root())
         );
-        dp.setContent(inner);
-        dlg.showAndWait();
+        photos.addListener((javafx.collections.ListChangeListener<ObjectNode>) c -> inner.getTabs().get(0).setText("Product Photos (" + photos.size() + ")"));
+        cads.addListener((javafx.collections.ListChangeListener<ObjectNode>) c -> inner.getTabs().get(1).setText("CAD Drawings (" + cads.size() + ")"));
+        VBox.setVgrow(inner, Priority.ALWAYS);
+
+        VBox content = new VBox(10, lblGalleryStatus, inner);
+        content.setPadding(new Insets(12));
+        dp.setContent(content);
+
+        Node saveBtnNode = dp.lookupButton(saveApplyBtn);
+        if (saveBtnNode instanceof Button saveBtn) {
+            saveBtn.addEventFilter(javafx.event.ActionEvent.ACTION, ev -> {
+                String uncommittedPhoto = safe(photoEditor.txtSrc().getText());
+                String uncommittedCad = safe(cadEditor.txtSrc().getText());
+                if (!uncommittedPhoto.isBlank() && !photoEditor.matchesSelected(uncommittedPhoto, safe(photoEditor.txtLabel().getText()))) {
+                    inner.getSelectionModel().select(0);
+                    lblGalleryStatus.setText("You have an unsaved Photo URL in the input box — click 'Add Entry' or 'Update Selected' (or Clear) before saving.");
+                    lblGalleryStatus.getStyleClass().setAll("status-pill", "status-warning");
+                    ev.consume();
+                    return;
+                }
+                if (!uncommittedCad.isBlank() && !cadEditor.matchesSelected(uncommittedCad, safe(cadEditor.txtLabel().getText()))) {
+                    inner.getSelectionModel().select(1);
+                    lblGalleryStatus.setText("You have an unsaved CAD URL in the input box — click 'Add Entry' or 'Update Selected' (or Clear) before saving.");
+                    lblGalleryStatus.getStyleClass().setAll("status-pill", "status-warning");
+                    ev.consume();
+                }
+            });
+        }
+
+        Optional<ButtonType> result = dlg.showAndWait();
+        if (result.isPresent() && result.get() == saveApplyBtn) {
+            writeArray(selectedProduct, "images", photos);
+            writeArray(selectedProduct, "cadImages", cads);
+            updateProductGalleryLabel(selectedProduct);
+            markDirty(true);
+            refreshKpis();
+            setProdStatus("Gallery updated (" + photos.size() + " photo(s), " + cads.size() + " CAD drawing(s)). Click 'Save Product & Publish Live' to publish.", "status-positive");
+        }
     }
 
-    private Node buildMediaArrayEditor(ObservableList<ObjectNode> items, Runnable onPersist) {
+    private record MediaEditorState(VBox root, TextField txtSrc, TextField txtLabel, ListView<ObjectNode> list) {
+        boolean matchesSelected(String src, String label) {
+            ObjectNode sel = list.getSelectionModel().getSelectedItem();
+            if (sel == null) return false;
+            return src.equals(textOf(sel, "src")) && label.equals(textOf(sel, "label"));
+        }
+    }
+
+    private MediaEditorState buildMediaArrayEditor(ObservableList<ObjectNode> items, boolean isCad, Label statusLabel) {
+        ImageView preview = new ImageView();
+        preview.setFitWidth(72);
+        preview.setFitHeight(72);
+        preview.setPreserveRatio(true);
+        StackPane previewFrame = new StackPane(preview);
+        previewFrame.setMinSize(80, 80);
+        previewFrame.setPrefSize(80, 80);
+        previewFrame.getStyleClass().add("settings-brand-preview-box");
+
         ListView<ObjectNode> list = new ListView<>(items);
+        list.getStyleClass().add("approved-list-view");
         list.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(ObjectNode item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : textOf(item, "label") + "  (" + textOf(item, "src") + ")");
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    int idx = items.indexOf(item) + 1;
+                    Label lblTitle = new Label(String.format(Locale.ROOT, "#%02d  %s", Math.max(1, idx), textOf(item, "label", "Untitled")));
+                    lblTitle.getStyleClass().add("bold-label");
+                    Label lblUrl = new Label(textOf(item, "src"));
+                    lblUrl.getStyleClass().add("muted-text");
+                    setGraphic(new VBox(2, lblTitle, lblUrl));
+                    setText(null);
+                }
             }
         });
+        HBox.setHgrow(list, Priority.ALWAYS);
+
         TextField txtSrc = new TextField();
-        txtSrc.setPromptText("Image URL (/api/public/showcase/media/...)");
+        txtSrc.setPromptText(isCad ? "CAD URL (/api/public/showcase/media/...)" : "Photo URL (/api/public/showcase/media/... or assets/...)");
+        txtSrc.getStyleClass().add("approved-input");
         HBox.setHgrow(txtSrc, Priority.ALWAYS);
+
         TextField txtLabel = new TextField();
-        txtLabel.setPromptText("Caption Label");
-        Button btnUpload = actionButton("Upload Image", "attachment", "approved-indigo-button",
-                () -> chooseAndUploadMedia(url -> {
-                    txtSrc.setText(url);
-                    if (safe(txtLabel.getText()).isBlank()) txtLabel.setText(textOf(selectedProduct, "name"));
+        txtLabel.setPromptText(isCad ? "CAD Drawing Label" : "Photo Caption Label");
+        txtLabel.getStyleClass().add("approved-input");
+        HBox.setHgrow(txtLabel, Priority.ALWAYS);
+
+        Runnable updatePreview = () -> loadMediaThumbnail(preview, txtSrc.getText());
+        txtSrc.textProperty().addListener((o, a, b) -> updatePreview.run());
+
+        list.getSelectionModel().selectedItemProperty().addListener((obs, oldSel, sel) -> {
+            if (sel != null) {
+                txtSrc.setText(textOf(sel, "src"));
+                txtLabel.setText(textOf(sel, "label"));
+            }
+        });
+
+        Button btnUpload = actionButton("Upload Image(s)", "attachment", "approved-indigo-button",
+                () -> chooseAndUploadMultipleMedia(urls -> {
+                    if (urls.size() == 1) {
+                        txtSrc.setText(urls.getFirst());
+                        if (safe(txtLabel.getText()).isBlank()) {
+                            txtLabel.setText(textOf(selectedProduct, "name") + (isCad ? " CAD Drawing" : ""));
+                        }
+                        statusLabel.setText("Image uploaded. Click 'Add Entry' or 'Update Selected' to include it in this gallery.");
+                        statusLabel.getStyleClass().setAll("status-pill", "status-positive");
+                    } else {
+                        String baseName = textOf(selectedProduct, "name", "Product");
+                        int addedCount = 0;
+                        for (String url : urls) {
+                            boolean duplicate = items.stream().anyMatch(it -> url.equalsIgnoreCase(textOf(it, "src")));
+                            if (!duplicate) {
+                                ObjectNode entry = JSON.createObjectNode();
+                                entry.put("src", url);
+                                entry.put("label", baseName + (isCad ? " CAD Drawing " : " View ") + (items.size() + 1));
+                                items.add(entry);
+                                addedCount++;
+                            }
+                        }
+                        statusLabel.setText("Uploaded and added " + addedCount + " image(s). Click 'Save & Apply Gallery' when finished.");
+                        statusLabel.getStyleClass().setAll("status-pill", "status-positive");
+                    }
                 }));
-        Button btnAdd = actionButton("Add / Save Entry", "add", "approved-primary-button", () -> {
+
+        Button btnAdd = actionButton("Add Entry", "add", "approved-primary-button", () -> {
             String src = safe(txtSrc.getText());
-            if (src.isBlank()) return;
+            if (src.isBlank()) {
+                statusLabel.setText("Warning: Image URL is empty. Upload an image or paste a URL first.");
+                statusLabel.getStyleClass().setAll("status-pill", "status-warning");
+                txtSrc.requestFocus();
+                return;
+            }
+            boolean duplicate = items.stream().anyMatch(it -> src.equalsIgnoreCase(textOf(it, "src")));
+            if (duplicate) {
+                statusLabel.setText("Warning: This URL already exists in the list. Select it above and click 'Update Selected' to change its caption.");
+                statusLabel.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
             ObjectNode entry = JSON.createObjectNode();
             entry.put("src", src);
             entry.put("label", safe(txtLabel.getText(), textOf(selectedProduct, "name")));
             items.add(entry);
+            list.getSelectionModel().select(entry);
             txtSrc.clear();
             txtLabel.clear();
-            onPersist.run();
+            list.getSelectionModel().clearSelection();
+            statusLabel.setText("Added entry '" + textOf(entry, "label") + "'. Click 'Save & Apply Gallery' when finished.");
+            statusLabel.getStyleClass().setAll("status-pill", "status-positive");
         });
+
+        Button btnUpdate = actionButton("Update Selected", "save", "approved-secondary-button", () -> {
+            int idx = list.getSelectionModel().getSelectedIndex();
+            if (idx < 0) {
+                statusLabel.setText("Warning: Select an existing row from the list first before clicking 'Update Selected'.");
+                statusLabel.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            String src = safe(txtSrc.getText());
+            if (src.isBlank()) {
+                statusLabel.setText("Warning: Image URL cannot be blank when updating a gallery entry.");
+                statusLabel.getStyleClass().setAll("status-pill", "status-warning");
+                txtSrc.requestFocus();
+                return;
+            }
+            ObjectNode target = items.get(idx);
+            target.put("src", src);
+            target.put("label", safe(txtLabel.getText(), textOf(selectedProduct, "name")));
+            list.refresh();
+            statusLabel.setText("Updated entry #" + (idx + 1) + " ('" + textOf(target, "label") + "').");
+            statusLabel.getStyleClass().setAll("status-pill", "status-positive");
+        });
+
         Button btnDel = actionButton("Remove", "delete", "danger-button", () -> {
             ObjectNode sel = list.getSelectionModel().getSelectedItem();
-            if (sel != null) {
-                items.remove(sel);
-                onPersist.run();
+            if (sel == null) {
+                statusLabel.setText("Warning: Select an entry in the list first to remove it.");
+                statusLabel.getStyleClass().setAll("status-pill", "status-warning");
+                return;
             }
+            String removedLabel = textOf(sel, "label", textOf(sel, "src"));
+            items.remove(sel);
+            txtSrc.clear();
+            txtLabel.clear();
+            statusLabel.setText("Removed '" + removedLabel + "' from list. Click 'Save & Apply Gallery' to apply.");
+            statusLabel.getStyleClass().setAll("status-pill", "status-positive");
         });
-        VBox box = new VBox(10, list, new HBox(8, txtSrc, btnUpload), new HBox(8, txtLabel, btnAdd, btnDel));
+
+        Button btnUp = actionButton("Up", "previous", "approved-secondary-button", () -> moveGalleryItem(items, list, -1, statusLabel));
+        Button btnDown = actionButton("Down", "next", "approved-secondary-button", () -> moveGalleryItem(items, list, 1, statusLabel));
+        Button btnSetPrimary = actionButton("Set as Primary", "approve", "approved-secondary-button", () -> {
+            ObjectNode sel = list.getSelectionModel().getSelectedItem();
+            String src = sel != null ? textOf(sel, "src") : safe(txtSrc.getText());
+            if (src.isBlank()) {
+                statusLabel.setText("Warning: Select an image row first to set as the product's Primary Studio Photo.");
+                statusLabel.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            txtProdImage.setText(src);
+            commitProductFields();
+            statusLabel.setText("Primary Studio Image URL updated to: " + src);
+            statusLabel.getStyleClass().setAll("status-pill", "status-positive");
+        });
+        Button btnClear = actionButton("Clear", "reset", "approved-secondary-button", () -> {
+            list.getSelectionModel().clearSelection();
+            txtSrc.clear();
+            txtLabel.clear();
+            statusLabel.setText("Selection cleared. Paste or upload a new image URL and click 'Add Entry'.");
+            statusLabel.getStyleClass().setAll("settings-field-hint");
+        });
+
+        HBox topListPreview = new HBox(10, list, previewFrame);
+        topListPreview.setAlignment(Pos.CENTER_LEFT);
+        VBox.setVgrow(topListPreview, Priority.ALWAYS);
+
+        HBox urlRow = new HBox(8, txtSrc, btnUpload);
+        urlRow.setAlignment(Pos.CENTER_LEFT);
+        HBox labelRow = new HBox(8, txtLabel, btnAdd, btnUpdate, btnDel);
+        labelRow.setAlignment(Pos.CENTER_LEFT);
+        FlowPane utilityRow = new FlowPane(8, 6, btnUp, btnDown, btnSetPrimary, btnClear);
+        utilityRow.setAlignment(Pos.CENTER_LEFT);
+        for (Button b : List.of(btnUpload, btnAdd, btnUpdate, btnDel, btnUp, btnDown, btnSetPrimary, btnClear)) {
+            b.setMinWidth(Region.USE_PREF_SIZE);
+        }
+
+        WorkflowFocusManager.install(List.of(txtSrc, txtLabel, btnAdd, btnUpdate));
+
+        VBox box = new VBox(10, topListPreview, urlRow, labelRow, utilityRow);
         box.setPadding(new Insets(12));
-        VBox.setVgrow(list, Priority.ALWAYS);
-        HBox.setHgrow(txtLabel, Priority.ALWAYS);
-        return box;
+        return new MediaEditorState(box, txtSrc, txtLabel, list);
+    }
+
+    private void moveGalleryItem(ObservableList<ObjectNode> list, ListView<ObjectNode> view, int delta, Label statusLabel) {
+        int idx = view.getSelectionModel().getSelectedIndex();
+        if (idx < 0) {
+            statusLabel.setText("Warning: Select an item in the list first to reorder it.");
+            statusLabel.getStyleClass().setAll("status-pill", "status-warning");
+            return;
+        }
+        int target = idx + delta;
+        if (target < 0 || target >= list.size()) return;
+        ObjectNode item = list.remove(idx);
+        list.add(target, item);
+        view.getSelectionModel().select(target);
+        statusLabel.setText("Moved '" + textOf(item, "label", "item") + "' to position #" + (target + 1) + ".");
+        statusLabel.getStyleClass().setAll("status-pill", "status-positive");
+    }
+
+    private void loadMediaThumbnail(ImageView preview, String url) {
+        if (preview == null) return;
+        String raw = safe(url);
+        if (raw.isBlank()) {
+            preview.setImage(null);
+            return;
+        }
+        String resolved = raw.startsWith("/") ? safe(ConfigManager.getDataApiBaseUrl()) + raw : raw;
+        if (resolved.startsWith("http://") || resolved.startsWith("https://")) {
+            try {
+                preview.setImage(new Image(resolved, 72, 72, true, true, true));
+                return;
+            } catch (Exception ignored) {}
+        }
+        preview.setImage(null);
     }
 
     private void openProductTechTablesDialog() {
-        if (selectedProduct == null) return;
+        if (selectedProduct == null) {
+            showWarning("Select or create a product first before editing Standards, BOM & Dimensions.");
+            return;
+        }
         OwnedDialog<ButtonType> dlg = new OwnedDialog<>(dialogHostNode());
         dlg.setTitle("Technical Specs, Standards & BOM — " + textOf(selectedProduct, "name"));
+        dlg.setHeaderText("Edit structured Standards Rows, Bill of Materials (BOM), and Dimensional Matrix JSON.");
         DialogPane dp = dlg.getDialogPane();
-        dp.setPrefSize(860, 560);
-        dp.getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        dp.setPrefSize(920, 620);
+        ButtonType saveBtnType = new ButtonType("Save Tech Specs", ButtonBar.ButtonData.OK_DONE);
+        dp.getButtonTypes().addAll(saveBtnType, ButtonType.CANCEL);
 
-        TextArea txtStandardsJson = new TextArea();
-        TextArea txtBomJson = new TextArea();
+        Label lblTechStatus = new Label("Edit Standards or BOM rows directly, or fine-tune Dimensional Matrix JSON below.");
+        lblTechStatus.setWrapText(true);
+        lblTechStatus.getStyleClass().add("settings-field-hint");
+
+        // Tab 1: Standards Structured Editor
+        ObservableList<ObjectNode> standardsList = FXCollections.observableArrayList();
+        for (ObjectNode n : asObjectList(selectedProduct.withArray("standards"))) standardsList.add(n.deepCopy());
+        TableView<ObjectNode> tblStd = new TableView<>(standardsList);
+        tblStd.getStyleClass().addAll("approved-table", "entity-table");
+        tblStd.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        TableColumn<ObjectNode, String> colStdItem = new TableColumn<>("Specification Item");
+        colStdItem.setCellValueFactory(c -> new ReadOnlyStringWrapper(textOf(c.getValue(), "item")));
+        TableColumn<ObjectNode, String> colStdVal = new TableColumn<>("Standard / Coverage");
+        colStdVal.setCellValueFactory(c -> new ReadOnlyStringWrapper(textOf(c.getValue(), "std")));
+        tblStd.getColumns().setAll(List.of(colStdItem, colStdVal));
+        VBox.setVgrow(tblStd, Priority.ALWAYS);
+
+        TextField txtStdItem = new TextField();
+        txtStdItem.setPromptText("Specification Item (e.g. Testing Std)");
+        txtStdItem.getStyleClass().add("approved-input");
+        TextField txtStdVal = new TextField();
+        txtStdVal.setPromptText("Standard / Value (e.g. API 598 / BS 6755)");
+        txtStdVal.getStyleClass().add("approved-input");
+        HBox.setHgrow(txtStdItem, Priority.ALWAYS);
+        HBox.setHgrow(txtStdVal, Priority.ALWAYS);
+
+        tblStd.getSelectionModel().selectedItemProperty().addListener((o, a, sel) -> {
+            if (sel != null) {
+                txtStdItem.setText(textOf(sel, "item"));
+                txtStdVal.setText(textOf(sel, "std"));
+            }
+        });
+        Button btnStdAdd = actionButton("Add Row", "add", "approved-primary-button", () -> {
+            String k = safe(txtStdItem.getText());
+            String v = safe(txtStdVal.getText());
+            if (k.isBlank() || v.isBlank()) {
+                lblTechStatus.setText("Warning: Both Specification Item and Standard value are required.");
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            ObjectNode row = JSON.createObjectNode().put("item", k).put("std", v);
+            standardsList.add(row);
+            txtStdItem.clear();
+            txtStdVal.clear();
+            lblTechStatus.setText("Added Standards row '" + k + "'.");
+            lblTechStatus.getStyleClass().setAll("status-pill", "status-positive");
+        });
+        Button btnStdUpdate = actionButton("Update Row", "save", "approved-secondary-button", () -> {
+            ObjectNode sel = tblStd.getSelectionModel().getSelectedItem();
+            if (sel == null) {
+                lblTechStatus.setText("Warning: Select a Standards row from the table first to update.");
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            String k = safe(txtStdItem.getText());
+            String v = safe(txtStdVal.getText());
+            if (k.isBlank() || v.isBlank()) {
+                lblTechStatus.setText("Warning: Specification Item and Standard value cannot be blank.");
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            sel.put("item", k);
+            sel.put("std", v);
+            tblStd.refresh();
+            lblTechStatus.setText("Updated Standards row '" + k + "'.");
+            lblTechStatus.getStyleClass().setAll("status-pill", "status-positive");
+        });
+        Button btnStdDel = actionButton("Remove Row", "delete", "danger-button", () -> {
+            ObjectNode sel = tblStd.getSelectionModel().getSelectedItem();
+            if (sel == null) {
+                lblTechStatus.setText("Warning: Select a Standards row first to remove it.");
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            standardsList.remove(sel);
+            txtStdItem.clear();
+            txtStdVal.clear();
+            lblTechStatus.setText("Removed Standards row.");
+            lblTechStatus.getStyleClass().setAll("status-pill", "status-positive");
+        });
+        VBox stdTabBox = new VBox(10, tblStd, new HBox(8, txtStdItem, txtStdVal, btnStdAdd, btnUpdate(btnStdUpdate), btnStdDel));
+        stdTabBox.setPadding(new Insets(10));
+
+        // Tab 2: BOM Structured Editor
+        ObservableList<ObjectNode> bomList = FXCollections.observableArrayList();
+        for (ObjectNode n : asObjectList(selectedProduct.withArray("bom"))) bomList.add(n.deepCopy());
+        TableView<ObjectNode> tblBom = new TableView<>(bomList);
+        tblBom.getStyleClass().addAll("approved-table", "entity-table");
+        tblBom.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
+        TableColumn<ObjectNode, String> colPart = new TableColumn<>("Component Part");
+        colPart.setCellValueFactory(c -> new ReadOnlyStringWrapper(textOf(c.getValue(), "part")));
+        TableColumn<ObjectNode, String> colWcb = new TableColumn<>("Carbon Steel (WCB)");
+        colWcb.setCellValueFactory(c -> new ReadOnlyStringWrapper(textOf(c.getValue(), "wcb")));
+        TableColumn<ObjectNode, String> colCf8 = new TableColumn<>("SS 304 (CF8)");
+        colCf8.setCellValueFactory(c -> new ReadOnlyStringWrapper(textOf(c.getValue(), "cf8")));
+        TableColumn<ObjectNode, String> colCf8m = new TableColumn<>("SS 316 (CF8M)");
+        colCf8m.setCellValueFactory(c -> new ReadOnlyStringWrapper(textOf(c.getValue(), "cf8m")));
+        tblBom.getColumns().setAll(List.of(colPart, colWcb, colCf8, colCf8m));
+        VBox.setVgrow(tblBom, Priority.ALWAYS);
+
+        TextField txtPart = new TextField(); txtPart.setPromptText("Part Name");
+        TextField txtWcb = new TextField(); txtWcb.setPromptText("WCB Grade");
+        TextField txtCf8 = new TextField(); txtCf8.setPromptText("CF8 Grade");
+        TextField txtCf8m = new TextField(); txtCf8m.setPromptText("CF8M Grade");
+        for (TextField tf : List.of(txtPart, txtWcb, txtCf8, txtCf8m)) {
+            tf.getStyleClass().add("approved-input");
+            HBox.setHgrow(tf, Priority.ALWAYS);
+        }
+        tblBom.getSelectionModel().selectedItemProperty().addListener((o, a, sel) -> {
+            if (sel != null) {
+                txtPart.setText(textOf(sel, "part"));
+                txtWcb.setText(textOf(sel, "wcb"));
+                txtCf8.setText(textOf(sel, "cf8"));
+                txtCf8m.setText(textOf(sel, "cf8m"));
+            }
+        });
+        Button btnBomAdd = actionButton("Add Row", "add", "approved-primary-button", () -> {
+            String p = safe(txtPart.getText());
+            if (p.isBlank()) {
+                lblTechStatus.setText("Warning: Component Part name is required to add a BOM row.");
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            ObjectNode row = JSON.createObjectNode()
+                    .put("part", p).put("wcb", safe(txtWcb.getText()))
+                    .put("cf8", safe(txtCf8.getText())).put("cf8m", safe(txtCf8m.getText()));
+            bomList.add(row);
+            txtPart.clear(); txtWcb.clear(); txtCf8.clear(); txtCf8m.clear();
+            lblTechStatus.setText("Added BOM row '" + p + "'.");
+            lblTechStatus.getStyleClass().setAll("status-pill", "status-positive");
+        });
+        Button btnBomUpdate = actionButton("Update Row", "save", "approved-secondary-button", () -> {
+            ObjectNode sel = tblBom.getSelectionModel().getSelectedItem();
+            if (sel == null) {
+                lblTechStatus.setText("Warning: Select a BOM row from the table first to update.");
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            String p = safe(txtPart.getText());
+            if (p.isBlank()) {
+                lblTechStatus.setText("Warning: Component Part name cannot be blank.");
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            sel.put("part", p).put("wcb", safe(txtWcb.getText())).put("cf8", safe(txtCf8.getText())).put("cf8m", safe(txtCf8m.getText()));
+            tblBom.refresh();
+            lblTechStatus.setText("Updated BOM row '" + p + "'.");
+            lblTechStatus.getStyleClass().setAll("status-pill", "status-positive");
+        });
+        Button btnBomDel = actionButton("Remove Row", "delete", "danger-button", () -> {
+            ObjectNode sel = tblBom.getSelectionModel().getSelectedItem();
+            if (sel == null) {
+                lblTechStatus.setText("Warning: Select a BOM row first to remove it.");
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-warning");
+                return;
+            }
+            bomList.remove(sel);
+            txtPart.clear(); txtWcb.clear(); txtCf8.clear(); txtCf8m.clear();
+            lblTechStatus.setText("Removed BOM row.");
+            lblTechStatus.getStyleClass().setAll("status-pill", "status-positive");
+        });
+        HBox bomInputs = new HBox(8, txtPart, txtWcb, txtCf8, txtCf8m);
+        HBox bomActions = new HBox(8, btnBomAdd, btnBomUpdate, btnBomDel);
+        VBox bomTabBox = new VBox(10, tblBom, bomInputs, bomActions);
+        bomTabBox.setPadding(new Insets(10));
+
+        // Tab 3: Dimensional Matrix JSON + live Validate button
         TextArea txtDimensionsJson = new TextArea();
         try {
-            var writer = JSON.writerWithDefaultPrettyPrinter();
-            txtStandardsJson.setText(writer.writeValueAsString(selectedProduct.withArray("standards")));
-            txtBomJson.setText(writer.writeValueAsString(selectedProduct.withArray("bom")));
-            txtDimensionsJson.setText(writer.writeValueAsString(selectedProduct.with("dimensions")));
+            txtDimensionsJson.setText(JSON.writerWithDefaultPrettyPrinter().writeValueAsString(selectedProduct.with("dimensions")));
         } catch (Exception ignored) {}
+        Button btnValidateJson = actionButton("Validate JSON Syntax", "validate", "approved-secondary-button", () -> {
+            try {
+                JsonNode parsed = JSON.readTree(safe(txtDimensionsJson.getText(), "{}"));
+                if (!parsed.isObject()) {
+                    lblTechStatus.setText("Error: Dimensional Matrix must be a JSON object { ... }.");
+                    lblTechStatus.getStyleClass().setAll("status-pill", "status-danger");
+                    return;
+                }
+                txtDimensionsJson.setText(JSON.writerWithDefaultPrettyPrinter().writeValueAsString(parsed));
+                lblTechStatus.setText("Dimensional Matrix JSON syntax is valid.");
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-positive");
+            } catch (Exception ex) {
+                lblTechStatus.setText("JSON Syntax Error: " + messageOf(ex));
+                lblTechStatus.getStyleClass().setAll("status-pill", "status-danger");
+            }
+        });
+        VBox dimBox = wrapTextAreaTab("Class-indexed dimension tables JSON object (e.g. { \"150#\": [ ... ] }):", txtDimensionsJson);
+        dimBox.getChildren().add(btnValidateJson);
 
         TabPane tabs = new TabPane();
         tabs.setTabClosingPolicy(TabPane.TabClosingPolicy.UNAVAILABLE);
+        tabs.getStyleClass().addAll("erp-inspection-tabs", "approved-tab-pane");
         tabs.getTabs().addAll(
-                new Tab("Standards Rows", wrapTextAreaTab("Array of { \"item\": \"...\", \"std\": \"...\" }:", txtStandardsJson)),
-                new Tab("Bill of Materials (BOM)", wrapTextAreaTab("Array of { \"part\": \"...\", \"wcb\": \"...\", \"cf8\": \"...\", \"cf8m\": \"...\" }:", txtBomJson)),
-                new Tab("Dimensional Matrix", wrapTextAreaTab("Class-indexed dimension tables object:", txtDimensionsJson))
+                new Tab("Standards Rows", stdTabBox),
+                new Tab("Bill of Materials (BOM)", bomTabBox),
+                new Tab("Dimensional Matrix", dimBox)
         );
-        dp.setContent(tabs);
+        VBox.setVgrow(tabs, Priority.ALWAYS);
+
+        VBox content = new VBox(10, lblTechStatus, tabs);
+        content.setPadding(new Insets(12));
+        dp.setContent(content);
+
+        // Pre-close validation guard so invalid JSON never discards user edits
+        final JsonNode[] validatedDims = new JsonNode[1];
+        Node saveNode = dp.lookupButton(saveBtnType);
+        if (saveNode instanceof Button saveBtn) {
+            saveBtn.addEventFilter(javafx.event.ActionEvent.ACTION, ev -> {
+                try {
+                    String rawDim = safe(txtDimensionsJson.getText(), "{}");
+                    JsonNode parsed = JSON.readTree(rawDim);
+                    if (!parsed.isObject()) {
+                        tabs.getSelectionModel().select(2);
+                        lblTechStatus.setText("Error: Dimensional Matrix must be a valid JSON object { ... }.");
+                        lblTechStatus.getStyleClass().setAll("status-pill", "status-danger");
+                        ev.consume();
+                        return;
+                    }
+                    validatedDims[0] = parsed;
+                } catch (Exception ex) {
+                    tabs.getSelectionModel().select(2);
+                    lblTechStatus.setText("Cannot save — Invalid JSON syntax in Dimensional Matrix: " + messageOf(ex));
+                    lblTechStatus.getStyleClass().setAll("status-pill", "status-danger");
+                    ev.consume();
+                }
+            });
+        }
 
         Optional<ButtonType> res = dlg.showAndWait();
-        if (res.isPresent() && res.get() == ButtonType.OK) {
-            try {
-                selectedProduct.set("standards", JSON.readTree(txtStandardsJson.getText()));
-                selectedProduct.set("bom", JSON.readTree(txtBomJson.getText()));
-                selectedProduct.set("dimensions", JSON.readTree(txtDimensionsJson.getText()));
-                updateProductGalleryLabel(selectedProduct);
-                markDirty(true);
-            } catch (Exception ex) {
-                showError("Invalid JSON syntax in technical tables: " + messageOf(ex));
-            }
+        if (res.isPresent() && res.get() == saveBtnType && validatedDims[0] != null) {
+            writeArray(selectedProduct, "standards", standardsList);
+            writeArray(selectedProduct, "bom", bomList);
+            selectedProduct.set("dimensions", validatedDims[0]);
+            updateProductGalleryLabel(selectedProduct);
+            markDirty(true);
+            setProdStatus("Updated " + standardsList.size() + " standard(s) & " + bomList.size() + " BOM rows. Click 'Save Product & Publish Live' to publish.", "status-positive");
         }
+    }
+
+    private static Button btnUpdate(Button b) {
+        b.setMinWidth(Region.USE_PREF_SIZE);
+        return b;
     }
 
     private VBox wrapTextAreaTab(String hint, TextArea area) {
@@ -1497,10 +2068,124 @@ public final class WebsiteCatalogStudioDialog {
             showWarning("At least one Hero slide must remain active.");
             return;
         }
-        slideItems.remove(selectedSlide);
-        syncSlidesArrayFromList();
-        lstSlides.getSelectionModel().selectFirst();
-        markDirty(true);
+        if (AppDialogService.destructive(dialogHostNode(), "Remove Hero Slide", "Delete Hero 3D Slide?",
+                "Remove '" + textOf(selectedSlide, "tabLabel") + "' from Hero 3D Slider?", "Remove Slide")) {
+            slideItems.remove(selectedSlide);
+            syncSlidesArrayFromList();
+            lstSlides.getSelectionModel().selectFirst();
+            markDirty(true);
+        }
+    }
+
+    private void installAllStudioFocusChains() {
+        // Install explicit per-tab focus traversal chains so keyboard Tab never leaks across hidden tabs or TextAreas
+        if (txtProdName != null) {
+            WorkflowFocusManager.install(List.of(
+                    chkProdActive, chkProdFlagship, txtProdName, txtProdSlug, cmbProdCategory,
+                    txtProdStandardsBadge, txtProdSizeRange, txtProdClasses, txtProdMaterials,
+                    txtProdEnds, txtProdSubtitle, txtProdImage, txtProdApplications,
+                    txtProdSummary, txtProdFeatures
+            ));
+        }
+        if (txtSlideTabLabel != null) {
+            WorkflowFocusManager.install(List.of(
+                    chkSlideActive, txtSlideTabLabel, cmbSlideTheme, txtSlideChipTop, txtSlideChipBottom,
+                    txtSlideBadge, txtSlideTitle, txtSlideSubtitle, txtSlideCta1Text, txtSlideCta1Link,
+                    txtSlideCta2Text, txtSlideCta2Link, txtSlideImage,
+                    txtStatLabel[0], txtStatValue[0], txtStatLabel[1], txtStatValue[1], txtStatLabel[2], txtStatValue[2]
+            ));
+        }
+        if (txtPhoneDisplay != null) {
+            WorkflowFocusManager.install(List.of(
+                    txtPhoneDisplay, txtPhoneRaw, txtPhone2Display, txtPhone2Raw, txtEmail, txtEmail2,
+                    txtOfficeAddress, txtOfficeMapUrl, txtFactoryAddress, txtFactoryMapUrl, txtMapEmbedUrl
+            ));
+        }
+        if (txtBrandLogoUrl != null) {
+            WorkflowFocusManager.install(List.of(
+                    txtBrandLogoUrl, chkLinkedinEnabled, chkDirectInquiryEnabled, txtFaviconUrl,
+                    txtCompanyName, txtIsoBadge, txtHeroSlogan, txtTagline, txtWebsiteUrl, txtCopyrightYear,
+                    txtFooterSummary, txtLinkedinUrl, txtDirectInquiryLabel,
+                    txtYoutubeUrl, txtInstagramUrl, txtFacebookUrl, txtIndiamartUrl
+            ));
+        }
+    }
+
+    private String validateSelectedProductDraft() {
+        if (selectedProduct == null) return "Select or create a product first.";
+        if (safe(txtProdName.getText()).isBlank()) return "Product Name is required before saving.";
+        String slug = safe(txtProdSlug.getText());
+        if (slug.isBlank()) {
+            slug = uniqueSlugFor(slugify(txtProdName.getText()), selectedProduct);
+            txtProdSlug.setText(slug);
+        } else {
+            slug = slugify(slug);
+            txtProdSlug.setText(slug);
+        }
+        for (ObjectNode other : productItems) {
+            if (other != selectedProduct && slug.equalsIgnoreCase(textOf(other, "slug"))) {
+                return "URL Slug '" + slug + "' is already used by product '" + textOf(other, "name") + "'. Choose a unique slug.";
+            }
+        }
+        return null;
+    }
+
+    private String validateCatalogForPublish() {
+        Set<String> seenSlugs = new HashSet<>();
+        for (int i = 0; i < productItems.size(); i++) {
+            ObjectNode p = productItems.get(i);
+            String name = textOf(p, "name");
+            if (name.isBlank()) {
+                lstProducts.getSelectionModel().select(p);
+                return "Product #" + (i + 1) + " is missing a Product Name. Enter a name or delete it before publishing.";
+            }
+            String slug = slugify(textOf(p, "slug", name));
+            p.put("slug", slug);
+            if (!seenSlugs.add(slug.toLowerCase(Locale.ROOT))) {
+                lstProducts.getSelectionModel().select(p);
+                return "Duplicate URL Slug '" + slug + "' on product '" + name + "'. Each product must have a unique slug.";
+            }
+            String cat = slugify(textOf(p, "category", "valves"));
+            p.put("category", cat);
+            ensureCategoryExistsFor(cat);
+        }
+        refreshCategoryComboChoices();
+        return null;
+    }
+
+    private void ensureCategoryExistsFor(String rawCat) {
+        String id = slugify(safe(rawCat, "valves"));
+        ArrayNode cats = rootNode.withArray("categories");
+        for (JsonNode n : cats) {
+            if (id.equalsIgnoreCase(n.path("id").asText(""))) return;
+        }
+        String label = Arrays.stream(id.split("-"))
+                .filter(s -> !s.isBlank())
+                .map(s -> Character.toUpperCase(s.charAt(0)) + s.substring(1))
+                .reduce((a, b) -> a + " " + b).orElse("Valves");
+        cats.add(JSON.createObjectNode().put("id", id).put("name", label));
+    }
+
+    private String uniqueSlugFor(String baseSlug, ObjectNode current) {
+        String base = baseSlug == null || baseSlug.isBlank() ? "product" : baseSlug;
+        Set<String> used = new HashSet<>();
+        for (ObjectNode p : productItems) {
+            if (p != current) used.add(textOf(p, "slug").toLowerCase(Locale.ROOT));
+        }
+        if (!used.contains(base.toLowerCase(Locale.ROOT))) return base;
+        int n = 2;
+        while (used.contains((base + "-" + n).toLowerCase(Locale.ROOT))) n++;
+        return base + "-" + n;
+    }
+
+    private void setProdStatus(String text, String pillClass) {
+        if (lblProdEditorStatus == null) return;
+        lblProdEditorStatus.setText(text);
+        if (pillClass == null || pillClass.isBlank()) {
+            lblProdEditorStatus.getStyleClass().setAll("settings-field-hint");
+        } else {
+            lblProdEditorStatus.getStyleClass().setAll("status-pill", pillClass);
+        }
     }
 
     private void moveSelectedItem(ObservableList<ObjectNode> list, ListView<ObjectNode> view, int delta, Runnable syncFn) {
@@ -1679,6 +2364,10 @@ public final class WebsiteCatalogStudioDialog {
         VBox cell = new VBox(4, lbl, input);
         GridPane.setHgrow(cell, Priority.ALWAYS);
         g.add(cell, 0, row, 2, 1);
+    }
+
+    private Region wrapFormScrollIfNeeded(Region content) {
+        return embeddedMode ? content : wrapFormScroll(content);
     }
 
     private ScrollPane wrapFormScroll(Region content) {

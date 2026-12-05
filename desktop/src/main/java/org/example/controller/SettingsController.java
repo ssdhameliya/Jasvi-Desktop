@@ -1839,13 +1839,26 @@ private record AssetPreviewRequest(
        ========================================================= */
     private void selectSection(Section section, HBox selectedNavigation, VBox selectedPanel) {
         Section target = section == null ? Section.COMPANY : section;
-        if (activeSection != null && target != activeSection && trackedSettingsPanel != null) {
-            boolean wasDirty = org.example.navigation.UnsavedChangesManager.hasUnsavedChanges();
-            if (!org.example.navigation.UnsavedChangesManager.allowNavigation("Settings — " + saveLabel(target))) {
-                return;
-            }
-            if (wasDirty) {
-                revertSection(activeSection);
+        if (activeSection != null && target != activeSection) {
+            if (activeSection == Section.WEBSITE_CATALOG && embeddedWebsiteCatalog != null
+                    && embeddedWebsiteCatalog.dirtySupplier().getAsBoolean()) {
+                if (!org.example.util.AppDialogService.destructive(panelHost,
+                        "Unsaved Website Catalog Draft",
+                        "Discard unpublished Website Catalog changes?",
+                        "You have unpublished product, media, or site edits in Website Catalog. Switching to "
+                                + saveLabel(target) + " will discard those draft edits unless you publish first.",
+                        "Discard Draft & Switch")) {
+                    return;
+                }
+                embeddedWebsiteCatalog.reloadAction().run();
+            } else if (trackedSettingsPanel != null) {
+                boolean wasDirty = org.example.navigation.UnsavedChangesManager.hasUnsavedChanges();
+                if (!org.example.navigation.UnsavedChangesManager.allowNavigation("Settings — " + saveLabel(target))) {
+                    return;
+                }
+                if (wasDirty) {
+                    revertSection(activeSection);
+                }
             }
         }
         activeSection = target;
@@ -1878,9 +1891,11 @@ private record AssetPreviewRequest(
         selectedPanel.setVisible(true); selectedPanel.setManaged(true);
         if (panelHost.getChildren().size() != 1 || panelHost.getChildren().getFirst() != selectedPanel) panelHost.getChildren().setAll(selectedPanel);
         boolean shortcutMode = selectedPanel == panelShortcuts;
+        boolean fillViewportMode = shortcutMode;
         if (settingsPageHeader != null) { settingsPageHeader.setVisible(!shortcutMode); settingsPageHeader.setManaged(!shortcutMode); }
         if (panelScroll != null) {
-            panelScroll.setVbarPolicy(shortcutMode ? ScrollPane.ScrollBarPolicy.NEVER : ScrollPane.ScrollBarPolicy.AS_NEEDED);
+            panelScroll.setFitToHeight(fillViewportMode);
+            panelScroll.setVbarPolicy(fillViewportMode ? ScrollPane.ScrollBarPolicy.NEVER : ScrollPane.ScrollBarPolicy.AS_NEEDED);
             Platform.runLater(() -> panelScroll.setVvalue(0.0));
         }
         if (readySections.contains(activeSection) || !needsAsyncSectionData(activeSection)) {

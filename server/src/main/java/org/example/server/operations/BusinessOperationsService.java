@@ -916,7 +916,10 @@ private void copySale(OperationDtos.SaleDto d,SalesHeaderEntity h){h.setInvoiceN
     LocalDate d = parseIsoDate(h.getInvoiceDate());
     BigDecimal tot = BigDecimal.valueOf(n(h.getTotalAmount()));
     BigDecimal gst = BigDecimal.valueOf(n(h.getGstAmount()));
-    BigDecimal sub = BigDecimal.valueOf(n(h.getSubtotal()) > 0 ? n(h.getSubtotal()) : Math.max(0, n(h.getTotalAmount()) - n(h.getGstAmount())));
+    double extraChargeSum = salesCharges.findBySalesIdOrderBySequenceNoAscIdAsc(h.getId()).stream()
+      .mapToDouble(c -> n(c.getAmount())).sum();
+    if (extraChargeSum <= 0 && n(h.getChargeAmount()) > 0) extraChargeSum = n(h.getChargeAmount());
+    BigDecimal sub = taxableWithAdditionalCharges(h.getSubtotal(), extraChargeSum, gst, tot);
     boolean isInter = h.getGstType() != null && (h.getGstType().toUpperCase().contains("INTER") || h.getGstType().equalsIgnoreCase("IGST"));
     BigDecimal igst = isInter ? gst : BigDecimal.ZERO;
     BigDecimal half = !isInter ? gst.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
@@ -928,8 +931,8 @@ private void copySale(OperationDtos.SaleDto d,SalesHeaderEntity h){h.setInvoiceN
     glProvider.getIfAvailable().postSalesInvoice(Long.valueOf(h.getId()), h.getInvoiceNo(), d, tot, sub, cgst, sgst, igst, pId, pName, user);
    } catch (IllegalStateException locked) {
     throw locked;
-   } catch (Exception e) {
-    java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "GL sale post skipped: " + e.getMessage());
+   } catch (RuntimeException e) {
+    throw new IllegalStateException("Sales invoice " + h.getInvoiceNo() + " saved failed because GL posting did not complete: " + e.getMessage(), e);
    }
   }
  }
@@ -940,7 +943,9 @@ private void copySale(OperationDtos.SaleDto d,SalesHeaderEntity h){h.setInvoiceN
     LocalDate d = parseIsoDate(h.getInvoiceDate());
     BigDecimal tot = BigDecimal.valueOf(n(h.getTotalAmount()));
     BigDecimal gst = BigDecimal.valueOf(n(h.getGstAmount()));
-    BigDecimal sub = BigDecimal.valueOf(n(h.getSubtotal()) > 0 ? n(h.getSubtotal()) : Math.max(0, n(h.getTotalAmount()) - n(h.getGstAmount())));
+    double extraChargeSum = purchaseCharges.findByPurchaseIdOrderBySequenceNoAscIdAsc(h.getId()).stream()
+      .mapToDouble(c -> n(c.getAmount())).sum();
+    BigDecimal sub = taxableWithAdditionalCharges(h.getSubtotal(), extraChargeSum, gst, tot);
     boolean isInter = h.getGstType() != null && (h.getGstType().toUpperCase().contains("INTER") || h.getGstType().equalsIgnoreCase("IGST"));
     BigDecimal igst = isInter ? gst : BigDecimal.ZERO;
     BigDecimal half = !isInter ? gst.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
@@ -952,10 +957,22 @@ private void copySale(OperationDtos.SaleDto d,SalesHeaderEntity h){h.setInvoiceN
     glProvider.getIfAvailable().postPurchaseBill(Long.valueOf(h.getId()), h.getInvoiceNo(), d, tot, sub, cgst, sgst, igst, pId, pName, user);
    } catch (IllegalStateException locked) {
     throw locked;
-   } catch (Exception e) {
-    java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "GL purchase post skipped: " + e.getMessage());
+   } catch (RuntimeException e) {
+    throw new IllegalStateException("Purchase bill " + h.getInvoiceNo() + " save failed because GL posting did not complete: " + e.getMessage(), e);
    }
   }
+ }
+
+ private static BigDecimal taxableWithAdditionalCharges(Number rawSubtotal, double extraChargeSum, BigDecimal gst, BigDecimal total) {
+  BigDecimal base = BigDecimal.valueOf(n(rawSubtotal));
+  if (base.compareTo(BigDecimal.ZERO) <= 0) {
+   return total.subtract(gst).max(BigDecimal.ZERO);
+  }
+  BigDecimal charges = BigDecimal.valueOf(Math.max(0d, extraChargeSum)).setScale(2, RoundingMode.HALF_UP);
+  if (charges.compareTo(BigDecimal.ZERO) <= 0) return base;
+  BigDecimal withoutChargesDiff = total.subtract(base.add(gst)).abs();
+  BigDecimal withChargesDiff = total.subtract(base.add(charges).add(gst)).abs();
+  return withChargesDiff.compareTo(withoutChargesDiff) < 0 ? base.add(charges) : base;
  }
 
  private void cancelSaleGl(int id) {

@@ -13,9 +13,14 @@ public final class AdminApiClient {
          java.net.http.HttpRequest.Builder b = java.net.http.HttpRequest.newBuilder(java.net.URI.create(base + "/api/admin/showcase")).timeout(java.time.Duration.ofSeconds(15)).header("Accept", "application/json");
          org.example.api.ApiSession.authorize(b);
          var r = http.send(b.build(), java.net.http.HttpResponse.BodyHandlers.ofString());
-         if (r.statusCode() >= 200 && r.statusCode() < 300 && r.body() != null && !r.body().isBlank()) return r.body();
-         return "";
-     } catch (Exception e) { return ""; }
+         if (r.statusCode() < 200 || r.statusCode() >= 300) throw new IllegalStateException(apiError(r.statusCode(), r.body()));
+         return r.body() == null ? "" : r.body();
+     } catch (InterruptedException e) {
+         Thread.currentThread().interrupt();
+         throw new IllegalStateException(e);
+     } catch (java.io.IOException e) {
+         throw new IllegalStateException("Cannot reach admin API at " + base, e);
+     }
  }
  public Ok saveShowcase(String jsonPayload) {
      try {

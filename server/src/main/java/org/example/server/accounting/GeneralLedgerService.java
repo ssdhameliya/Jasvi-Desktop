@@ -856,8 +856,7 @@ public class GeneralLedgerService {
         } catch (IllegalStateException locked) {
             throw locked;
         } catch (Exception e) {
-            java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "Failed to auto-post sales journal: " + e.getMessage(), e);
-            return null;
+            throw new IllegalStateException("Failed to auto-post sales journal for " + invoiceNo + ": " + e.getMessage(), e);
         }
     }
 
@@ -907,25 +906,38 @@ public class GeneralLedgerService {
         } catch (IllegalStateException locked) {
             throw locked;
         } catch (Exception e) {
-            java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "Failed to auto-post purchase journal: " + e.getMessage(), e);
-            return null;
+            throw new IllegalStateException("Failed to auto-post purchase journal for " + billNo + ": " + e.getMessage(), e);
         }
     }
 
     public Long postPaymentReceipt(Long paymentId, String paymentRef, LocalDate paymentDate, BigDecimal amount,
                                    String mode, Integer partyId, String customerName, String referenceNo, String user) {
+        return postPaymentReceipt(paymentId, paymentRef, paymentDate, amount, mode, partyId, customerName, referenceNo, null, user);
+    }
+
+    public Long postPaymentReceipt(Long paymentId, String paymentRef, LocalDate paymentDate, BigDecimal amount,
+                                   String mode, Integer partyId, String customerName, String referenceNo,
+                                   String bankAccountName, String user) {
         if (paymentId == null || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return null;
         try {
             cancelJournalEntriesForReference("PAYMENT_RECEIPT", paymentId, user);
             LocalDate date = paymentDate != null ? paymentDate : LocalDate.now();
             boolean isCash = mode != null && mode.toUpperCase(Locale.ROOT).contains("CASH");
-            Long fundAcc = getAccountIdOrDefault(isCash ? "1010" : "1020",
-                    isCash ? "Cash on Hand" : "Bank Current Account", "ASSET");
+            Long fundAcc;
+            String fundCode;
+            if (isCash) {
+                fundAcc = getAccountIdOrDefault("1010", "Cash on Hand", "ASSET");
+                fundCode = "1010";
+            } else {
+                BankGlAccount bank = resolveBankGlAccount(bankAccountName);
+                fundAcc = bank.accountId();
+                fundCode = bank.accountCode();
+            }
             Long arAcc = getAccountIdOrDefault("1040", "Sundry Debtors (Trade Receivables)", "ASSET");
 
             BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
             List<GeneralLedgerDtos.CreateLineRequest> lines = new ArrayList<>();
-            lines.add(new GeneralLedgerDtos.CreateLineRequest(fundAcc, isCash ? "1010" : "1020", amt, BigDecimal.ZERO, null, "Payment receipt via " + (mode != null ? mode : "BANK") + " (" + paymentRef + ")", null));
+            lines.add(new GeneralLedgerDtos.CreateLineRequest(fundAcc, fundCode, amt, BigDecimal.ZERO, null, "Payment receipt via " + (mode != null ? mode : "BANK") + " (" + paymentRef + ")", null));
             lines.add(new GeneralLedgerDtos.CreateLineRequest(arAcc, "1040", BigDecimal.ZERO, amt, partyId, "Debtor settlement: " + (customerName != null ? customerName : "Customer") + " (" + referenceNo + ")", null));
 
             GeneralLedgerDtos.CreateJournalRequest req = new GeneralLedgerDtos.CreateJournalRequest(
@@ -938,26 +950,39 @@ public class GeneralLedgerService {
         } catch (IllegalStateException locked) {
             throw locked;
         } catch (Exception e) {
-            java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "Failed to auto-post payment receipt journal: " + e.getMessage(), e);
-            return null;
+            throw new IllegalStateException("Failed to auto-post payment receipt journal for " + paymentRef + ": " + e.getMessage(), e);
         }
     }
 
     public Long postPurchasePayment(Long paymentId, String paymentRef, LocalDate paymentDate, BigDecimal amount,
                                     String mode, Integer partyId, String supplierName, String referenceNo, String user) {
+        return postPurchasePayment(paymentId, paymentRef, paymentDate, amount, mode, partyId, supplierName, referenceNo, null, user);
+    }
+
+    public Long postPurchasePayment(Long paymentId, String paymentRef, LocalDate paymentDate, BigDecimal amount,
+                                    String mode, Integer partyId, String supplierName, String referenceNo,
+                                    String bankAccountName, String user) {
         if (paymentId == null || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) return null;
         try {
             cancelJournalEntriesForReference("PURCHASE_PAYMENT", paymentId, user);
             LocalDate date = paymentDate != null ? paymentDate : LocalDate.now();
             boolean isCash = mode != null && mode.toUpperCase(Locale.ROOT).contains("CASH");
-            Long fundAcc = getAccountIdOrDefault(isCash ? "1010" : "1020",
-                    isCash ? "Cash on Hand" : "Bank Current Account", "ASSET");
+            Long fundAcc;
+            String fundCode;
+            if (isCash) {
+                fundAcc = getAccountIdOrDefault("1010", "Cash on Hand", "ASSET");
+                fundCode = "1010";
+            } else {
+                BankGlAccount bank = resolveBankGlAccount(bankAccountName);
+                fundAcc = bank.accountId();
+                fundCode = bank.accountCode();
+            }
             Long apAcc = getAccountIdOrDefault("2010", "Sundry Creditors (Trade Payables)", "LIABILITY");
 
             BigDecimal amt = amount.setScale(2, RoundingMode.HALF_UP);
             List<GeneralLedgerDtos.CreateLineRequest> lines = new ArrayList<>();
             lines.add(new GeneralLedgerDtos.CreateLineRequest(apAcc, "2010", amt, BigDecimal.ZERO, partyId, "Creditor payment: " + (supplierName != null ? supplierName : "Supplier") + " (" + referenceNo + ")", null));
-            lines.add(new GeneralLedgerDtos.CreateLineRequest(fundAcc, isCash ? "1010" : "1020", BigDecimal.ZERO, amt, null, "Payment payout via " + (mode != null ? mode : "BANK") + " (" + paymentRef + ")", null));
+            lines.add(new GeneralLedgerDtos.CreateLineRequest(fundAcc, fundCode, BigDecimal.ZERO, amt, null, "Payment payout via " + (mode != null ? mode : "BANK") + " (" + paymentRef + ")", null));
 
             GeneralLedgerDtos.CreateJournalRequest req = new GeneralLedgerDtos.CreateJournalRequest(
                     date, "PAYMENT", "PURCHASE_PAYMENT", paymentId, paymentRef,
@@ -969,8 +994,7 @@ public class GeneralLedgerService {
         } catch (IllegalStateException locked) {
             throw locked;
         } catch (Exception e) {
-            java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "Failed to auto-post purchase payment journal: " + e.getMessage(), e);
-            return null;
+            throw new IllegalStateException("Failed to auto-post purchase payment journal for " + paymentRef + ": " + e.getMessage(), e);
         }
     }
 
@@ -2426,6 +2450,15 @@ public class GeneralLedgerService {
                                         String targetType, String targetNo, BigDecimal bankAmount,
                                         BigDecimal roundOff, BigDecimal tdsAmount, Integer partyId,
                                         String partyName, String actor) {
+        return postBankReconSettlement(financeId, voucherNo, date, isReceipt, targetType, targetNo,
+                bankAmount, roundOff, tdsAmount, partyId, partyName, actor, null);
+    }
+
+    /** Posts the GL Journal Voucher for a Bank Statement Reconciliation Match, routing to the matched 102x Bank sub-account when supplied. */
+    public Long postBankReconSettlement(Integer financeId, String voucherNo, LocalDate date, boolean isReceipt,
+                                        String targetType, String targetNo, BigDecimal bankAmount,
+                                        BigDecimal roundOff, BigDecimal tdsAmount, Integer partyId,
+                                        String partyName, String actor, String bankAccountName) {
         if (bankAmount == null || bankAmount.compareTo(BigDecimal.ZERO) <= 0) return null;
         LocalDate effectiveDate = date != null ? date : LocalDate.now();
         ensurePeriodOpen(effectiveDate);
@@ -2438,12 +2471,14 @@ public class GeneralLedgerService {
         BigDecimal settledTotal = bankAmt.add(roAmt).add(tdsAmt);
         if (settledTotal.compareTo(BigDecimal.ZERO) <= 0) settledTotal = bankAmt;
 
-        Long bankAcc = getAccountIdOrDefault("1020", "Bank Current Account", "ASSET");
+        BankGlAccount bank = resolveBankGlAccount(bankAccountName);
+        Long bankAcc = bank.accountId();
+        String bankCode = bank.accountCode();
         Long roundAcc = getAccountIdOrDefault("5050", "Discounts & Rounding Adjustments", "EXPENSE");
         List<GeneralLedgerDtos.CreateLineRequest> lines = new ArrayList<>();
 
         if (isReceipt) {
-            lines.add(new GeneralLedgerDtos.CreateLineRequest(bankAcc, "1020", bankAmt, BigDecimal.ZERO, null,
+            lines.add(new GeneralLedgerDtos.CreateLineRequest(bankAcc, bankCode, bankAmt, BigDecimal.ZERO, null,
                     "Bank receipt reconciled: " + targetNo, null));
             if (tdsAmt.compareTo(BigDecimal.ZERO) > 0) {
                 Long tdsRecAcc = getAccountIdOrDefault("1090", "TDS Receivable (Sec 194Q/194C)", "ASSET");
@@ -2464,7 +2499,7 @@ public class GeneralLedgerService {
             Long apAcc = getAccountIdOrDefault("2010", "Sundry Creditors (Trade Payables)", "LIABILITY");
             lines.add(new GeneralLedgerDtos.CreateLineRequest(apAcc, "2010", settledTotal, BigDecimal.ZERO, partyId,
                     "AP cleared: " + (partyName != null ? partyName : targetNo) + " [" + targetNo + "]", null));
-            lines.add(new GeneralLedgerDtos.CreateLineRequest(bankAcc, "1020", BigDecimal.ZERO, bankAmt, null,
+            lines.add(new GeneralLedgerDtos.CreateLineRequest(bankAcc, bankCode, BigDecimal.ZERO, bankAmt, null,
                     "Bank payout reconciled: " + targetNo, null));
             if (tdsAmt.compareTo(BigDecimal.ZERO) > 0) {
                 Long tdsPayAcc = getAccountIdOrDefault("2090", "TDS / TCS Payable", "LIABILITY");
@@ -2496,6 +2531,14 @@ public class GeneralLedgerService {
     public Long postReturnRefundVoucher(Integer refundId, String returnNo, boolean isSalesReturn, LocalDate date,
                                         BigDecimal cashAmount, BigDecimal rounding, String mode,
                                         Integer partyId, String partyName, String actor) {
+        return postReturnRefundVoucher(refundId, returnNo, isSalesReturn, date, cashAmount, rounding, mode,
+                partyId, partyName, actor, null);
+    }
+
+    /** Posts the GL Journal Voucher for a Return Refund, routing non-cash refunds to the specific 102x Bank sub-account when supplied. */
+    public Long postReturnRefundVoucher(Integer refundId, String returnNo, boolean isSalesReturn, LocalDate date,
+                                        BigDecimal cashAmount, BigDecimal rounding, String mode,
+                                        Integer partyId, String partyName, String actor, String bankAccountName) {
         if (cashAmount == null || cashAmount.compareTo(BigDecimal.ZERO) <= 0) return null;
         LocalDate effectiveDate = date != null ? date : LocalDate.now();
         ensurePeriodOpen(effectiveDate);
@@ -2506,9 +2549,16 @@ public class GeneralLedgerService {
         BigDecimal ro = rounding != null ? rounding.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
         BigDecimal total = amt.add(ro);
         boolean isCash = mode != null && mode.toUpperCase(Locale.ROOT).contains("CASH");
-        Long fundAcc = getAccountIdOrDefault(isCash ? "1010" : "1020",
-                isCash ? "Cash on Hand" : "Bank Current Account", "ASSET");
-        String fundCode = isCash ? "1010" : "1020";
+        Long fundAcc;
+        String fundCode;
+        if (isCash) {
+            fundAcc = getAccountIdOrDefault("1010", "Cash on Hand", "ASSET");
+            fundCode = "1010";
+        } else {
+            BankGlAccount bank = resolveBankGlAccount(bankAccountName);
+            fundAcc = bank.accountId();
+            fundCode = bank.accountCode();
+        }
         Long roundAcc = getAccountIdOrDefault("5050", "Discounts & Rounding Adjustments", "EXPENSE");
 
         List<GeneralLedgerDtos.CreateLineRequest> lines = new ArrayList<>();
@@ -2635,16 +2685,43 @@ public class GeneralLedgerService {
         List<GeneralLedgerDtos.ReconciliationControlRow> controls = new ArrayList<>();
 
         BigDecimal glAr = sumAccountCurrentBalance(List.of("1040", "1100"));
-        BigDecimal subAr = toBigDecimal(jdbc.queryForObject(
-                "SELECT COALESCE(SUM(GREATEST(0, COALESCE(total_amount, 0) - COALESCE(paid_amount, 0))), 0) FROM sales_header WHERE UPPER(COALESCE(document_status, '')) NOT IN ('DELETED','CANCELLED','REJECTED','VOID') AND UPPER(COALESCE(approval_status, 'APPROVED')) <> 'PENDING'",
-                BigDecimal.class));
-        controls.add(buildControlRow("Accounts Receivable", "1040", "Sundry Debtors vs Sales Unpaid", glAr, subAr));
+        BigDecimal saleOutstanding = queryDecimal("""
+                SELECT COALESCE(SUM(GREATEST(COALESCE(s.total_amount, 0) - LEAST(GREATEST(COALESCE(s.total_amount, 0), 0),
+                       GREATEST(COALESCE(s.paid_amount, 0), COALESCE(pr.recorded_paid, 0),
+                       CASE WHEN UPPER(COALESCE(s.payment_status, '')) IN ('PAID', 'SETTLED') THEN COALESCE(s.total_amount, 0) ELSE 0 END)), 0)), 0)
+                FROM sales_header s
+                LEFT JOIN (SELECT document_id, COALESCE(SUM(amount), 0) AS recorded_paid FROM payment_record WHERE UPPER(document_type) = 'SALE' GROUP BY document_id) pr ON pr.document_id = s.id
+                WHERE UPPER(COALESCE(s.document_status, '')) NOT IN ('DELETED','CANCELLED','DRAFT','REJECTED','PENDING APPROVAL')
+                """);
+        BigDecimal openSalesCredits = queryDecimal("""
+                SELECT COALESCE((SELECT SUM(COALESCE(total_amount, 0)) FROM credit_note_header WHERE UPPER(COALESCE(status, '')) = 'POSTED'), 0)
+                     - COALESCE((SELECT SUM(COALESCE(rr.amount, 0) + COALESCE(rr.rounding_adjustment, 0))
+                                 FROM return_refund rr JOIN return_register r ON r.return_no = rr.return_no
+                                 WHERE UPPER(COALESCE(r.return_type, '')) IN ('SALE RETURN', 'SALES RETURN')
+                                   AND UPPER(COALESCE(r.status, '')) NOT IN ('CANCELLED', 'DELETED')), 0)
+                """);
+        BigDecimal subAr = saleOutstanding.subtract(openSalesCredits);
+        controls.add(buildControlRow("Accounts Receivable", "1040", "Sundry Debtors vs Net Sales Receivable", glAr, subAr));
 
         BigDecimal glAp = sumAccountCurrentBalance(List.of("2010", "2100"));
-        BigDecimal subAp = toBigDecimal(jdbc.queryForObject(
-                "SELECT COALESCE(SUM(GREATEST(0, COALESCE(total_amount, 0) - COALESCE(paid_amount, 0))), 0) FROM purchase_header WHERE UPPER(COALESCE(document_status, '')) NOT IN ('DELETED','CANCELLED','REJECTED','VOID') AND UPPER(COALESCE(approval_status, 'APPROVED')) <> 'PENDING'",
-                BigDecimal.class));
-        controls.add(buildControlRow("Accounts Payable", "2010", "Sundry Creditors vs Purchase Unpaid", glAp, subAp));
+        BigDecimal purchaseOutstanding = queryDecimal("""
+                SELECT COALESCE(SUM(GREATEST(COALESCE(p.total_amount, 0) - LEAST(GREATEST(COALESCE(p.total_amount, 0), 0),
+                       GREATEST(COALESCE(p.paid_amount, 0), COALESCE(pr.recorded_paid, 0),
+                       CASE WHEN UPPER(COALESCE(p.payment_status, '')) IN ('PAID', 'SETTLED') THEN COALESCE(p.total_amount, 0) ELSE 0 END)), 0)), 0)
+                FROM purchase_header p
+                LEFT JOIN (SELECT document_id, COALESCE(SUM(amount), 0) AS recorded_paid FROM payment_record WHERE UPPER(document_type) = 'PURCHASE' GROUP BY document_id) pr ON pr.document_id = p.id
+                WHERE UPPER(COALESCE(p.document_status, '')) NOT IN ('DELETED','CANCELLED','DRAFT','REJECTED','PENDING APPROVAL')
+                  AND COALESCE(p.inventory_posted, false) = true
+                """);
+        BigDecimal openPurchaseDebits = queryDecimal("""
+                SELECT COALESCE((SELECT SUM(COALESCE(total_amount, 0)) FROM debit_note_header WHERE UPPER(COALESCE(status, '')) = 'POSTED'), 0)
+                     - COALESCE((SELECT SUM(COALESCE(rr.amount, 0) + COALESCE(rr.rounding_adjustment, 0))
+                                 FROM return_refund rr JOIN return_register r ON r.return_no = rr.return_no
+                                 WHERE UPPER(COALESCE(r.return_type, '')) = 'PURCHASE RETURN'
+                                   AND UPPER(COALESCE(r.status, '')) NOT IN ('CANCELLED', 'DELETED')), 0)
+                """);
+        BigDecimal subAp = purchaseOutstanding.subtract(openPurchaseDebits);
+        controls.add(buildControlRow("Accounts Payable", "2010", "Sundry Creditors vs Net Purchase Payable", glAp, subAp));
 
         BigDecimal glCashBank = coaRepository.findAllByOrderByAccountCodeAsc().stream()
                 .filter(c -> c.getAccountCode() != null && (c.getAccountCode().equals("1010") || c.getAccountCode().startsWith("102")))
@@ -2656,45 +2733,421 @@ public class GeneralLedgerService {
         controls.add(buildControlRow("Cash & Bank Position", "1010/102x", "GL Cash+Bank vs Operational Cash Position", glCashBank, subCashBank));
 
         BigDecimal glStock = sumAccountCurrentBalance(List.of("1060"));
-        BigDecimal subStock = toBigDecimal(jdbc.queryForObject(
-                "SELECT COALESCE(SUM(COALESCE(opening_stock, 0) * COALESCE(NULLIF(purchase_price, 0), 0)), 0) FROM item_master WHERE COALESCE(is_active, 1) <> 0",
-                BigDecimal.class)).setScale(2, RoundingMode.HALF_UP);
-        controls.add(buildControlRow("Inventory Valuation", "1060", "Stock-in-Trade vs Item Valuation", glStock, subStock));
+        BigDecimal subStock = queryDecimal("""
+                SELECT COALESCE(SUM(COALESCE(cs.quantity, i.opening_stock, 0) * COALESCE(cs.average_unit_cost, i.purchase_price, 0)), 0)
+                FROM item_master i
+                LEFT JOIN inventory_cost_state cs ON cs.item_code = i.item_code
+                WHERE COALESCE(i.is_active::text, '1') IN ('1', 'true', 't')
+                """).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal periodicPurchase5020 = sumAccountCurrentBalance(List.of("5020"));
+        if (glStock.abs().compareTo(new BigDecimal("0.01")) <= 0 && periodicPurchase5020.abs().compareTo(new BigDecimal("0.01")) > 0) {
+            controls.add(new GeneralLedgerDtos.ReconciliationControlRow(
+                    "Inventory Valuation", "1060 / 5020", "Periodic Mode (Purchases booked to 5020 vs Live Closing Stock)",
+                    glStock, subStock, glStock.subtract(subStock), "INFO"));
+        } else {
+            controls.add(buildControlRow("Inventory Valuation", "1060", "Stock-in-Trade vs Live Cost State Valuation", glStock, subStock));
+        }
 
-        List<GeneralLedgerDtos.UnpostedDocRow> unposted = new ArrayList<>();
-        try {
-            jdbc.query("""
-                SELECT 'SALE' AS doc_type, s.id, COALESCE(s.invoice_no, CAST(s.id AS VARCHAR)) AS doc_no, s.invoice_date::TEXT AS dt, COALESCE(s.total_amount, 0) AS amt, COALESCE(s.document_status, '') AS st
+        // Trial Balance Closing & CoA Cache Integrity
+        List<ChartOfAccountsEntity> allAccounts = coaRepository.findAllByOrderByAccountCodeAsc();
+        Map<Long, BigDecimal[]> lifetimeSums = loadAccountMovementSums(null, null);
+        BigDecimal closingDr = BigDecimal.ZERO;
+        BigDecimal closingCr = BigDecimal.ZERO;
+        BigDecimal coaDriftTotal = BigDecimal.ZERO;
+        for (ChartOfAccountsEntity acc : allAccounts) {
+            BigDecimal baseOpen = acc.getOpeningBalance() != null ? acc.getOpeningBalance() : BigDecimal.ZERO;
+            BigDecimal[] mov = lifetimeSums.getOrDefault(acc.getId(), new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+            boolean drNormal = isDebitNormal(acc.getAccountType());
+            BigDecimal expectedClose = drNormal
+                    ? baseOpen.add(mov[0]).subtract(mov[1])
+                    : baseOpen.add(mov[1]).subtract(mov[0]);
+            if (drNormal) {
+                if (expectedClose.compareTo(BigDecimal.ZERO) >= 0) closingDr = closingDr.add(expectedClose);
+                else closingCr = closingCr.add(expectedClose.abs());
+            } else {
+                if (expectedClose.compareTo(BigDecimal.ZERO) >= 0) closingCr = closingCr.add(expectedClose);
+                else closingDr = closingDr.add(expectedClose.abs());
+            }
+            BigDecimal stored = acc.getCurrentBalance() != null ? acc.getCurrentBalance() : BigDecimal.ZERO;
+            BigDecimal drift = stored.subtract(expectedClose).abs();
+            if (drift.compareTo(new BigDecimal("0.01")) > 0) {
+                coaDriftTotal = coaDriftTotal.add(drift);
+            }
+        }
+        controls.add(buildControlRow("Trial Balance Closing", "ALL", "Total Closing Debits vs Total Closing Credits", closingDr, closingCr));
+        controls.add(buildControlRow("COA Ledger Cache", "COA", "Cached Account Balances vs Posted Journal Lines", coaDriftTotal, BigDecimal.ZERO));
+
+        List<GeneralLedgerDtos.UnpostedDocRow> unposted = loadUnpostedAndDriftedDocuments();
+        int draftJournalCount = queryInt("SELECT COUNT(*) FROM journal_entry WHERE UPPER(COALESCE(status, '')) = 'DRAFT'");
+        int unpostedCount = (int) unposted.stream().filter(u -> !"JOURNAL_DRAFT".equalsIgnoreCase(u.docType())).count();
+
+        int pendingApprovalsCount = queryInt("""
+                SELECT COALESCE((SELECT COUNT(*) FROM sales_header WHERE UPPER(COALESCE(document_status, '')) = 'PENDING APPROVAL' OR UPPER(COALESCE(approval_status, '')) = 'PENDING'), 0)
+                     + COALESCE((SELECT COUNT(*) FROM purchase_header WHERE UPPER(COALESCE(document_status, '')) = 'PENDING APPROVAL' OR UPPER(COALESCE(approval_status, '')) = 'PENDING'), 0)
+                     + COALESCE((SELECT COUNT(DISTINCT return_no) FROM return_register WHERE UPPER(COALESCE(status, '')) = 'PENDING APPROVAL'), 0)
+                """);
+        int unmatchedBankCount = queryInt("""
+                SELECT COUNT(*) FROM bank_statement_transaction
+                WHERE UPPER(COALESCE(status, 'UNMATCHED')) IN ('UNMATCHED', 'REVIEW')
+                """);
+        int uncostedSaleLinesCount = queryInt("""
+                SELECT COUNT(DISTINCT h.id)
+                FROM sales_line sl
+                JOIN sales_header h ON h.id = sl.sales_id
+                WHERE UPPER(COALESCE(h.document_status, '')) NOT IN ('DELETED','CANCELLED','DRAFT','REJECTED','PENDING APPROVAL')
+                  AND COALESCE(sl.quantity, 0) > 0
+                  AND ((COALESCE(sl.quantity, 0) * COALESCE(sl.rate, 0)) - COALESCE(sl.discount_amount, 0)) > 0
+                  AND COALESCE(sl.unit_cost_snapshot, 0) <= 0
+                """);
+
+        int mismatches = (int) controls.stream().filter(c -> "VARIANCE".equals(c.status())).count();
+        boolean healthy = mismatches == 0 && unpostedCount == 0;
+        return new GeneralLedgerDtos.ReconciliationHealthCheckDto(
+                controls, unposted, mismatches, unpostedCount, healthy,
+                pendingApprovalsCount, unmatchedBankCount, draftJournalCount, uncostedSaleLinesCount
+        );
+    }
+
+    private List<GeneralLedgerDtos.UnpostedDocRow> loadUnpostedAndDriftedDocuments() {
+        List<GeneralLedgerDtos.UnpostedDocRow> rows = new ArrayList<>();
+        String[] queries = {
+                """
+                SELECT 'SALE', s.id, COALESCE(s.invoice_no, CAST(s.id AS VARCHAR)), s.invoice_date::TEXT, COALESCE(s.total_amount, 0),
+                       CASE WHEN je.id IS NULL THEN 'MISSING GL' ELSE 'AMOUNT DRIFT' END
                 FROM sales_header s
+                LEFT JOIN journal_entry je ON je.reference_type = 'SALE' AND je.reference_id = s.id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
                 WHERE UPPER(COALESCE(s.approval_status, '')) = 'APPROVED'
-                  AND UPPER(COALESCE(s.document_status, '')) NOT IN ('DELETED','CANCELLED','REJECTED','VOID')
+                  AND UPPER(COALESCE(s.document_status, '')) NOT IN ('DELETED','CANCELLED','REJECTED','VOID','DRAFT','PENDING APPROVAL')
                   AND COALESCE(s.total_amount, 0) > 0
-                  AND NOT EXISTS (SELECT 1 FROM journal_entry je WHERE je.reference_type = 'SALE' AND je.reference_id = s.id AND UPPER(COALESCE(je.status,'')) IN ('POSTED','REVERSED'))
-                UNION ALL
-                SELECT 'PURCHASE', p.id, COALESCE(p.invoice_no, CAST(p.id AS VARCHAR)), p.invoice_date::TEXT, COALESCE(p.total_amount, 0), COALESCE(p.document_status, '')
+                  AND (je.id IS NULL OR ABS(COALESCE(je.total_debit, 0) - COALESCE(s.total_amount, 0)) > 0.05)
+                """,
+                """
+                SELECT 'PURCHASE', p.id, COALESCE(p.invoice_no, CAST(p.id AS VARCHAR)), p.invoice_date::TEXT, COALESCE(p.total_amount, 0),
+                       CASE WHEN je.id IS NULL THEN 'MISSING GL' ELSE 'AMOUNT DRIFT' END
                 FROM purchase_header p
+                LEFT JOIN journal_entry je ON je.reference_type = 'PURCHASE' AND je.reference_id = p.id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
                 WHERE UPPER(COALESCE(p.approval_status, '')) = 'APPROVED'
-                  AND UPPER(COALESCE(p.document_status, '')) NOT IN ('DELETED','CANCELLED','REJECTED','VOID')
+                  AND UPPER(COALESCE(p.document_status, '')) NOT IN ('DELETED','CANCELLED','REJECTED','VOID','DRAFT','PENDING APPROVAL')
                   AND COALESCE(p.total_amount, 0) > 0
-                  AND NOT EXISTS (SELECT 1 FROM journal_entry je WHERE je.reference_type = 'PURCHASE' AND je.reference_id = p.id AND UPPER(COALESCE(je.status,'')) IN ('POSTED','REVERSED'))
-                UNION ALL
-                SELECT 'FINANCE', f.id, COALESCE(f.voucher_no, CAST(f.id AS VARCHAR)), COALESCE(f.voucher_date, ''), COALESCE(f.amount, 0), COALESCE(f.voucher_type, '')
+                  AND (je.id IS NULL OR ABS(COALESCE(je.total_debit, 0) - COALESCE(p.total_amount, 0)) > 0.05)
+                """,
+                """
+                SELECT CASE WHEN UPPER(pr.document_type) = 'PURCHASE' THEN 'PURCHASE_PAYMENT' ELSE 'PAYMENT_RECEIPT' END,
+                       pr.id, COALESCE(pr.payment_reference, 'PAY-' || pr.id), COALESCE(pr.payment_date::TEXT, ''), COALESCE(pr.amount, 0), 'MISSING GL'
+                FROM payment_record pr
+                WHERE COALESCE(pr.amount, 0) > 0
+                  AND UPPER(COALESCE(pr.payment_mode, '')) NOT IN ('CREDIT NOTE', 'DEBIT NOTE')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM journal_entry je
+                      WHERE je.reference_type IN ('PAYMENT_RECEIPT', 'PURCHASE_PAYMENT') AND je.reference_id = pr.id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM bank_reconciliation_allocation a
+                      JOIN journal_entry je ON je.reference_type = 'FINANCE' AND je.reference_id = a.finance_entry_id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
+                      WHERE a.payment_record_id = pr.id AND a.reversed_at IS NULL
+                  )
+                """,
+                """
+                SELECT 'CREDIT_NOTE', cn.id, cn.credit_note_no, COALESCE(cn.note_date::TEXT, ''), COALESCE(cn.total_amount, 0), 'MISSING GL'
+                FROM credit_note_header cn
+                WHERE UPPER(COALESCE(cn.status, '')) = 'POSTED'
+                  AND COALESCE(cn.total_amount, 0) > 0
+                  AND NOT EXISTS (SELECT 1 FROM journal_entry je WHERE je.reference_type = 'CREDIT_NOTE' AND je.reference_id = cn.id AND UPPER(COALESCE(je.status,'')) = 'POSTED')
+                """,
+                """
+                SELECT 'DEBIT_NOTE', dn.id, dn.debit_note_no, COALESCE(dn.note_date::TEXT, ''), COALESCE(dn.total_amount, 0), 'MISSING GL'
+                FROM debit_note_header dn
+                WHERE UPPER(COALESCE(dn.status, '')) = 'POSTED'
+                  AND COALESCE(dn.total_amount, 0) > 0
+                  AND NOT EXISTS (SELECT 1 FROM journal_entry je WHERE je.reference_type = 'DEBIT_NOTE' AND je.reference_id = dn.id AND UPPER(COALESCE(je.status,'')) = 'POSTED')
+                """,
+                """
+                SELECT 'RETURN_REFUND', rr.id, rr.return_no, COALESCE(rr.refund_date::TEXT, ''), COALESCE(rr.amount, 0), 'MISSING GL'
+                FROM return_refund rr
+                WHERE COALESCE(rr.amount, 0) > 0
+                  AND UPPER(COALESCE(rr.refund_type, '')) <> 'INVOICE_OFFSET'
+                  AND UPPER(COALESCE(rr.payment_mode, '')) NOT IN ('CREDIT NOTE', 'DEBIT NOTE')
+                  AND NOT EXISTS (SELECT 1 FROM journal_entry je WHERE je.reference_type = 'RETURN_REFUND' AND je.reference_id = rr.id AND UPPER(COALESCE(je.status,'')) = 'POSTED')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM bank_reconciliation_allocation a
+                      JOIN journal_entry je ON je.reference_type = 'FINANCE' AND je.reference_id = a.finance_entry_id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
+                      WHERE a.payment_record_id = rr.id AND a.reversed_at IS NULL AND UPPER(COALESCE(a.target_type,'')) IN ('SALES_RETURN', 'PURCHASE_RETURN')
+                  )
+                """,
+                """
+                SELECT 'FINANCE', f.id, COALESCE(f.voucher_no, CAST(f.id AS VARCHAR)), COALESCE(f.voucher_date::TEXT, ''), COALESCE(f.amount, 0), 'MISSING GL'
                 FROM finance_register f
                 WHERE COALESCE(f.amount, 0) > 0
                   AND NOT EXISTS (SELECT 1 FROM journal_entry je WHERE je.reference_type = 'FINANCE' AND je.reference_id = f.id AND UPPER(COALESCE(je.status,'')) IN ('POSTED','REVERSED'))
-                LIMIT 50
-                """, (rs, i) -> {
-                unposted.add(new GeneralLedgerDtos.UnpostedDocRow(
-                        rs.getString(1), rs.getLong(2), rs.getString(3),
-                        rs.getString(4), rs.getBigDecimal(5), rs.getString(6)
-                ));
-                return null;
-            });
-        } catch (Exception ignored) {}
+                """,
+                """
+                SELECT 'JOURNAL_DRAFT', j.id, j.entry_number, COALESCE(j.entry_date::TEXT, ''), COALESCE(j.total_debit, 0), 'DRAFT PENDING'
+                FROM journal_entry j
+                WHERE UPPER(COALESCE(j.status, '')) = 'DRAFT'
+                """
+        };
+        for (String sql : queries) {
+            if (rows.size() >= 100) break;
+            try {
+                jdbc.query(sql + " LIMIT " + (100 - rows.size()), (rs, i) -> {
+                    rows.add(new GeneralLedgerDtos.UnpostedDocRow(
+                            rs.getString(1), rs.getLong(2), rs.getString(3),
+                            rs.getString(4), rs.getBigDecimal(5), rs.getString(6)
+                    ));
+                    return null;
+                });
+            } catch (Exception ex) {
+                java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "Health scan query skipped: " + ex.getMessage());
+            }
+        }
+        return rows;
+    }
 
-        int mismatches = (int) controls.stream().filter(c -> !"MATCHED".equals(c.status())).count();
-        boolean healthy = mismatches == 0 && unposted.isEmpty();
-        return new GeneralLedgerDtos.ReconciliationHealthCheckDto(controls, unposted, mismatches, unposted.size(), healthy);
+    public GeneralLedgerDtos.ReconcileRepairResponse reconcileMissingGlEntries(String actor) {
+        String safeActor = (actor == null || actor.isBlank()) ? "SYSTEM" : actor.trim();
+        GeneralLedgerDtos.PeriodLockDto lock = getPeriodLock();
+        LocalDate lockedUntil = (lock.active() && lock.lockedUntil() != null) ? lock.lockedUntil() : null;
+        int repaired = 0;
+        int failed = 0;
+        List<String> details = new ArrayList<>();
+
+        // 1. Heal any COA current_balance cache drift from immutable opening_balance + POSTED/REVERSED lines
+        Map<Long, BigDecimal[]> lifetimeSums = loadAccountMovementSums(null, null);
+        for (ChartOfAccountsEntity acc : coaRepository.findAllByOrderByAccountCodeAsc()) {
+            BigDecimal baseOpen = acc.getOpeningBalance() != null ? acc.getOpeningBalance() : BigDecimal.ZERO;
+            BigDecimal[] mov = lifetimeSums.getOrDefault(acc.getId(), new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+            BigDecimal expected = isDebitNormal(acc.getAccountType())
+                    ? baseOpen.add(mov[0]).subtract(mov[1])
+                    : baseOpen.add(mov[1]).subtract(mov[0]);
+            BigDecimal stored = acc.getCurrentBalance() != null ? acc.getCurrentBalance() : BigDecimal.ZERO;
+            if (stored.subtract(expected).abs().compareTo(new BigDecimal("0.01")) > 0) {
+                acc.setCurrentBalance(expected);
+                coaRepository.save(acc);
+                repaired++;
+                details.add("Synced COA " + acc.getAccountCode() + " balance cache -> " + expected.toPlainString());
+            }
+        }
+
+        // 2. Re-post missing / drifted SALE invoices
+        for (Map<String, Object> r : queryList("""
+                SELECT s.id, s.invoice_no, s.invoice_date, s.total_amount, s.subtotal, s.gst_amount, s.gst_type, s.customer_id,
+                       COALESCE(s.customer_name_snapshot, pm.name, 'Customer') AS cname,
+                       COALESCE((SELECT SUM(COALESCE(sc.amount, 0)) FROM sales_charge sc WHERE sc.sales_id = s.id), 0) AS extra_charges
+                FROM sales_header s
+                LEFT JOIN party_master pm ON pm.id = s.customer_id
+                LEFT JOIN journal_entry je ON je.reference_type = 'SALE' AND je.reference_id = s.id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
+                WHERE UPPER(COALESCE(s.approval_status, '')) = 'APPROVED'
+                  AND UPPER(COALESCE(s.document_status, '')) NOT IN ('DELETED','CANCELLED','REJECTED','VOID','DRAFT','PENDING APPROVAL')
+                  AND COALESCE(s.total_amount, 0) > 0
+                  AND (je.id IS NULL OR ABS(COALESCE(je.total_debit, 0) - COALESCE(s.total_amount, 0)) > 0.05)
+                """)) {
+            LocalDate dt = parseLocalDate(r.get("invoice_date"));
+            String docNo = str(r.get("invoice_no"));
+            if (lockedUntil != null && dt != null && !dt.isAfter(lockedUntil)) {
+                failed++;
+                details.add("Skipped SALE " + docNo + " (dated " + dt + " inside locked period <= " + lockedUntil + ")");
+                continue;
+            }
+            BigDecimal tot = toBigDecimal(r.get("total_amount"));
+            BigDecimal gst = toBigDecimal(r.get("gst_amount"));
+            BigDecimal sub = includeAdditionalCharges(toBigDecimal(r.get("subtotal")), toBigDecimal(r.get("extra_charges")), gst, tot);
+            boolean isInter = str(r.get("gst_type")).toUpperCase(Locale.ROOT).contains("INTER") || "IGST".equalsIgnoreCase(str(r.get("gst_type")));
+            BigDecimal igst = isInter ? gst : BigDecimal.ZERO;
+            BigDecimal half = !isInter ? gst.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+            BigDecimal sgst = !isInter ? gst.subtract(half) : BigDecimal.ZERO;
+            Integer partyId = r.get("customer_id") instanceof Number n ? n.intValue() : null;
+            Long saleId = ((Number) r.get("id")).longValue();
+            postSalesInvoice(saleId, docNo, dt, tot, sub, half, sgst, igst, partyId, str(r.get("cname")), safeActor);
+            repaired++;
+            details.add("Posted GL voucher for SALE " + docNo);
+        }
+
+        // 3. Re-post missing / drifted PURCHASE bills
+        for (Map<String, Object> r : queryList("""
+                SELECT p.id, p.invoice_no, p.invoice_date, p.total_amount, p.subtotal, p.gst_amount, p.gst_type, p.supplier_id,
+                       COALESCE(p.supplier_name_snapshot, pm.name, 'Supplier') AS sname,
+                       COALESCE((SELECT SUM(COALESCE(pc.amount, 0)) FROM purchase_charge pc WHERE pc.purchase_id = p.id), 0) AS extra_charges
+                FROM purchase_header p
+                LEFT JOIN party_master pm ON pm.id = p.supplier_id
+                LEFT JOIN journal_entry je ON je.reference_type = 'PURCHASE' AND je.reference_id = p.id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
+                WHERE UPPER(COALESCE(p.approval_status, '')) = 'APPROVED'
+                  AND UPPER(COALESCE(p.document_status, '')) NOT IN ('DELETED','CANCELLED','REJECTED','VOID','DRAFT','PENDING APPROVAL')
+                  AND COALESCE(p.total_amount, 0) > 0
+                  AND (je.id IS NULL OR ABS(COALESCE(je.total_debit, 0) - COALESCE(p.total_amount, 0)) > 0.05)
+                """)) {
+            LocalDate dt = parseLocalDate(r.get("invoice_date"));
+            String docNo = str(r.get("invoice_no"));
+            if (lockedUntil != null && dt != null && !dt.isAfter(lockedUntil)) {
+                failed++;
+                details.add("Skipped PURCHASE " + docNo + " (dated " + dt + " inside locked period <= " + lockedUntil + ")");
+                continue;
+            }
+            BigDecimal tot = toBigDecimal(r.get("total_amount"));
+            BigDecimal gst = toBigDecimal(r.get("gst_amount"));
+            BigDecimal sub = includeAdditionalCharges(toBigDecimal(r.get("subtotal")), toBigDecimal(r.get("extra_charges")), gst, tot);
+            boolean isInter = str(r.get("gst_type")).toUpperCase(Locale.ROOT).contains("INTER") || "IGST".equalsIgnoreCase(str(r.get("gst_type")));
+            BigDecimal igst = isInter ? gst : BigDecimal.ZERO;
+            BigDecimal half = !isInter ? gst.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+            BigDecimal sgst = !isInter ? gst.subtract(half) : BigDecimal.ZERO;
+            Integer partyId = r.get("supplier_id") instanceof Number n ? n.intValue() : null;
+            Long purchaseId = ((Number) r.get("id")).longValue();
+            postPurchaseBill(purchaseId, docNo, dt, tot, sub, half, sgst, igst, partyId, str(r.get("sname")), safeActor);
+            repaired++;
+            details.add("Posted GL voucher for PURCHASE " + docNo);
+        }
+
+        // 4. Re-post missing PAYMENT_RECEIPT / PURCHASE_PAYMENT records (excluding non-cash Credit/Debit Note offsets)
+        for (Map<String, Object> r : queryList("""
+                SELECT pr.id, pr.document_type, pr.document_id, COALESCE(pr.payment_reference, 'PAY-' || pr.id) AS pay_ref,
+                       pr.payment_date, pr.amount, pr.payment_mode
+                FROM payment_record pr
+                WHERE COALESCE(pr.amount, 0) > 0
+                  AND UPPER(COALESCE(pr.payment_mode, '')) NOT IN ('CREDIT NOTE', 'DEBIT NOTE')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM journal_entry je
+                      WHERE je.reference_type IN ('PAYMENT_RECEIPT', 'PURCHASE_PAYMENT') AND je.reference_id = pr.id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1 FROM bank_reconciliation_allocation a
+                      JOIN journal_entry je ON je.reference_type = 'FINANCE' AND je.reference_id = a.finance_entry_id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
+                      WHERE a.payment_record_id = pr.id AND a.reversed_at IS NULL
+                  )
+                """)) {
+            LocalDate dt = parseLocalDate(r.get("payment_date"));
+            String payRef = str(r.get("pay_ref"));
+            if (lockedUntil != null && dt != null && !dt.isAfter(lockedUntil)) {
+                failed++;
+                details.add("Skipped PAYMENT " + payRef + " (dated " + dt + " inside locked period <= " + lockedUntil + ")");
+                continue;
+            }
+            Long payId = ((Number) r.get("id")).longValue();
+            Long docId = ((Number) r.get("document_id")).longValue();
+            boolean isPurchase = "PURCHASE".equalsIgnoreCase(str(r.get("document_type")));
+            Long jeId = null;
+            if (isPurchase) {
+                Map<String, Object> pInfo = jdbc.queryForMap(
+                        "SELECT supplier_id, invoice_no, COALESCE(supplier_name_snapshot, 'Supplier') AS pname FROM purchase_header WHERE id = ?", docId);
+                Integer supId = pInfo.get("supplier_id") instanceof Number n ? n.intValue() : null;
+                jeId = postPurchasePayment(payId, payRef, dt, toBigDecimal(r.get("amount")), str(r.get("payment_mode")), supId, str(pInfo.get("pname")), str(pInfo.get("invoice_no")), safeActor);
+            } else {
+                Map<String, Object> sInfo = jdbc.queryForMap(
+                        "SELECT customer_id, invoice_no, COALESCE(customer_name_snapshot, 'Customer') AS pname FROM sales_header WHERE id = ?", docId);
+                Integer custId = sInfo.get("customer_id") instanceof Number n ? n.intValue() : null;
+                jeId = postPaymentReceipt(payId, payRef, dt, toBigDecimal(r.get("amount")), str(r.get("payment_mode")), custId, str(sInfo.get("pname")), str(sInfo.get("invoice_no")), safeActor);
+            }
+            if (jeId != null) {
+                jdbc.update("UPDATE payment_record SET gl_entry_id = ? WHERE id = ?", jeId, payId);
+            }
+            repaired++;
+            details.add("Posted GL voucher for " + (isPurchase ? "PURCHASE_PAYMENT " : "PAYMENT_RECEIPT ") + payRef);
+        }
+
+        // 5. Re-post missing FINANCE vouchers
+        for (Map<String, Object> r : queryList("""
+                SELECT f.id, COALESCE(f.voucher_no, 'FIN-' || f.id) AS vno, f.voucher_date, f.voucher_type,
+                       f.category, f.account_name, f.payment_mode, f.amount, f.party_id, f.notes,
+                       f.gst_rate, f.gst_amount, f.cgst_amount, f.sgst_amount, f.igst_amount
+                FROM finance_register f
+                WHERE COALESCE(f.amount, 0) > 0
+                  AND NOT EXISTS (SELECT 1 FROM journal_entry je WHERE je.reference_type = 'FINANCE' AND je.reference_id = f.id AND UPPER(COALESCE(je.status,'')) IN ('POSTED','REVERSED'))
+                """)) {
+            LocalDate dt = parseLocalDate(r.get("voucher_date"));
+            String vno = str(r.get("vno"));
+            if (lockedUntil != null && dt != null && !dt.isAfter(lockedUntil)) {
+                failed++;
+                details.add("Skipped FINANCE " + vno + " (dated " + dt + " inside locked period <= " + lockedUntil + ")");
+                continue;
+            }
+            Integer fid = ((Number) r.get("id")).intValue();
+            Integer partyId = r.get("party_id") instanceof Number n ? n.intValue() : null;
+            postFinanceVoucherWithGst(fid, vno, dt, str(r.get("voucher_type")), str(r.get("category")),
+                    str(r.get("account_name")), str(r.get("payment_mode")), toBigDecimal(r.get("amount")),
+                    partyId, str(r.get("notes")), safeActor,
+                    toBigDecimal(r.get("gst_rate")), toBigDecimal(r.get("gst_amount")),
+                    toBigDecimal(r.get("cgst_amount")), toBigDecimal(r.get("sgst_amount")), toBigDecimal(r.get("igst_amount")));
+            repaired++;
+            details.add("Posted GL voucher for FINANCE " + vno);
+        }
+
+        // 6. Re-post missing RETURN_REFUND vouchers (excluding non-cash INVOICE_OFFSET rows)
+        for (Map<String, Object> r : queryList("""
+                SELECT rr.id, rr.return_no, rr.refund_date, rr.amount, COALESCE(rr.rounding_adjustment, 0) AS ro, rr.payment_mode, rr.bank_account,
+                       MAX(r.return_type) AS rtype, MAX(r.party_id) AS party_id, COALESCE(MAX(pm.name), 'Party') AS pname
+                FROM return_refund rr
+                JOIN return_register r ON r.return_no = rr.return_no
+                LEFT JOIN party_master pm ON pm.id = r.party_id
+                WHERE COALESCE(rr.amount, 0) > 0
+                  AND UPPER(COALESCE(rr.refund_type, '')) <> 'INVOICE_OFFSET'
+                  AND UPPER(COALESCE(rr.payment_mode, '')) NOT IN ('CREDIT NOTE', 'DEBIT NOTE')
+                  AND NOT EXISTS (SELECT 1 FROM journal_entry je WHERE je.reference_type = 'RETURN_REFUND' AND je.reference_id = rr.id AND UPPER(COALESCE(je.status,'')) = 'POSTED')
+                  AND NOT EXISTS (
+                      SELECT 1 FROM bank_reconciliation_allocation a
+                      JOIN journal_entry je ON je.reference_type = 'FINANCE' AND je.reference_id = a.finance_entry_id AND UPPER(COALESCE(je.status,'')) = 'POSTED'
+                      WHERE a.payment_record_id = rr.id AND a.reversed_at IS NULL AND UPPER(COALESCE(a.target_type,'')) IN ('SALES_RETURN', 'PURCHASE_RETURN')
+                  )
+                GROUP BY rr.id, rr.return_no, rr.refund_date, rr.amount, rr.rounding_adjustment, rr.payment_mode, rr.bank_account
+                """)) {
+            LocalDate dt = parseLocalDate(r.get("refund_date"));
+            String rno = str(r.get("return_no"));
+            if (lockedUntil != null && dt != null && !dt.isAfter(lockedUntil)) {
+                failed++;
+                details.add("Skipped RETURN_REFUND " + rno + " (dated " + dt + " inside locked period <= " + lockedUntil + ")");
+                continue;
+            }
+            Integer refundId = ((Number) r.get("id")).intValue();
+            boolean isSalesReturn = str(r.get("rtype")).toUpperCase(Locale.ROOT).contains("SALE");
+            Integer partyId = r.get("party_id") instanceof Number n ? n.intValue() : null;
+            postReturnRefundVoucher(refundId, rno, isSalesReturn, dt, toBigDecimal(r.get("amount")),
+                    toBigDecimal(r.get("ro")), str(r.get("payment_mode")), partyId, str(r.get("pname")), safeActor, str(r.get("bank_account")));
+            repaired++;
+            details.add("Posted GL voucher for RETURN_REFUND " + rno);
+        }
+
+        if (repaired > 0) {
+            recordAudit("GENERAL_LEDGER", 1L, "RECONCILE_REPAIR",
+                    "Auto-reconciled " + repaired + " GL entries/balances (" + failed + " skipped)",
+                    List.of(new AuditService.Change("Repaired Items", "0", String.valueOf(repaired))));
+        }
+
+        return new GeneralLedgerDtos.ReconcileRepairResponse(repaired, failed, details, getReconciliationHealth());
+    }
+
+    private static BigDecimal includeAdditionalCharges(BigDecimal baseSubtotal, BigDecimal extraCharges, BigDecimal gst, BigDecimal total) {
+        if (baseSubtotal == null || baseSubtotal.compareTo(BigDecimal.ZERO) <= 0) {
+            return total.subtract(gst).max(BigDecimal.ZERO);
+        }
+        if (extraCharges == null || extraCharges.compareTo(BigDecimal.ZERO) <= 0) {
+            return baseSubtotal;
+        }
+        BigDecimal withoutChargesDiff = total.subtract(baseSubtotal.add(gst)).abs();
+        BigDecimal withChargesDiff = total.subtract(baseSubtotal.add(extraCharges).add(gst)).abs();
+        return withChargesDiff.compareTo(withoutChargesDiff) < 0 ? baseSubtotal.add(extraCharges) : baseSubtotal;
+    }
+
+    private BigDecimal queryDecimal(String sql) {
+        try {
+            BigDecimal val = jdbc.queryForObject(sql, BigDecimal.class);
+            return val != null ? val : BigDecimal.ZERO;
+        } catch (Exception ex) {
+            return BigDecimal.ZERO;
+        }
+    }
+
+    private int queryInt(String sql) {
+        try {
+            Integer val = jdbc.queryForObject(sql, Integer.class);
+            return val != null ? val : 0;
+        } catch (Exception ex) {
+            return 0;
+        }
+    }
+
+    private List<Map<String, Object>> queryList(String sql) {
+        try {
+            return jdbc.queryForList(sql);
+        } catch (Exception ex) {
+            return List.of();
+        }
     }
 
     private BigDecimal sumAccountCurrentBalance(List<String> codes) {

@@ -9,7 +9,11 @@ public final class InsightDtos { private InsightDtos(){}
  public record ReportFilters(List<String> parties,List<String> items,List<String> salespeople){}
  public record PointDto(String label,double value){}
  public record ReportRow(String number,String date,String party,double amount,String status){}
- public record ReportBundle(double sales,double purchase,double profit,double receivables,double stock,long low,long customers,List<PointDto> customerPoints,List<PointDto> itemPoints,List<ReportRow> salesRows,List<ReportRow> purchaseRows,double salesPaid,double payables,double purchasesPaid,long items,long out,long salesCount,long purchaseCount,double averageSale){}
+ public record ReportBundle(double sales,double purchase,double profit,double receivables,double stock,long low,long customers,List<PointDto> customerPoints,List<PointDto> itemPoints,List<ReportRow> salesRows,List<ReportRow> purchaseRows,double salesPaid,double payables,double purchasesPaid,long items,long out,long salesCount,long purchaseCount,double averageSale,double netTaxableSales){
+  public ReportBundle(double sales,double purchase,double profit,double receivables,double stock,long low,long customers,List<PointDto> customerPoints,List<PointDto> itemPoints,List<ReportRow> salesRows,List<ReportRow> purchaseRows,double salesPaid,double payables,double purchasesPaid,long items,long out,long salesCount,long purchaseCount,double averageSale){
+   this(sales,purchase,profit,receivables,stock,low,customers,customerPoints,itemPoints,salesRows,purchaseRows,salesPaid,payables,purchasesPaid,items,out,salesCount,purchaseCount,averageSale,sales);
+  }
+ }
  public record ReminderDto(Long id,String title,String referenceNo,String dueDate,String priority,String notes,String status,String createdBy,String snoozedUntil){}
  public record NotificationCreate(String title,String message,String severity,String category,String targetFxml,String referenceNo,String moduleKey,Long recordId,String actionCode,boolean personal){
   public NotificationCreate(String title,String message,String severity,String category,String targetFxml,String referenceNo,String moduleKey,Long recordId,String actionCode){this(title,message,severity,category,targetFxml,referenceNo,moduleKey,recordId,actionCode,false);}

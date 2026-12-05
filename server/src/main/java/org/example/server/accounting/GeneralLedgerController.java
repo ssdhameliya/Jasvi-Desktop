@@ -123,6 +123,15 @@ public class GeneralLedgerController {
         return service.getReconciliationHealth();
     }
 
+    @PostMapping("/reconcile-missing-gl")
+    public GeneralLedgerDtos.ReconcileRepairResponse reconcileMissingGl() {
+        String role = CurrentUser.require().role();
+        if (!"ADMIN".equalsIgnoreCase(role) && !"SUPER_ADMIN".equalsIgnoreCase(role)) {
+            CurrentUser.requirePermission("GENERAL_LEDGER.POST_JOURNAL", "Auto-post missing GL entries & repair COA balances");
+        }
+        return service.reconcileMissingGlEntries(CurrentUser.require().username());
+    }
+
     @PostMapping("/fiscal-year-close")
     public GeneralLedgerDtos.FiscalYearCloseResponse closeFiscalYear(
             @RequestBody GeneralLedgerDtos.FiscalYearCloseRequest req) {
