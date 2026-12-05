@@ -38,11 +38,21 @@ class WebsiteCatalogStudioContractTest {
         assertTrue(studioSrc.contains("3. Company & Contacts"));
         assertTrue(studioSrc.contains("4. Logo, Identity & Social Links"));
         assertTrue(studioSrc.contains("openItemMasterPicker"));
+        assertTrue(studioSrc.contains("createEmbeddedPanel"));
+        assertTrue(studioSrc.contains("Save & Apply Categories"));
+        assertTrue(studioSrc.contains("lblProdLiveCount"));
+        assertTrue(studioSrc.contains("cmbSlideTheme.getItems().setAll"));
         assertFalse(studioSrc.matches("(?s).*\\.setStyle\\s*\\([^)]*(?:#[0-9A-Fa-f]{6}|-fx-[a-z-]+-color).*"),
                 "WebsiteCatalogStudioDialog must rely on CSS classes instead of inline hex/color styles");
 
+        String settingsFxml = Files.readString(Path.of("src/main/resources/fxml/pages/Settings.fxml"));
+        assertTrue(settingsFxml.contains("fx:id=\"btnTabWebsiteCatalog\""));
+        assertTrue(settingsFxml.contains("#showWebsiteCatalog"));
+
         String itemFxml = Files.readString(Path.of("src/main/resources/fxml/pages/ItemMaster.fxml"));
-        assertTrue(itemFxml.contains("fx:id=\"btnWebsiteCatalog\""));
-        assertTrue(itemFxml.contains("#openWebsiteCatalog"));
+        assertFalse(itemFxml.contains("btnWebsiteCatalog"), "Website Catalog button must be moved out of ItemMaster.fxml");
+
+        String companyFxml = Files.readString(Path.of("src/main/resources/fxml/pages/settings/CompanySettingsPanel.fxml"));
+        assertFalse(companyFxml.contains("btnLaunchShowcaseStudio"), "Duplicate Website Catalog card must be moved out of CompanySettingsPanel.fxml");
     }
 }

@@ -51,9 +51,17 @@ public final class WebsiteCatalogStudioDialog {
     private final ItemService itemService;
 
     private Dialog<ButtonType> dialog;
+    private VBox rootContent;
     private ObjectNode rootNode;
     private boolean dirty = false;
     private boolean syncingUi = false;
+
+    public record EmbeddedStudio(
+            VBox panel,
+            Runnable publishAction,
+            Runnable reloadAction,
+            java.util.function.BooleanSupplier dirtySupplier
+    ) {}
 
     // Header / KPI controls
     private Label lblTargetEnv;
@@ -61,6 +69,11 @@ public final class WebsiteCatalogStudioDialog {
     private Label lblKpiSlides;
     private Label lblKpiMedia;
     private Label lblKpiSync;
+    private Label lblProdLiveCount;
+    private Label lblProdHiddenCount;
+    private Label lblProdCategoryCount;
+    private Label lblSlideLiveCount;
+    private Label lblSlideHiddenCount;
 
     // Tab 1: Products & Categories
     private final ObservableList<ObjectNode> productItems = FXCollections.observableArrayList();
@@ -150,6 +163,13 @@ public final class WebsiteCatalogStudioDialog {
         new WebsiteCatalogStudioDialog(ownerNode, new AdminApiClient(), new ItemService()).open();
     }
 
+    public static EmbeddedStudio createEmbeddedPanel(Node ownerNode) {
+        WebsiteCatalogStudioDialog studio = new WebsiteCatalogStudioDialog(ownerNode, new AdminApiClient(), new ItemService());
+        VBox panel = studio.buildStudioContent(true);
+        studio.loadRemoteShowcaseAsync();
+        return new EmbeddedStudio(panel, studio::publishShowcaseAsync, studio::loadRemoteShowcaseAsync, () -> studio.dirty);
+    }
+
     public static String resolvePublicPreviewUrl() {
         String apiBase = safe(ConfigManager.getDataApiBaseUrl()).toLowerCase(Locale.ROOT);
         if (apiBase.contains("-uat") || apiBase.contains("uat.")) {
@@ -181,17 +201,36 @@ public final class WebsiteCatalogStudioDialog {
         );
         this.dialog = shell.dialog();
 
-        VBox content = new VBox(12);
-        content.setPadding(new Insets(12, 16, 14, 16));
-        content.getChildren().addAll(
-                buildTopActionStrip(),
-                buildKpiStrip(),
-                buildStudioTabPane()
-        );
+        VBox content = buildStudioContent(false);
         shell.host().getChildren().setAll(content);
 
         loadRemoteShowcaseAsync();
         dialog.showAndWait();
+    }
+
+    private VBox buildStudioContent(boolean embedded) {
+        TabPane tabs = buildStudioTabPane();
+        if (embedded) {
+            tabs.setMinHeight(600);
+            tabs.setPrefHeight(660);
+        }
+        VBox content = new VBox(12);
+        content.setPadding(embedded ? new Insets(4, 2, 12, 2) : new Insets(12, 16, 14, 16));
+        content.getStyleClass().add("settings-section-container");
+        content.getChildren().addAll(
+                buildTopActionStrip(),
+                buildKpiStrip(),
+                tabs
+        );
+        this.rootContent = content;
+        return content;
+    }
+
+    private Node dialogHostNode() {
+        if (dialog != null && dialog.getDialogPane() != null) {
+            return dialog.getDialogPane();
+        }
+        return rootContent != null ? rootContent : ownerNode;
     }
 
     private HBox buildTopActionStrip() {
@@ -302,16 +341,30 @@ public final class WebsiteCatalogStudioDialog {
                     setGraphic(null);
                 } else {
                     boolean active = !item.has("active") || item.path("active").asBoolean(true);
-                    Label name = new Label(textOf(item, "name"));
+                    int idx = productItems.indexOf(item) + 1;
+                    Label name = new Label(String.format(Locale.ROOT, "#%02d  %s", Math.max(1, idx), textOf(item, "name")));
                     name.getStyleClass().add("bold-label");
-                    Label sub = new Label(textOf(item, "category") + "  •  " + (active ? "Live" : "Hidden"));
-                    sub.getStyleClass().add(active ? "status-positive" : "muted-text");
-                    setGraphic(new VBox(2, name, sub));
+                    HBox.setHgrow(name, Priority.ALWAYS);
+                    Label statusPill = new Label(active ? "LIVE" : "HIDDEN");
+                    statusPill.getStyleClass().addAll("status-pill", active ? "status-positive" : "status-warning");
+                    HBox topRow = new HBox(8, name, statusPill);
+                    topRow.setAlignment(Pos.CENTER_LEFT);
+                    Label sub = new Label(textOf(item, "category", "valves"));
+                    sub.getStyleClass().add("muted-text");
+                    setGraphic(new VBox(3, topRow, sub));
                     setText(null);
                 }
             }
         });
         lstProducts.getSelectionModel().selectedItemProperty().addListener((obs, o, n) -> selectProduct(n));
+
+        lblProdLiveCount = new Label("0 Live");
+        lblProdLiveCount.getStyleClass().addAll("status-pill", "status-positive");
+        lblProdHiddenCount = new Label("0 Hidden");
+        lblProdHiddenCount.getStyleClass().addAll("status-pill", "status-warning");
+        lblProdCategoryCount = new Label("0 Divisions");
+        lblProdCategoryCount.getStyleClass().addAll("status-pill", "status-info");
+        FlowPane prodCountBar = new FlowPane(6, 6, lblProdLiveCount, lblProdHiddenCount, lblProdCategoryCount);
 
         Button btnUp = actionButton("Up", "previous", "approved-secondary-button", () -> moveSelectedItem(productItems, lstProducts, -1, this::syncProductsArrayFromList));
         Button btnDown = actionButton("Down", "next", "approved-secondary-button", () -> moveSelectedItem(productItems, lstProducts, 1, this::syncProductsArrayFromList));
@@ -320,7 +373,7 @@ public final class WebsiteCatalogStudioDialog {
 
         FlowPane listActions = new FlowPane(6, 6, btnUp, btnDown, btnDel, btnCats);
 
-        VBox leftPane = new VBox(10, searchRow, lstProducts, listActions);
+        VBox leftPane = new VBox(10, searchRow, prodCountBar, lstProducts, listActions);
         leftPane.setPadding(new Insets(12));
         leftPane.getStyleClass().add("approved-card");
         leftPane.setMinWidth(260);
@@ -419,6 +472,12 @@ public final class WebsiteCatalogStudioDialog {
         Button btnSlideDown = actionButton("Down", "next", "approved-secondary-button", () -> moveSelectedItem(slideItems, lstSlides, 1, this::syncSlidesArrayFromList));
         Button btnSlideDel = actionButton("Delete", "delete", "danger-button", this::deleteSelectedSlide);
 
+        lblSlideLiveCount = new Label("0 Live");
+        lblSlideLiveCount.getStyleClass().addAll("status-pill", "status-positive");
+        lblSlideHiddenCount = new Label("0 Hidden");
+        lblSlideHiddenCount.getStyleClass().addAll("status-pill", "status-warning");
+        FlowPane slideCountBar = new FlowPane(6, 6, lblSlideLiveCount, lblSlideHiddenCount);
+
         lstSlides = new ListView<>(slideItems);
         lstSlides.getStyleClass().add("approved-list-view");
         VBox.setVgrow(lstSlides, Priority.ALWAYS);
@@ -430,25 +489,32 @@ public final class WebsiteCatalogStudioDialog {
                     setText(null);
                     setGraphic(null);
                 } else {
-                    Label title = new Label(textOf(item, "tabLabel"));
+                    boolean active = !item.has("active") || item.path("active").asBoolean(true);
+                    int idx = slideItems.indexOf(item) + 1;
+                    Label title = new Label(String.format(Locale.ROOT, "#%02d  %s", Math.max(1, idx), textOf(item, "tabLabel")));
                     title.getStyleClass().add("bold-label");
+                    HBox.setHgrow(title, Priority.ALWAYS);
+                    Label statusPill = new Label(active ? "LIVE" : "HIDDEN");
+                    statusPill.getStyleClass().addAll("status-pill", active ? "status-positive" : "status-warning");
+                    HBox topRow = new HBox(8, title, statusPill);
+                    topRow.setAlignment(Pos.CENTER_LEFT);
                     Label sub = new Label(textOf(item, "title"));
                     sub.getStyleClass().add("muted-text");
-                    setGraphic(new VBox(2, title, sub));
+                    setGraphic(new VBox(3, topRow, sub));
                     setText(null);
                 }
             }
         });
         lstSlides.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> selectSlide(b));
 
-        VBox left = new VBox(10, lstSlides, new FlowPane(6, 6, btnAddSlide, btnSlideUp, btnSlideDown, btnSlideDel));
+        VBox left = new VBox(10, slideCountBar, lstSlides, new FlowPane(6, 6, btnAddSlide, btnSlideUp, btnSlideDown, btnSlideDel));
         left.setPadding(new Insets(12));
         left.getStyleClass().add("approved-card");
         left.setMinWidth(250);
 
         chkSlideActive = new CheckBox("Slide Enabled on Home Showcase");
         txtSlideTabLabel = new TextField();
-        cmbSlideTheme = new ComboBox<>(FXCollections.observableArrayList("valves", "flanges", "fasteners", "gaskets", "hoses"));
+        cmbSlideTheme = new ComboBox<>(FXCollections.observableArrayList(productCategoryIds()));
         cmbSlideTheme.setMaxWidth(Double.MAX_VALUE);
         cmbSlideTheme.getStyleClass().add("approved-input");
         txtSlideChipTop = new TextField();
@@ -715,7 +781,7 @@ public final class WebsiteCatalogStudioDialog {
                     markDirty(false);
                     lblKpiSync.setText("Synced Live");
                     AppDialogService.success(
-                            dialog.getDialogPane(),
+                            dialogHostNode(),
                             "Website Catalog Published",
                             "Live showcase updated on " + describeTargetEnvironment().replace("Target: ", "") + ".\nPublic pages refresh within ~60 seconds."
                     );
@@ -732,7 +798,8 @@ public final class WebsiteCatalogStudioDialog {
         chooser.setTitle("Select Product Photo, CAD Image or Brand Logo");
         chooser.getExtensionFilters().add(
                 new FileChooser.ExtensionFilter("Images (PNG, JPG, WEBP)", "*.png", "*.jpg", "*.jpeg", "*.webp"));
-        Window w = dialog != null && dialog.getDialogPane().getScene() != null ? dialog.getDialogPane().getScene().getWindow() : null;
+        Node host = dialogHostNode();
+        Window w = host != null && host.getScene() != null ? host.getScene().getWindow() : null;
         File chosen = chooser.showOpenDialog(w);
         if (chosen == null) return;
 
@@ -745,7 +812,7 @@ public final class WebsiteCatalogStudioDialog {
                         onUploadedUrl.accept(res.url());
                         markDirty(true);
                         refreshKpis();
-                        AppDialogService.success(dialog.getDialogPane(), "Image Uploaded",
+                        AppDialogService.success(dialogHostNode(), "Image Uploaded",
                                 "Uploaded " + res.fileName() + " to PostgreSQL showcase media storage.\nClick 'Publish Live Now' to make it live on UserView.");
                     }
                 },
@@ -802,12 +869,12 @@ public final class WebsiteCatalogStudioDialog {
         if (!address.isBlank()) txtOfficeAddress.setText(address);
 
         commitSiteConfigFields();
-        AppDialogService.success(dialog.getDialogPane(), "ERP Settings Copied",
+        AppDialogService.success(dialogHostNode(), "ERP Settings Copied",
                 "Loaded available Company Name, Phone, Email, and Address from Jasvi-Desktop Company Settings.");
     }
 
     private void openItemMasterPicker() {
-        OwnedDialog<ButtonType> picker = new OwnedDialog<>(dialog.getDialogPane());
+        OwnedDialog<ButtonType> picker = new OwnedDialog<>(dialogHostNode());
         picker.setTitle("Import Product Specs from ERP Item Master");
         picker.setHeaderText("Select an Item from PostgreSQL item_master to create or pre-fill a Web Catalog Product");
         picker.setResizable(true);
@@ -920,7 +987,7 @@ public final class WebsiteCatalogStudioDialog {
         try {
             Desktop.getDesktop().browse(URI.create(url));
         } catch (Exception ex) {
-            AppDialogService.info(dialog.getDialogPane(), "Website Preview URL", url);
+            AppDialogService.info(dialogHostNode(), "Website Preview URL", url);
         }
     }
 
@@ -1035,7 +1102,9 @@ public final class WebsiteCatalogStudioDialog {
             if (slide == null) return;
             chkSlideActive.setSelected(!slide.has("active") || slide.path("active").asBoolean(true));
             txtSlideTabLabel.setText(textOf(slide, "tabLabel"));
-            cmbSlideTheme.setValue(textOf(slide, "divisionTheme", "valves"));
+            String theme = textOf(slide, "divisionTheme", "valves");
+            if (!cmbSlideTheme.getItems().contains(theme)) cmbSlideTheme.getItems().add(theme);
+            cmbSlideTheme.setValue(theme);
             txtSlideChipTop.setText(textOf(slide, "chipTop"));
             txtSlideChipBottom.setText(textOf(slide, "chipBottom"));
             txtSlideBadge.setText(textOf(slide, "badge"));
@@ -1129,49 +1198,71 @@ public final class WebsiteCatalogStudioDialog {
        NESTED EDITORS: CATEGORIES, GALLERY, BOM / DIMENSIONS
        ========================================================================= */
     private void openCategoriesDialog() {
-        OwnedDialog<ButtonType> dlg = new OwnedDialog<>(dialog.getDialogPane());
+        OwnedDialog<ButtonType> dlg = new OwnedDialog<>(dialogHostNode());
         dlg.setTitle("Manage Catalog Divisions / Categories");
-        dlg.setHeaderText("Add, rename, or remove product divisions shown as tabs on products.html");
+        dlg.setHeaderText("Add, rename, or remove product divisions shown in dropdowns and public products.html tabs");
         DialogPane dp = dlg.getDialogPane();
-        dp.setPrefSize(620, 420);
-        dp.getButtonTypes().add(ButtonType.CLOSE);
+        dp.setPrefSize(660, 460);
+        ButtonType saveApplyBtn = new ButtonType("Save & Apply Categories", ButtonBar.ButtonData.OK_DONE);
+        ButtonType savePublishBtn = new ButtonType("Save & Publish Live Now", ButtonBar.ButtonData.APPLY);
+        dp.getButtonTypes().addAll(saveApplyBtn, savePublishBtn, ButtonType.CANCEL);
 
-        ObservableList<ObjectNode> cats = FXCollections.observableArrayList(asObjectList(rootNode.withArray("categories")));
+        ObservableList<ObjectNode> cats = FXCollections.observableArrayList();
+        for (ObjectNode src : asObjectList(rootNode.withArray("categories"))) {
+            cats.add(src.deepCopy());
+        }
         ListView<ObjectNode> list = new ListView<>(cats);
+        list.getStyleClass().add("approved-list-view");
         list.setCellFactory(lv -> new ListCell<>() {
             @Override
             protected void updateItem(ObjectNode item, boolean empty) {
                 super.updateItem(item, empty);
-                setText(empty || item == null ? null : textOf(item, "id") + "  —  " + textOf(item, "name"));
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    Label title = new Label(textOf(item, "name"));
+                    title.getStyleClass().add("bold-label");
+                    Label idPill = new Label(textOf(item, "id"));
+                    idPill.getStyleClass().addAll("status-pill", "status-info");
+                    HBox rowBox = new HBox(8, idPill, title);
+                    rowBox.setAlignment(Pos.CENTER_LEFT);
+                    setGraphic(rowBox);
+                    setText(null);
+                }
             }
         });
         TextField txtId = new TextField();
         txtId.setPromptText("Division ID (e.g. fittings)");
+        txtId.getStyleClass().add("approved-input");
         TextField txtName = new TextField();
         txtName.setPromptText("Display Label (e.g. Forged Fittings)");
-        Button btnAdd = actionButton("Add / Update", "add", "approved-primary-button", () -> {
-            String id = slugify(txtId.getText());
+        txtName.getStyleClass().add("approved-input");
+        HBox.setHgrow(txtName, Priority.ALWAYS);
+
+        Runnable upsertDraftRow = () -> {
             String name = safe(txtName.getText());
-            if (id.isBlank() || name.isBlank()) return;
+            String rawId = safe(txtId.getText());
+            if (name.isBlank() && rawId.isBlank()) return;
+            String id = rawId.isBlank() ? slugify(name) : slugify(rawId);
+            String finalName = name.isBlank() ? rawId : name;
             ObjectNode match = cats.stream().filter(c -> id.equals(textOf(c, "id"))).findFirst().orElse(null);
             if (match == null) {
                 match = JSON.createObjectNode();
                 match.put("id", id);
                 cats.add(match);
             }
-            match.put("name", name);
-            writeArray(rootNode, "categories", cats);
-            refreshCategoryComboChoices();
+            match.put("name", finalName);
+            txtId.clear();
+            txtName.clear();
             list.refresh();
-            markDirty(true);
-        });
+        };
+
+        Button btnAdd = actionButton("Add / Update Row", "add", "approved-primary-button", upsertDraftRow);
         Button btnRemove = actionButton("Remove", "delete", "danger-button", () -> {
             ObjectNode sel = list.getSelectionModel().getSelectedItem();
             if (sel != null) {
                 cats.remove(sel);
-                writeArray(rootNode, "categories", cats);
-                refreshCategoryComboChoices();
-                markDirty(true);
             }
         });
         list.getSelectionModel().selectedItemProperty().addListener((o, a, n) -> {
@@ -1181,17 +1272,35 @@ public final class WebsiteCatalogStudioDialog {
             }
         });
 
+        Label lblHint = new Label("New divisions automatically appear in both Product Division / Category and Hero Slider Division Theme dropdowns.");
+        lblHint.setWrapText(true);
+        lblHint.getStyleClass().add("settings-field-hint");
+
         HBox row = new HBox(8, txtId, txtName, btnAdd, btnRemove);
-        VBox body = new VBox(10, list, row);
+        row.setAlignment(Pos.CENTER_LEFT);
+        VBox body = new VBox(10, lblHint, list, row);
         body.setPadding(new Insets(12));
         VBox.setVgrow(list, Priority.ALWAYS);
         dp.setContent(body);
-        dlg.showAndWait();
+
+        Optional<ButtonType> result = dlg.showAndWait();
+        if (result.isPresent() && (result.get() == saveApplyBtn || result.get() == savePublishBtn)) {
+            upsertDraftRow.run();
+            writeArray(rootNode, "categories", cats);
+            refreshCategoryComboChoices();
+            markDirty(true);
+            if (result.get() == savePublishBtn) {
+                publishShowcaseAsync();
+            } else {
+                AppDialogService.success(dialogHostNode(), "Categories Saved",
+                        cats.size() + " catalog division(s) updated in all Division dropdowns.\nClick 'Publish Live Now' when ready to push live to UserView.");
+            }
+        }
     }
 
     private void openProductGalleryDialog() {
         if (selectedProduct == null) return;
-        OwnedDialog<ButtonType> dlg = new OwnedDialog<>(dialog.getDialogPane());
+        OwnedDialog<ButtonType> dlg = new OwnedDialog<>(dialogHostNode());
         dlg.setTitle("Photo & CAD Gallery — " + textOf(selectedProduct, "name"));
         DialogPane dp = dlg.getDialogPane();
         dp.setPrefSize(760, 480);
@@ -1266,7 +1375,7 @@ public final class WebsiteCatalogStudioDialog {
 
     private void openProductTechTablesDialog() {
         if (selectedProduct == null) return;
-        OwnedDialog<ButtonType> dlg = new OwnedDialog<>(dialog.getDialogPane());
+        OwnedDialog<ButtonType> dlg = new OwnedDialog<>(dialogHostNode());
         dlg.setTitle("Technical Specs, Standards & BOM — " + textOf(selectedProduct, "name"));
         DialogPane dp = dlg.getDialogPane();
         dp.setPrefSize(860, 560);
@@ -1349,7 +1458,7 @@ public final class WebsiteCatalogStudioDialog {
 
     private void deleteSelectedProduct() {
         if (selectedProduct == null) return;
-        if (AppDialogService.destructive(dialog.getDialogPane(), "Remove Product", "Delete Website Catalog Product?",
+        if (AppDialogService.destructive(dialogHostNode(), "Remove Product", "Delete Website Catalog Product?",
                 "Remove '" + textOf(selectedProduct, "name") + "' from Website Catalog? Click Publish Live Now afterward to update website.", "Remove Product")) {
             productItems.remove(selectedProduct);
             syncProductsArrayFromList();
@@ -1418,12 +1527,27 @@ public final class WebsiteCatalogStudioDialog {
     }
 
     private void refreshCategoryComboChoices() {
-        if (cmbProdCategory == null) return;
-        String current = cmbProdCategory.getValue();
         List<String> ids = productCategoryIds();
         if (ids.isEmpty()) ids = List.of("valves", "flanges", "fasteners", "gaskets", "hoses");
-        cmbProdCategory.getItems().setAll(ids);
-        if (current != null && ids.contains(current)) cmbProdCategory.setValue(current);
+        if (cmbProdCategory != null) {
+            String current = cmbProdCategory.getValue();
+            List<String> prodOptions = new ArrayList<>(ids);
+            if (current != null && !current.isBlank() && !prodOptions.contains(current)) {
+                prodOptions.add(current);
+            }
+            cmbProdCategory.getItems().setAll(prodOptions);
+            if (current != null && !current.isBlank()) cmbProdCategory.setValue(current);
+        }
+        if (cmbSlideTheme != null) {
+            String currentTheme = cmbSlideTheme.getValue();
+            List<String> slideOptions = new ArrayList<>(ids);
+            if (currentTheme != null && !currentTheme.isBlank() && !slideOptions.contains(currentTheme)) {
+                slideOptions.add(currentTheme);
+            }
+            cmbSlideTheme.getItems().setAll(slideOptions);
+            if (currentTheme != null && !currentTheme.isBlank()) cmbSlideTheme.setValue(currentTheme);
+        }
+        refreshKpis();
     }
 
     private List<String> productCategoryIds() {
@@ -1454,12 +1578,21 @@ public final class WebsiteCatalogStudioDialog {
 
     private void refreshKpis() {
         long activeProducts = productItems.stream().filter(p -> !p.has("active") || p.path("active").asBoolean(true)).count();
+        long hiddenProducts = Math.max(0, productItems.size() - activeProducts);
+        long activeSlides = slideItems.stream().filter(s -> !s.has("active") || s.path("active").asBoolean(true)).count();
+        long hiddenSlides = Math.max(0, slideItems.size() - activeSlides);
+        int divisionCount = productCategoryIds().size();
         long mediaCount = productItems.stream().mapToLong(p -> 1 + p.withArray("images").size() + p.withArray("cadImages").size()).sum();
         if (!safe(txtBrandLogoUrl != null ? txtBrandLogoUrl.getText() : "").isBlank()) mediaCount++;
         if (lblKpiProducts != null) lblKpiProducts.setText(activeProducts + " / " + productItems.size());
-        if (lblKpiSlides != null) lblKpiSlides.setText(slideItems.size() + " Slides");
+        if (lblKpiSlides != null) lblKpiSlides.setText(activeSlides + " / " + slideItems.size());
         if (lblKpiMedia != null) lblKpiMedia.setText(mediaCount + " Assets");
         if (lblKpiSync != null) lblKpiSync.setText(dirty ? "Unsaved Draft" : "Synced Live");
+        if (lblProdLiveCount != null) lblProdLiveCount.setText(activeProducts + " Live");
+        if (lblProdHiddenCount != null) lblProdHiddenCount.setText(hiddenProducts + " Hidden");
+        if (lblProdCategoryCount != null) lblProdCategoryCount.setText(divisionCount + (divisionCount == 1 ? " Division" : " Divisions"));
+        if (lblSlideLiveCount != null) lblSlideLiveCount.setText(activeSlides + " Live");
+        if (lblSlideHiddenCount != null) lblSlideHiddenCount.setText(hiddenSlides + " Hidden");
     }
 
     private void updateProductGalleryLabel(ObjectNode prod) {

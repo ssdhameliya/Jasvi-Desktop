@@ -243,6 +243,8 @@ public class SalesController implements ScreenLifecycle {
     private File pendingAttachment;
     private boolean attachmentRemovalPending;
     private boolean viewMode;
+    private Party pendingRequestedCustomer;
+    private Integer pendingRequestedCustomerId;
 
     private SalesLine editingLine = null;
 
@@ -571,7 +573,14 @@ public class SalesController implements ScreenLifecycle {
 
         // The form itself is created immediately. API-backed master data and the
         // next invoice number are loaded away from the JavaFX Application Thread.
+        Party capturedCustomer = CustomerSaleContext.consumeParty();
+        Integer capturedCustomerId = capturedCustomer == null ? CustomerSaleContext.consume() : null;
         newSale();
+        pendingRequestedCustomer = capturedCustomer;
+        pendingRequestedCustomerId = capturedCustomerId;
+        if (pendingRequestedCustomer != null) {
+            selectRequestedCustomer(pendingRequestedCustomer);
+        }
         loadSaleBootstrapAsync();
 
     }
@@ -706,7 +715,12 @@ public class SalesController implements ScreenLifecycle {
                     .ifPresent(this::selectItem);
 
         Sales source = editingSale != null ? editingSale : duplicateSource;
-        Integer requestedCustomerId = source == null ? CustomerSaleContext.consume() : null;
+        Party requestedCustomer = source == null ? pendingRequestedCustomer : null;
+        Integer requestedCustomerId = source == null
+                ? (pendingRequestedCustomerId != null ? pendingRequestedCustomerId : CustomerSaleContext.consume())
+                : null;
+        pendingRequestedCustomer = null;
+        pendingRequestedCustomerId = null;
         if (source == null) {
             selectDefaultPaymentTerms();
             if (!cmbGstType.getItems().isEmpty())
@@ -718,7 +732,10 @@ public class SalesController implements ScreenLifecycle {
             } else if ("Loading...".equals(txtInvoiceNo.getText())) {
                 txtInvoiceNo.clear();
             }
-            if (requestedCustomerId != null) {
+            if (requestedCustomer != null) {
+                selectRequestedCustomer(requestedCustomer);
+                WorkflowFocusManager.initial(txtItemSearch);
+            } else if (requestedCustomerId != null) {
                 Party selectedCustomer = cmbCustomer.getItems().stream()
                         .filter(party -> party.getId() == requestedCustomerId)
                         .findFirst().orElse(null);
@@ -1971,6 +1988,8 @@ public class SalesController implements ScreenLifecycle {
 
     private void newSale() {
 
+        pendingRequestedCustomer = null;
+        pendingRequestedCustomerId = null;
         editingSale = null;
         duplicateSource = null;
 
@@ -2337,11 +2356,26 @@ public class SalesController implements ScreenLifecycle {
     // LOAD SALE FOR EDIT
     // --------------------------------------------------
 
+    private void selectRequestedCustomer(Party customer) {
+        if (customer == null) return;
+        Party matched = cmbCustomer.getItems().stream()
+                .filter(candidate -> candidate.getId() == customer.getId())
+                .findFirst()
+                .orElse(null);
+        if (matched == null) {
+            cmbCustomer.getItems().add(0, customer);
+            matched = customer;
+        }
+        cmbCustomer.setValue(matched);
+    }
+
     public void loadSale(Sales sale) {
 
         System.out.println(
                 "Invoice = " + sale.getInvoiceNo());
 
+        pendingRequestedCustomer = null;
+        pendingRequestedCustomerId = null;
         editingSale = sale;
         duplicateSource = null;
         loadingSaleForEdit = true;
@@ -2480,6 +2514,8 @@ public class SalesController implements ScreenLifecycle {
     public void prepareDuplicate() {
         if (editingSale == null)
             return;
+        pendingRequestedCustomer = null;
+        pendingRequestedCustomerId = null;
         duplicateSource = editingSale;
         editingSale = null;
         if (txtOrderNo != null)

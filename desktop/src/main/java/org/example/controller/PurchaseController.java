@@ -201,6 +201,7 @@ public class PurchaseController implements ScreenLifecycle {
     private boolean updatingSupplierSearch;
 
     private Purchase editingPurchase = null;
+    private Party pendingRequestedSupplier = null;
     private String companyGstin = "";
     private boolean viewMode;
     private final ContextMenu itemSuggestions = new ContextMenu();
@@ -335,9 +336,38 @@ public class PurchaseController implements ScreenLifecycle {
         invoiceCharges.addListener((javafx.collections.ListChangeListener<PurchaseCharge>) change -> { updateChargeManagerSummary(); recalculate(); });
         dpInvoiceDate.valueProperty().addListener((obs, oldDate, newDate) -> updateDueDate());
         cmbPaymentTerms.valueProperty().addListener((obs, oldTerm, newTerm) -> updateDueDate());
-        cmbSupplier.valueProperty().addListener((obs, oldSupplier, supplier) -> { populateSupplierAddress(supplier); suggestGstTypeFromGstin(); });
+        cmbSupplier.valueProperty().addListener((obs, oldSupplier, supplier) -> {
+            if (supplier != null) {
+                supplierSearchDebounce.stop();
+                UiTaskExecutor.cancel("create-purchase-supplier-search");
+                updatingSupplierSearch = true;
+                try {
+                    String display = supplierDisplay(supplier);
+                    if (!display.equals(cmbSupplier.getEditor().getText())) {
+                        cmbSupplier.getEditor().setText(display);
+                    }
+                } finally {
+                    updatingSupplierSearch = false;
+                }
+            } else if (!(cmbSupplier.isEditable() && cmbSupplier.getEditor().isFocused()
+                    && !cmbSupplier.getEditor().getText().isBlank())) {
+                updatingSupplierSearch = true;
+                try {
+                    cmbSupplier.getEditor().clear();
+                } finally {
+                    updatingSupplierSearch = false;
+                }
+            }
+            populateSupplierAddress(supplier);
+            suggestGstTypeFromGstin();
+        });
         Platform.runLater(this::cleanPurchaseActions);
+        Party capturedSupplier = SupplierPurchaseContext.consume();
         resetNewPurchaseForm();
+        pendingRequestedSupplier = capturedSupplier;
+        if (pendingRequestedSupplier != null) {
+            selectPurchaseSupplier(pendingRequestedSupplier);
+        }
         loadPurchaseBootstrapAsync();
         Platform.runLater(() -> {
             if (editingPurchase == null && (txtInvoiceNo.getText() == null || txtInvoiceNo.getText().isBlank())) requestNextPurchaseNoAsync();
@@ -1018,6 +1048,7 @@ public class PurchaseController implements ScreenLifecycle {
     }
 
     private void resetNewPurchaseForm(){
+        pendingRequestedSupplier = null;
         editingPurchase = null;
         attachmentEntries.clear();
         attachmentRemovals.clear();
@@ -1109,8 +1140,16 @@ public class PurchaseController implements ScreenLifecycle {
         allItems.setAll(data.items());
         applyLookupDefaults(data.paymentTerms(), data.transporters(), data.gstTypes(), data.charges());
         if (editingPurchase == null) {
-            Party requestedSupplier = SupplierPurchaseContext.consume();
-            if (requestedSupplier != null) selectPurchaseSupplier(requestedSupplier);
+            Party requestedSupplier = pendingRequestedSupplier != null
+                    ? pendingRequestedSupplier
+                    : SupplierPurchaseContext.consume();
+            pendingRequestedSupplier = null;
+            if (requestedSupplier != null) {
+                selectPurchaseSupplier(requestedSupplier);
+                WorkflowFocusManager.initial(txtItemSearch);
+            } else {
+                WorkflowFocusManager.initial(cmbSupplier);
+            }
             String requestedItemCode=ItemTransactionContext.consumePurchase();
             if(requestedItemCode!=null&&!requestedItemCode.isBlank()) allItems.stream().filter(i->requestedItemCode.equalsIgnoreCase(i.getItemCode())).findFirst().ifPresent(this::selectItem);
         }
@@ -1483,6 +1522,7 @@ public class PurchaseController implements ScreenLifecycle {
 
         }
         editingPurchase = purchase;
+        pendingRequestedSupplier = null;
         attachmentEntries.clear();
         attachmentRemovals.clear();
 

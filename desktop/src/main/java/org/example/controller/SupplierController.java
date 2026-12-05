@@ -25,6 +25,5 @@ public class SupplierController extends PartyMasterController implements ScreenL
     @Override
     public void onScreenHidden() {
         super.onScreenHidden();
-        SupplierPurchaseContext.clear();
     }
 }

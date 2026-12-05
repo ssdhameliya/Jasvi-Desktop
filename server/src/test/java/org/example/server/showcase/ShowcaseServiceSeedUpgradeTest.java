@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.server.authority.ServerResourceService;
 import org.example.server.persistence.JpaNativeRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
@@ -53,5 +54,10 @@ class ShowcaseServiceSeedUpgradeTest {
         JsonNode updated = JSON.readTree(service.reloadFromDatabaseOrClasspath());
         assertEquals(1, updated.path("products").size());
         assertEquals("custom-valve", updated.path("products").get(0).path("slug").asText());
+
+        var saveMethod = ShowcaseService.class.getMethod("saveShowcaseJson", String.class);
+        Transactional tx = saveMethod.getAnnotation(Transactional.class);
+        assertNotNull(tx, "saveShowcaseJson must declare @Transactional so native upsert never fails with No active transaction");
+        assertFalse(tx.readOnly(), "saveShowcaseJson @Transactional must be read-write");
     }
 }

@@ -28,6 +28,5 @@ public class CustomerController extends PartyMasterController implements ScreenL
     @Override
     public void onScreenHidden() {
         super.onScreenHidden();
-        CustomerSaleContext.clear();
     }
 }

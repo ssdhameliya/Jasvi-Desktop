@@ -121,7 +121,7 @@ import java.util.Properties;
  */
 public class SettingsController implements ScreenLifecycle {
     public enum Section {
-        COMPANY, PAYMENT, INVOICE, NOTIFICATIONS, EMAIL, WHATSAPP, SECURITY, WORKSPACE, SHORTCUTS, UPDATES, MODULES
+        COMPANY, PAYMENT, INVOICE, NOTIFICATIONS, EMAIL, WHATSAPP, SECURITY, WORKSPACE, SHORTCUTS, UPDATES, MODULES, WEBSITE_CATALOG
     }
 
     private static volatile Section requestedSection = Section.COMPANY;
@@ -159,7 +159,8 @@ public class SettingsController implements ScreenLifecycle {
     @FXML private Label lblActiveDepartmentBadge;
     private boolean isUpdatingActivityUi = false;
     @FXML private Button btnTabCompany, btnTabPayment, btnTabInvoice, btnTabEmail, btnTabWhatsapp, btnTabNotifications,
-            btnTabSecurity, btnTabWorkspace, btnTabShortcuts, btnTabUpdates, btnTabModules;
+            btnTabSecurity, btnTabWorkspace, btnTabShortcuts, btnTabUpdates, btnTabModules, btnTabWebsiteCatalog;
+    private org.example.util.WebsiteCatalogStudioDialog.EmbeddedStudio embeddedWebsiteCatalog;
     @FXML private VBox panelSecurity, superAdminMfaBox;
     @FXML private TextField txtSessionTimeoutMinutes, txtSessionWarningMinutes;
     @FXML private ComboBox<String> cmbMfaPolicy;
@@ -656,6 +657,15 @@ public class SettingsController implements ScreenLifecycle {
     private VBox ensureSectionLoaded(Section section) {
         VBox cached = loadedPanels.get(section);
         if (cached != null) return cached;
+        if (section == Section.WEBSITE_CATALOG) {
+            embeddedWebsiteCatalog = org.example.util.WebsiteCatalogStudioDialog.createEmbeddedPanel(panelHost);
+            VBox panel = embeddedWebsiteCatalog.panel();
+            org.example.util.ProfessionalUiEnhancer.enhance(panel);
+            loadedPanels.put(section, panel);
+            initializeLoadedSection(section);
+            org.example.util.SettingsFieldImpactDecorator.attach(panel);
+            return panel;
+        }
         String file = switch (section) {
             case COMPANY -> "CompanySettingsPanel.fxml";
             case PAYMENT -> "PaymentSettingsPanel.fxml";
@@ -833,6 +843,7 @@ public class SettingsController implements ScreenLifecycle {
                 loadModulesSettings();
                 readySections.add(section);
             }
+            case WEBSITE_CATALOG -> readySections.add(section);
         }
         updateSectionReadyState();
         PerformanceMonitor.event("controller-phase", "settings-section-loaded | " + section);
@@ -1190,6 +1201,7 @@ public class SettingsController implements ScreenLifecycle {
             case SHORTCUTS -> showShortcuts();
             case UPDATES -> showUpdates();
             case MODULES -> showModules();
+            case WEBSITE_CATALOG -> showWebsiteCatalog();
             case COMPANY -> showCompany();
         }
     }
@@ -1879,10 +1891,10 @@ private record AssetPreviewRequest(
     private void updateCategoryTabStyles() {
         Button[] tabButtons = {btnTabCompany, btnTabPayment, btnTabInvoice, btnTabEmail, btnTabWhatsapp,
                 btnTabNotifications, btnTabSecurity, btnTabWorkspace, btnTabShortcuts, btnTabUpdates,
-                btnTabModules};
+                btnTabModules, btnTabWebsiteCatalog};
         Section[] sections = {Section.COMPANY, Section.PAYMENT, Section.INVOICE, Section.EMAIL, Section.WHATSAPP,
                 Section.NOTIFICATIONS, Section.SECURITY, Section.WORKSPACE, Section.SHORTCUTS, Section.UPDATES,
-                Section.MODULES};
+                Section.MODULES, Section.WEBSITE_CATALOG};
         for (int i = 0; i < tabButtons.length; i++) {
             Button btn = tabButtons[i];
             if (btn == null) continue;
@@ -1899,6 +1911,10 @@ private record AssetPreviewRequest(
 
     private void installSettingsTracker(VBox panel) {
         if (panel == null || panel.getScene() == null) return;
+        if (activeSection == Section.WEBSITE_CATALOG) {
+            trackedSettingsPanel = null;
+            return;
+        }
         trackedSettingsPanel = panel;
         org.example.navigation.UnsavedChangesManager.Tracker tracker = org.example.navigation.UnsavedChangesManager.track(
                 panel, "Settings — " + saveLabel(activeSection));
@@ -1923,6 +1939,7 @@ private record AssetPreviewRequest(
             case SHORTCUTS -> "Save Shortcuts";
             case UPDATES -> "Save Updates";
             case MODULES -> "Save Modules";
+            case WEBSITE_CATALOG -> "Publish Website";
         };
         btnSaveSettings.setText(label);
         btnSaveSettings.setAccessibleText(label);
@@ -1987,6 +2004,7 @@ private record AssetPreviewRequest(
         refreshCloudTelemetry();
     }
     @FXML private void showModules() { selectSection(Section.MODULES, navModules, ensureSectionLoaded(Section.MODULES)); }
+    @FXML private void showWebsiteCatalog() { selectSection(Section.WEBSITE_CATALOG, null, ensureSectionLoaded(Section.WEBSITE_CATALOG)); }
 
 
 
@@ -3138,6 +3156,12 @@ private record AssetPreviewRequest(
     @FXML
     private void save() {
         Section section = activeSection == null ? Section.COMPANY : activeSection;
+        if (section == Section.WEBSITE_CATALOG) {
+            if (embeddedWebsiteCatalog != null) {
+                embeddedWebsiteCatalog.publishAction().run();
+            }
+            return;
+        }
         if (section == Section.WORKSPACE) {
             try {
                 if (!saveValues(section)) return;
@@ -3230,6 +3254,7 @@ private record AssetPreviewRequest(
             case SHORTCUTS -> "Shortcut settings";
             case UPDATES -> "Update settings";
             case MODULES -> "Module activation settings";
+            case WEBSITE_CATALOG -> "Website catalog settings";
         };
     }
 
@@ -3261,6 +3286,7 @@ private record AssetPreviewRequest(
                 case SHORTCUTS -> saveShortcutSettings();
                 case UPDATES -> saveUpdateSettings();
                 case MODULES -> saveModulesSettings();
+                case WEBSITE_CATALOG -> {}
             }
             ConfigManager.save();
         } finally {
@@ -5542,6 +5568,7 @@ private record AssetPreviewRequest(
             case SHORTCUTS -> "SETTINGS_SHORTCUTS";
             case UPDATES -> "SETTINGS_UPDATES";
             case MODULES -> "SETTINGS_MODULES";
+            case WEBSITE_CATALOG -> "SETTINGS_WEBSITE_CATALOG";
         };
         org.example.util.ScreenGuidanceManager.showGuidance(btnSectionGuide != null ? btnSectionGuide : settingsPageHeader, key);
     }
@@ -6160,20 +6187,6 @@ private record AssetPreviewRequest(
                     new OwnedAlert(Alert.AlertType.ERROR, "Failed to dispatch executive briefing:\n\n" + err.getMessage(), ButtonType.OK).showAndWait();
                 }
         );
-    }
-
-
-    @FXML private void previewShowcaseInBrowser() {
-        String url = org.example.util.WebsiteCatalogStudioDialog.resolvePublicPreviewUrl();
-        try {
-            java.awt.Desktop.getDesktop().browse(java.net.URI.create(url));
-        } catch (Exception ex) {
-            new OwnedAlert(Alert.AlertType.INFORMATION, "Showcase preview URL: " + url, ButtonType.OK).showAndWait();
-        }
-    }
-
-    @FXML private void launchShowcaseStudio() {
-        org.example.util.WebsiteCatalogStudioDialog.show(settingsPageHeader);
     }
 
 

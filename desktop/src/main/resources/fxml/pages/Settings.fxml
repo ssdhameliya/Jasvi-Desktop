@@ -111,6 +111,11 @@
                                 <SVGPath content="M4 11h6a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1zm10 0h6a1 1 0 0 0 1-1V4a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1zM4 21h6a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1zm10 0h6a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1z" styleClass="settings-button-icon"/>
                             </graphic>
                         </Button>
+                        <Button fx:id="btnTabWebsiteCatalog" text="Website Catalog" onAction="#showWebsiteCatalog" styleClass="settings-tab-btn,erp-semantic-indigo">
+                            <graphic>
+                                <SVGPath content="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm7.93 9h-3.17a15.3 15.3 0 0 0-1.15-5.02A8.03 8.03 0 0 1 19.93 11zM12 4.04c.83 1.2 1.88 3.55 2.15 6.96H9.85c.27-3.41 1.32-5.76 2.15-6.96zM4.26 14a8.18 8.18 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26zm.81 2h3.17a15.3 15.3 0 0 0 1.15 5.02A8.03 8.03 0 0 1 4.07 15h1zm3.17-10H5.07A8.03 8.03 0 0 1 8.39 5.98 15.3 15.3 0 0 0 7.24 11H4.07a8.03 8.03 0 0 1 4.17-5zM12 19.96c-.83-1.2-1.88-3.55-2.15-6.96h4.3c-.27 3.41-1.32 5.76-2.15 6.96zM14.34 15h3.17a8.03 8.03 0 0 1-4.32 5.02A15.3 15.3 0 0 0 14.34 15zm2.28-2a16.5 16.5 0 0 0 0-4h3.38a8.18 8.18 0 0 1 0 4h-3.38z" styleClass="settings-button-icon"/>
+                            </graphic>
+                        </Button>
                     </HBox>
                 </content>
             </ScrollPane>

@@ -1,10 +1,14 @@
+# What's New in DSE ERP v11.0.96
+
+### Customer -> New Sale & Supplier -> New Purchase Auto-Population Fix (`CustomerSaleContext.java`, `SupplierPurchaseContext.java`, `SalesController.java`, `PurchaseController.java`, `CustomerController.java`, `SupplierController.java`)
+- **Fixed One-Shot Context Wipe During Screen Transition (`CustomerController.java`, `SupplierController.java`, `NavigationManager.java`, `WorkspaceTabManager.java`)**: Removed premature `CustomerSaleContext.clear()` / `SupplierPurchaseContext.clear()` calls inside `onScreenHidden()`, which were clearing the pre-selected Customer and Supplier immediately after `FXMLLoader.load()` before the asynchronous Sale/Purchase bootstrap finished applying them; contexts now clear only if navigation itself is blocked or cancelled.
+- **Synchronous Pre-Selection Capture & Full Party Hydration (`CustomerSaleContext.java`, `SalesController.java`, `PurchaseController.java`, `PartyMasterController.java`)**: Capture `CustomerSaleContext` and `SupplierPurchaseContext` synchronously during `initialize()`, carry full `Party` details so Customers beyond the initial top-40 bootstrap list pre-fill reliably without extra queries, sync `cmbSupplier` editor display text alongside billing/delivery addresses and GSTIN, and preserve clean separation for Edit/Duplicate flows.
+
 # What's New in DSE ERP v11.0.95
 
 ### Dynamic Website Catalog & 4-Tab UserView Studio (`WebsiteCatalogStudioDialog.java`, `AdminApiClient.java`, `ShowcaseService.java`, `ItemMasterController.java`, `SettingsController.java`)
 - **4-Tab Website Showcase & Catalog Publisher (`WebsiteCatalogStudioDialog.java`)**: Added a native JavaFX 25 publisher reachable directly from the `Item Master` toolbar (`Website Catalog`) and `Settings → Company & Profile` (`Launch Website Catalog Studio`), supporting full CRUD + reordering + live/hidden toggles for `Products & Categories`, `Hero 3D Slider`, `Company & Contacts`, and `Logo, Identity & Social Links`.
 - **Direct ERP Item Master & Media Bridge (`ItemService`, `AdminShowcaseController.java`, `BrandingService`)**: Added `Import from Item Master` pre-fill, native PNG/JPG/WEBP product/CAD/logo uploads (`/api/admin/showcase/media`), one-click `Copy from ERP Company Settings` / `Use ERP Invoice Logo`, live UAT/PROD/Local target environment awareness, and automatic schema v2 migration/seeding of all existing live UAT Hydrotest Catalog data in `ShowcaseService.java`.
-
-# What's New in DSE ERP v11.0.95
 
 ### Customer/Supplier Direct Transactions, Active/Inactive Row Actions & Universal Profile-Style Menus (`PartyMasterController.java`, `IconFactory.java`, `ThemeManager.java`, `light-theme.css`, `dark-theme.css`, `app-dialog.css`)
 - **New Sale Under Customer & New Purchase Under Supplier (`PartyMasterController.java`, `CustomerController.java`, `SupplierController.java`, `Customer.fxml`, `Suppliers.fxml`)**: Added **New Sale** in Customer Master (toolbar + row **Actions** menu + right-click context menu, pre-selecting the customer via `CustomerSaleContext`) and **New Purchase** in Supplier Master (toolbar + row **Actions** menu + right-click context menu, pre-selecting the supplier via `SupplierPurchaseContext`), with active-party and permission guards.
