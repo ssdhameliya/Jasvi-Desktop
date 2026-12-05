@@ -9,6 +9,8 @@ import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
+import javafx.scene.control.Tab;
 import javafx.scene.control.TableView;
 import javafx.scene.effect.DropShadow;
 import javafx.scene.layout.*;
@@ -273,6 +275,56 @@ public final class Classy3DLoadingView extends VBox {
         if (dotTimeline != null) {
             dotTimeline.stop();
         }
+    }
+
+    public static void disposeNode(Node node) {
+        if (node instanceof Classy3DLoadingView view) {
+            view.dispose();
+        }
+    }
+
+    public static void finishTableLoading(TableView<?> table, String emptyText) {
+        if (table == null) return;
+        disposeNode(table.getPlaceholder());
+        boolean hasItems = table.getItems() != null && !table.getItems().isEmpty();
+        if (hasItems) {
+            if (table.getPlaceholder() instanceof Classy3DLoadingView) {
+                table.setPlaceholder(null);
+            }
+        } else if (emptyText != null && !emptyText.isBlank()) {
+            table.setPlaceholder(new Label(emptyText));
+        } else if (table.getPlaceholder() instanceof Classy3DLoadingView) {
+            table.setPlaceholder(null);
+        }
+    }
+
+    public static void finishListLoading(ListView<?> list, String emptyText) {
+        if (list == null) return;
+        disposeNode(list.getPlaceholder());
+        boolean hasItems = list.getItems() != null && !list.getItems().isEmpty();
+        if (hasItems) {
+            if (list.getPlaceholder() instanceof Classy3DLoadingView) {
+                list.setPlaceholder(null);
+            }
+        } else if (emptyText != null && !emptyText.isBlank()) {
+            list.setPlaceholder(new Label(emptyText));
+        } else if (list.getPlaceholder() instanceof Classy3DLoadingView) {
+            list.setPlaceholder(null);
+        }
+    }
+
+    public static void replaceTabContent(Tab tab, Node newContent) {
+        if (tab == null) return;
+        disposeNode(tab.getContent());
+        tab.setContent(newContent);
+    }
+
+    public static void replaceHostContent(Pane host, Node... children) {
+        if (host == null) return;
+        for (Node existing : host.getChildren()) {
+            disposeNode(existing);
+        }
+        host.getChildren().setAll(children);
     }
 
     public void dispose() {

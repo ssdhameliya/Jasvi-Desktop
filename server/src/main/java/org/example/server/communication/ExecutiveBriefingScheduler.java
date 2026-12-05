@@ -630,15 +630,15 @@ public class ExecutiveBriefingScheduler {
                     try {
                         mailService.sendBusinessFiles(e, emailSubject, emailPayload, List.of());
                         emailSent++;
-                        recordBriefingEmailAudit(e, true, null);
+                        recordBriefingEmailAudit(e, emailSubject, true, null);
                     } catch (Exception ex) {
                         emailFailed++;
-                        recordBriefingEmailAudit(e, false, ex.getMessage());
+                        recordBriefingEmailAudit(e, emailSubject, false, ex.getMessage());
                         log.warning("Email briefing failed for " + e + ": " + ex.getMessage());
                     }
                 } else {
                     emailFailed++;
-                    recordBriefingEmailAudit(e, false, "SMTP is not configured on server");
+                    recordBriefingEmailAudit(e, emailSubject, false, "SMTP is not configured on server");
                     log.warning("SMTP Mail Service is not configured for briefing email dispatch.");
                 }
             }
@@ -766,14 +766,16 @@ public class ExecutiveBriefingScheduler {
         return String.format(Locale.ROOT, "%s • %s%.1f%% vs prior", countText, sign, pct);
     }
 
-    private void recordBriefingEmailAudit(String recipient, boolean success, String errorMessage) {
+    private void recordBriefingEmailAudit(String recipient, String subject, boolean success, String errorMessage) {
+        String effectiveSubject = (subject == null || subject.isBlank()) ? "Executive Briefing Suite" : subject.trim();
         try {
             requiresNewTx.executeWithoutResult(status -> {
                 jdbc.update("""
                         INSERT INTO communication_log (entity_type, entity_id, channel, recipient, subject, status, error_message, created_by, created_at)
-                        VALUES ('BRIEFING', 0, 'EMAIL', ?, 'Executive Briefing Suite', ?, ?, 'SYSTEM', ?)
+                        VALUES ('BRIEFING', 0, 'EMAIL', ?, ?, ?, ?, 'SYSTEM', ?)
                         """,
                         recipient,
+                        effectiveSubject,
                         success ? "SENT" : "FAILED",
                         errorMessage,
                         BusinessClock.nowUtcText()

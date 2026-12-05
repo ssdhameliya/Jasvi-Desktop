@@ -47,7 +47,7 @@
   <center>
     <HBox spacing="11" styleClass="dse-notification-v3-body">
       <padding><Insets top="2" right="14" bottom="10" left="14"/></padding>
-      <VBox spacing="6" prefWidth="200" minWidth="185" maxWidth="215" styleClass="dse-notification-v3-category-rail">
+      <VBox spacing="6" prefWidth="228" minWidth="212" maxWidth="248" styleClass="dse-notification-v3-category-rail">
         <Label text="FILTERS" styleClass="dse-notification-v3-eyebrow"/>
         <Label text="Categories" styleClass="dse-notification-v3-rail-title"/>
         <ListView fx:id="listNotificationCategories" VBox.vgrow="ALWAYS" styleClass="dse-notification-v3-category-list"/>

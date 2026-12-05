@@ -8,6 +8,7 @@ import javafx.util.StringConverter;
 import org.example.service.CompanyTemplateService;
 import org.example.service.CompanyTemplateService.TemplateOption;
 import org.example.util.AppDialogService;
+import org.example.util.UiTaskExecutor;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,37 +53,74 @@ public class CompanyTemplateLinkDialogController {
     private String companyName = "Jasvi Industries";
     private Runnable onSavedCallback;
 
+    private record LoadedTemplateData(
+            List<TemplateOption> salesPdf,
+            List<TemplateOption> purchasePdf,
+            List<TemplateOption> quotationPdf,
+            List<TemplateOption> returnsPdf,
+            List<TemplateOption> salesExcel,
+            List<TemplateOption> purchaseExcel,
+            List<TemplateOption> quotationExcel,
+            List<TemplateOption> returnsExcel,
+            Map<String, String> currentMappings
+    ) {}
+
     public void init(Long companyId, String companyName, Runnable onSaved) {
         this.companyId = (companyId == null || companyId <= 0) ? 1L : companyId;
         this.companyName = (companyName == null || companyName.isBlank()) ? "Company #" + this.companyId : companyName;
         this.onSavedCallback = onSaved;
 
         lblCompanyTitle.setText("Link Document Templates: " + this.companyName);
+        if (lblKpiPdf != null) lblKpiPdf.setText("Loading...");
+        if (lblKpiExcel != null) lblKpiExcel.setText("Loading...");
+        setActionButtonsDisabled(true);
 
-        // Populate PDF catalogs
-        setupComboBox(cmbSalesPdf, CompanyTemplateService.getPdfCatalog("SALES"), lblSalesPdfDesc);
-        setupComboBox(cmbPurchasePdf, CompanyTemplateService.getPdfCatalog("PURCHASE"), lblPurchasePdfDesc);
-        setupComboBox(cmbQuotationPdf, CompanyTemplateService.getPdfCatalog("QUOTATION"), lblQuotationPdfDesc);
-        setupComboBox(cmbReturnsPdf, CompanyTemplateService.getPdfCatalog("RETURNS"), lblReturnsPdfDesc);
+        long targetCompanyId = this.companyId;
+        UiTaskExecutor.submitLatest(
+                "company-template-link-load-" + targetCompanyId,
+                () -> new LoadedTemplateData(
+                        CompanyTemplateService.getPdfCatalog("SALES"),
+                        CompanyTemplateService.getPdfCatalog("PURCHASE"),
+                        CompanyTemplateService.getPdfCatalog("QUOTATION"),
+                        CompanyTemplateService.getPdfCatalog("RETURNS"),
+                        CompanyTemplateService.getExcelCatalog("SALES"),
+                        CompanyTemplateService.getExcelCatalog("PURCHASE"),
+                        CompanyTemplateService.getExcelCatalog("QUOTATION"),
+                        CompanyTemplateService.getExcelCatalog("RETURNS"),
+                        CompanyTemplateService.getCompanyMappings(targetCompanyId)
+                ),
+                data -> {
+                    setupComboBox(cmbSalesPdf, data.salesPdf(), lblSalesPdfDesc);
+                    setupComboBox(cmbPurchasePdf, data.purchasePdf(), lblPurchasePdfDesc);
+                    setupComboBox(cmbQuotationPdf, data.quotationPdf(), lblQuotationPdfDesc);
+                    setupComboBox(cmbReturnsPdf, data.returnsPdf(), lblReturnsPdfDesc);
 
-        // Populate Excel catalogs (dynamically sourced from Excel Studio)
-        List<TemplateOption> salesExcel = CompanyTemplateService.getExcelCatalog("SALES");
-        List<TemplateOption> purchaseExcel = CompanyTemplateService.getExcelCatalog("PURCHASE");
-        List<TemplateOption> quotationExcel = CompanyTemplateService.getExcelCatalog("QUOTATION");
-        List<TemplateOption> returnsExcel = CompanyTemplateService.getExcelCatalog("RETURNS");
+                    setupComboBox(cmbSalesExcel, data.salesExcel(), lblSalesExcelDesc);
+                    setupComboBox(cmbPurchaseExcel, data.purchaseExcel(), lblPurchaseExcelDesc);
+                    setupComboBox(cmbQuotationExcel, data.quotationExcel(), lblQuotationExcelDesc);
+                    setupComboBox(cmbReturnsExcel, data.returnsExcel(), lblReturnsExcelDesc);
 
-        setupComboBox(cmbSalesExcel, salesExcel, lblSalesExcelDesc);
-        setupComboBox(cmbPurchaseExcel, purchaseExcel, lblPurchaseExcelDesc);
-        setupComboBox(cmbQuotationExcel, quotationExcel, lblQuotationExcelDesc);
-        setupComboBox(cmbReturnsExcel, returnsExcel, lblReturnsExcelDesc);
+                    if (lblKpiExcel != null) {
+                        int activeWorkbooks = (int) data.salesExcel().stream().filter(e -> "Excel Studio".equalsIgnoreCase(e.badge())).count()
+                                + (int) data.returnsExcel().stream().filter(e -> "Excel Studio".equalsIgnoreCase(e.badge())).count();
+                        lblKpiExcel.setText(Math.max(2, activeWorkbooks) + " Active Workbooks");
+                    }
 
-        if (lblKpiExcel != null) {
-            int activeWorkbooks = (int) salesExcel.stream().filter(e -> "Excel Studio".equalsIgnoreCase(e.badge())).count()
-                    + (int) returnsExcel.stream().filter(e -> "Excel Studio".equalsIgnoreCase(e.badge())).count();
-            lblKpiExcel.setText(Math.max(2, activeWorkbooks) + " Active Workbooks");
-        }
+                    applyMappings(data.currentMappings());
+                    setActionButtonsDisabled(false);
+                },
+                err -> {
+                    setActionButtonsDisabled(false);
+                    if (lblKpiPdf != null) lblKpiPdf.setText("Unavailable");
+                    if (lblKpiExcel != null) lblKpiExcel.setText("Unavailable");
+                    AppDialogService.error(btnSave, "Load Failed", "Could not load template mappings: " + err.getMessage());
+                }
+        );
+    }
 
-        loadCurrentMappings();
+    private void setActionButtonsDisabled(boolean disabled) {
+        if (btnSave != null) btnSave.setDisable(disabled);
+        if (btnResetDefaults != null) btnResetDefaults.setDisable(disabled);
     }
 
     private void setupComboBox(ComboBox<TemplateOption> combo, List<TemplateOption> catalog, Label descLabel) {
@@ -141,20 +179,20 @@ public class CompanyTemplateLinkDialogController {
         }
     }
 
-    private void loadCurrentMappings() {
-        Map<String, String> current = CompanyTemplateService.getCompanyMappings(this.companyId);
+    private void applyMappings(Map<String, String> current) {
+        Map<String, String> safeMappings = current == null ? Map.of() : current;
 
         // PDF selections
-        selectByCode(cmbSalesPdf, current.getOrDefault("SALES_PDF", current.getOrDefault("SALES", "Jasvi_Sale")));
-        selectByCode(cmbPurchasePdf, current.getOrDefault("PURCHASE_PDF", current.getOrDefault("PURCHASE", "Jasvi_Purchase")));
-        selectByCode(cmbQuotationPdf, current.getOrDefault("QUOTATION_PDF", current.getOrDefault("QUOTATION", "Jasvi_Quotation")));
-        selectByCode(cmbReturnsPdf, current.getOrDefault("RETURNS_PDF", current.getOrDefault("RETURNS", "Jasvi_Return")));
+        selectByCode(cmbSalesPdf, safeMappings.getOrDefault("SALES_PDF", safeMappings.getOrDefault("SALES", "Jasvi_Sale")));
+        selectByCode(cmbPurchasePdf, safeMappings.getOrDefault("PURCHASE_PDF", safeMappings.getOrDefault("PURCHASE", "Jasvi_Purchase")));
+        selectByCode(cmbQuotationPdf, safeMappings.getOrDefault("QUOTATION_PDF", safeMappings.getOrDefault("QUOTATION", "Jasvi_Quotation")));
+        selectByCode(cmbReturnsPdf, safeMappings.getOrDefault("RETURNS_PDF", safeMappings.getOrDefault("RETURNS", "Jasvi_Return")));
 
         // Excel selections
-        selectByCode(cmbSalesExcel, current.getOrDefault("SALES_EXCEL", "Sale Invoice 1"));
-        selectByCode(cmbPurchaseExcel, current.getOrDefault("PURCHASE_EXCEL", "BuiltIn_Purchase_Excel"));
-        selectByCode(cmbQuotationExcel, current.getOrDefault("QUOTATION_EXCEL", "BuiltIn_Quotation_Excel"));
-        selectByCode(cmbReturnsExcel, current.getOrDefault("RETURNS_EXCEL", "New Purchase Return Excel"));
+        selectByCode(cmbSalesExcel, safeMappings.getOrDefault("SALES_EXCEL", "Sale Invoice 1"));
+        selectByCode(cmbPurchaseExcel, safeMappings.getOrDefault("PURCHASE_EXCEL", "BuiltIn_Purchase_Excel"));
+        selectByCode(cmbQuotationExcel, safeMappings.getOrDefault("QUOTATION_EXCEL", "BuiltIn_Quotation_Excel"));
+        selectByCode(cmbReturnsExcel, safeMappings.getOrDefault("RETURNS_EXCEL", "New Purchase Return Excel"));
 
         if (lblKpiPdf != null && cmbSalesPdf.getValue() != null) {
             lblKpiPdf.setText(cmbSalesPdf.getValue().name());
@@ -214,24 +252,30 @@ public class CompanyTemplateLinkDialogController {
         if (cmbQuotationExcel.getValue() != null) mappings.put("QUOTATION_EXCEL", cmbQuotationExcel.getValue().code());
         if (cmbReturnsExcel.getValue() != null) mappings.put("RETURNS_EXCEL", cmbReturnsExcel.getValue().code());
 
-        btnSave.setDisable(true);
-        try {
-            boolean ok = CompanyTemplateService.saveCompanyMappings(this.companyId, mappings);
-            if (ok) {
-                AppDialogService.info(btnSave, "Templates Linked",
-                        "Document templates successfully linked and isolated for " + this.companyName + ".");
-                if (onSavedCallback != null) {
-                    onSavedCallback.run();
+        setActionButtonsDisabled(true);
+        long targetCompanyId = this.companyId;
+        String targetCompanyName = this.companyName;
+        UiTaskExecutor.submitAction(
+                "company-template-link-save-" + targetCompanyId,
+                () -> CompanyTemplateService.saveCompanyMappings(targetCompanyId, mappings),
+                ok -> {
+                    setActionButtonsDisabled(false);
+                    if (Boolean.TRUE.equals(ok)) {
+                        AppDialogService.info(btnSave, "Templates Linked",
+                                "Document templates successfully linked and isolated for " + targetCompanyName + ".");
+                        if (onSavedCallback != null) {
+                            onSavedCallback.run();
+                        }
+                        closeDialog();
+                    } else {
+                        AppDialogService.error(btnSave, "Save Failed", "Could not persist company template mappings.");
+                    }
+                },
+                ex -> {
+                    setActionButtonsDisabled(false);
+                    AppDialogService.error(btnSave, "Error", "Failed to save: " + ex.getMessage());
                 }
-                closeDialog();
-            } else {
-                AppDialogService.error(btnSave, "Save Failed", "Could not persist company template mappings.");
-            }
-        } catch (Exception ex) {
-            AppDialogService.error(btnSave, "Error", "Failed to save: " + ex.getMessage());
-        } finally {
-            btnSave.setDisable(false);
-        }
+        );
     }
 
     private void closeDialog() {

@@ -9,7 +9,6 @@ import javafx.scene.control.TableRow;
 import javafx.scene.control.TableView;
 import org.example.api.ApiRuntime;
 import org.example.config.ConfigManager;
-import org.example.theme.ThemeManager;
 import org.example.util.SystemDiagnosticsDialog.DiagnosticRow;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -414,47 +413,36 @@ public final class ErpAgentService {
         if (table == null || severityFunction == null) return;
 
         table.setRowFactory(tv -> new TableRow<>() {
+            private DefectSeverity appliedSeverity;
+
             @Override
             protected void updateItem(T item, boolean empty) {
                 super.updateItem(item, empty);
-
-                if (empty || item == null) {
-                    setStyle("");
-                    getStyleClass().removeAll("dse-glass-row-critical", "dse-glass-row-warning", "dse-glass-row-info");
+                DefectSeverity nextSeverity = (empty || item == null) ? null : severityFunction.apply(item);
+                if (nextSeverity == appliedSeverity) {
                     return;
                 }
-
-                DefectSeverity severity = severityFunction.apply(item);
-                boolean isDark = ThemeManager.isDark();
-
-                getStyleClass().removeAll("dse-glass-row-critical", "dse-glass-row-warning", "dse-glass-row-info");
-
-                if (severity == DefectSeverity.CRITICAL) {
-                    getStyleClass().add("dse-glass-row-critical");
-                    if (isDark) {
-                        setStyle("-fx-background-color: rgba(239, 68, 68, 0.16); -fx-border-color: rgba(239, 68, 68, 0.50); -fx-border-width: 0 0 0 3.5;");
-                    } else {
-                        setStyle("-fx-background-color: rgba(254, 226, 226, 0.70); -fx-border-color: #ef4444; -fx-border-width: 0 0 0 3.5;");
-                    }
-                } else if (severity == DefectSeverity.WARNING) {
-                    getStyleClass().add("dse-glass-row-warning");
-                    if (isDark) {
-                        setStyle("-fx-background-color: rgba(245, 158, 11, 0.14); -fx-border-color: rgba(245, 158, 11, 0.50); -fx-border-width: 0 0 0 3.5;");
-                    } else {
-                        setStyle("-fx-background-color: rgba(254, 243, 199, 0.70); -fx-border-color: #f59e0b; -fx-border-width: 0 0 0 3.5;");
-                    }
-                } else if (severity == DefectSeverity.INFO) {
-                    getStyleClass().add("dse-glass-row-info");
-                    if (isDark) {
-                        setStyle("-fx-background-color: rgba(56, 189, 248, 0.08); -fx-border-color: rgba(56, 189, 248, 0.40); -fx-border-width: 0 0 0 3;");
-                    } else {
-                        setStyle("-fx-background-color: rgba(224, 242, 254, 0.60); -fx-border-color: #0284c7; -fx-border-width: 0 0 0 3;");
-                    }
-                } else {
-                    setStyle("");
+                if (appliedSeverity != null) {
+                    getStyleClass().remove(styleClassForSeverity(appliedSeverity));
                 }
+                if (nextSeverity != null) {
+                    String nextClass = styleClassForSeverity(nextSeverity);
+                    if (nextClass != null) {
+                        getStyleClass().add(nextClass);
+                    }
+                }
+                appliedSeverity = nextSeverity;
             }
         });
+    }
+
+    private static String styleClassForSeverity(DefectSeverity severity) {
+        return switch (severity) {
+            case CRITICAL -> "dse-glass-row-critical";
+            case WARNING -> "dse-glass-row-warning";
+            case INFO -> "dse-glass-row-info";
+            case NONE -> null;
+        };
     }
 
     /**

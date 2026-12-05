@@ -37,6 +37,7 @@ public final class OperationalUiSupport {
 
     public static void showEmpty(TableView<?> table, String title, String detail) {
         if (table == null) return;
+        Classy3DLoadingView.disposeNode(table.getPlaceholder());
         Label heading = new Label(nonBlank(title, "No records found"));
         heading.getStyleClass().add("empty-state-title");
         Label description = detail == null || detail.isBlank() ? null : new Label(detail);
@@ -49,6 +50,7 @@ public final class OperationalUiSupport {
 
     public static void showError(TableView<?> table, String title, Throwable failure) {
         if (table == null) return;
+        Classy3DLoadingView.disposeNode(table.getPlaceholder());
         Label heading = new Label(nonBlank(title, "Unable to load records"));
         heading.getStyleClass().add("empty-state-title");
         String message = rootMessage(failure);

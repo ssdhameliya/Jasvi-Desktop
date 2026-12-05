@@ -248,35 +248,51 @@ public class ClientRegistryController implements ScreenLifecycle {
 
         colRemoteUrl.setCellValueFactory(cell -> new SimpleStringProperty(String.valueOf(cell.getValue().getOrDefault("remote_url", ""))));
         colRemoteUrl.setCellFactory(col -> new TableCell<>() {
+            private final Hyperlink link = new Hyperlink();
+            private final Tooltip tooltip = new Tooltip();
+            private String activeUrl;
+            {
+                link.setGraphic(IconFactory.compactIcon("link", 13));
+                link.getStyleClass().add("table-hyperlink");
+                link.setTooltip(tooltip);
+                link.setOnAction(e -> {
+                    if (activeUrl == null || activeUrl.isBlank()) return;
+                    try {
+                        if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
+                            java.awt.Desktop.getDesktop().browse(URI.create(activeUrl));
+                        }
+                    } catch (Exception ex) {
+                        AppDialogService.error(tableClients, "Browser Error", "Could not open URL", ex.getMessage());
+                    }
+                });
+            }
+
             @Override
             protected void updateItem(String url, boolean empty) {
                 super.updateItem(url, empty);
                 if (empty || getTableRow() == null || getTableRow().getItem() == null) {
+                    activeUrl = null;
                     setGraphic(null);
                     setText(null);
                     return;
                 }
                 if (url == null || url.isBlank() || "null".equalsIgnoreCase(url)) {
+                    activeUrl = null;
                     setGraphic(null);
                     setText("⚪ No Tunnel");
                     setContentDisplay(ContentDisplay.TEXT_ONLY);
                     setAlignment(Pos.CENTER);
                     return;
                 }
-                Hyperlink link = new Hyperlink(url);
-                link.setGraphic(IconFactory.compactIcon("link", 13));
-                link.getStyleClass().add("table-hyperlink");
-                link.setTooltip(new Tooltip("Click to test or open remote support endpoint:\n" + url));
-                link.setOnAction(e -> {
-                    try {
-                        if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
-                            java.awt.Desktop.getDesktop().browse(URI.create(url));
-                        }
-                    } catch (Exception ex) {
-                        AppDialogService.error(tableClients, "Browser Error", "Could not open URL", ex.getMessage());
-                    }
-                });
-                setGraphic(link);
+                if (!url.equals(activeUrl)) {
+                    activeUrl = url;
+                    link.setText(url);
+                    tooltip.setText("Click to test or open remote support endpoint:\n" + url);
+                }
+                setText(null);
+                if (getGraphic() != link) {
+                    setGraphic(link);
+                }
                 setContentDisplay(ContentDisplay.GRAPHIC_ONLY);
                 setAlignment(Pos.CENTER_LEFT);
             }

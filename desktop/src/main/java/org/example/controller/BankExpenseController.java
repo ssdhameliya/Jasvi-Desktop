@@ -373,10 +373,33 @@ public class BankExpenseController implements ScreenLifecycle {
         colMatch.setPrefWidth(280);
         colAmount.setCellFactory(c->new TableCell<>() { @Override protected void updateItem(Number n, boolean empty){ super.updateItem(n,empty); getStyleClass().removeAll("erp-value-positive","erp-value-negative"); if(empty||n==null){setText(null);return;} EntryRow row=getTableRow()==null?null:getTableRow().getItem(); setText(money(n.doubleValue())); boolean positive=row!=null && row.rawType.contains("DEPOSIT"); getStyleClass().add(positive ? "erp-value-positive" : "erp-value-negative"); }});
         colMatch.setCellFactory(c->new TableCell<>() {
+            private final HBox dualBox = new HBox(6);
+            private final Hyperlink erpLink = new Hyperlink();
+            private final Hyperlink bankLink = new Hyperlink();
+            private final Tooltip erpTooltip = new Tooltip();
+            private final Tooltip bankTooltip = new Tooltip();
+            private EntryRow currentRow;
+            {
+                dualBox.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
+                erpLink.getStyleClass().addAll("bank-match-link","bank-erp-doc-link");
+                erpLink.setGraphic(IconFactory.compactIcon("link",12));
+                erpLink.setTooltip(erpTooltip);
+                erpLink.setOnAction(e -> { if(currentRow!=null) openLinkedErp(currentRow); });
+                bankLink.getStyleClass().addAll("bank-match-link","bank-voucher-link");
+                bankLink.setGraphic(IconFactory.compactIcon("bank",12));
+                bankLink.setTooltip(bankTooltip);
+                bankLink.setOnAction(e -> { if(currentRow!=null) openBankStatement(currentRow); });
+            }
             @Override protected void updateItem(String text, boolean empty){
-                super.updateItem(text,empty); setText(null); setGraphic(null);
-                if(empty||getIndex()<0||getIndex()>=getTableView().getItems().size())return;
+                super.updateItem(text,empty);
+                if(empty||getIndex()<0||getIndex()>=getTableView().getItems().size()){
+                    currentRow=null;
+                    setText(null);
+                    setGraphic(null);
+                    return;
+                }
                 EntryRow row=getTableView().getItems().get(getIndex());
+                currentRow=row;
                 boolean hasDoc = hasLinkedErp(row) && row.linkedDocumentNo != null && !row.linkedDocumentNo.isBlank();
                 boolean hasBank = row.statementTransactionId != null;
                 String bankRef = !safe(row.statementReference, "").isBlank()
@@ -384,42 +407,66 @@ public class BankExpenseController implements ScreenLifecycle {
                         : (hasBank ? formatBankStatementReference(row.statementTransactionId, parseEntryDate(row.date.get())) : "");
 
                 if(hasDoc && hasBank){
-                    HBox box = new HBox(6);
-                    box.setAlignment(javafx.geometry.Pos.CENTER_LEFT);
-                    Hyperlink erpLink = new Hyperlink(row.linkedDocumentNo);
-                    erpLink.getStyleClass().addAll("bank-match-link","bank-erp-doc-link");
-                    erpLink.setGraphic(IconFactory.compactIcon("link",12));
-                    erpLink.setTooltip(new Tooltip("Open Linked ERP Document: " + row.linkedDocumentNo));
-                    erpLink.setOnAction(e -> openLinkedErp(row));
-
-                    Hyperlink bankLink = new Hyperlink(bankRef);
-                    bankLink.getStyleClass().addAll("bank-match-link","bank-voucher-link");
-                    bankLink.setGraphic(IconFactory.compactIcon("bank",12));
-                    bankLink.setTooltip(new Tooltip("Open Bank Statement Transaction: " + bankRef + " (#" + row.statementTransactionId + ")"));
-                    bankLink.setOnAction(e -> openBankStatement(row));
-
-                    box.getChildren().addAll(erpLink, bankLink);
-                    setGraphic(box);
+                    setText(null);
+                    erpLink.setText(row.linkedDocumentNo);
+                    erpTooltip.setText("Open Linked ERP Document: " + row.linkedDocumentNo);
+                    bankLink.setText(bankRef);
+                    bankTooltip.setText("Open Bank Statement Transaction: " + bankRef + " (#" + row.statementTransactionId + ")");
+                    if(dualBox.getChildren().size()!=2 || dualBox.getChildren().get(0)!=erpLink || dualBox.getChildren().get(1)!=bankLink){
+                        dualBox.getChildren().setAll(erpLink, bankLink);
+                    }
+                    if(getGraphic()!=dualBox) setGraphic(dualBox);
                 } else if(hasDoc){
-                    Hyperlink link = new Hyperlink(row.linkedDocumentNo);
-                    link.getStyleClass().addAll("bank-match-link","bank-erp-doc-link");
-                    link.setGraphic(IconFactory.compactIcon("link",12));
-                    link.setTooltip(new Tooltip("Open Linked ERP Document: " + row.linkedDocumentNo));
-                    link.setOnAction(e -> openLinkedErp(row));
-                    setGraphic(link);
+                    setText(null);
+                    erpLink.setText(row.linkedDocumentNo);
+                    erpTooltip.setText("Open Linked ERP Document: " + row.linkedDocumentNo);
+                    if(getGraphic()!=erpLink) setGraphic(erpLink);
                 } else if(hasBank){
-                    Hyperlink link = new Hyperlink(bankRef);
-                    link.getStyleClass().addAll("bank-match-link","bank-voucher-link");
-                    link.setGraphic(IconFactory.compactIcon("bank",12));
-                    link.setTooltip(new Tooltip("Open Bank Statement Transaction: " + bankRef + " (#" + row.statementTransactionId + ")"));
-                    link.setOnAction(e -> openBankStatement(row));
-                    setGraphic(link);
-                } else if(text != null && !text.isBlank()){
-                    setText(text);
+                    setText(null);
+                    bankLink.setText(bankRef);
+                    bankTooltip.setText("Open Bank Statement Transaction: " + bankRef + " (#" + row.statementTransactionId + ")");
+                    if(getGraphic()!=bankLink) setGraphic(bankLink);
+                } else {
+                    setGraphic(null);
+                    setText(text != null && !text.isBlank() ? text : null);
                 }
             }
         });
-        colType.setCellFactory(c->new TableCell<>() { @Override protected void updateItem(String s, boolean empty){ super.updateItem(s,empty); setText(empty?null:s); setGraphic(null); getStyleClass().removeAll("finance-chip-green","finance-chip-red","finance-chip-purple","finance-chip-blue","finance-chip-orange","finance-chip-teal"); if(!empty&&s!=null){getStyleClass().add(chipStyle(s));String v=s.toLowerCase(Locale.ROOT);String semantic=v.contains("deposit")?"credit":v.contains("withdraw")?"debit":v.contains("travel")||v.contains("transport")?"delivery":v.contains("office")?"notes":v.contains("marketing")||v.contains("maintenance")?"category":"payment";setGraphic(IconFactory.compactIcon(semantic,13));setGraphicTextGap(5);setContentDisplay(ContentDisplay.LEFT);}}});
+        colType.setCellFactory(c->new TableCell<>() {
+            private String activeChipStyle;
+            private String activeSemantic;
+            private javafx.scene.Node cachedIcon;
+            {
+                setGraphicTextGap(5);
+                setContentDisplay(ContentDisplay.LEFT);
+            }
+            @Override protected void updateItem(String s, boolean empty){
+                super.updateItem(s,empty);
+                if(empty||s==null){
+                    setText(null);
+                    setGraphic(null);
+                    if(activeChipStyle!=null){
+                        getStyleClass().remove(activeChipStyle);
+                        activeChipStyle=null;
+                    }
+                    return;
+                }
+                setText(s);
+                String chip = chipStyle(s);
+                if(!chip.equals(activeChipStyle)){
+                    if(activeChipStyle!=null) getStyleClass().remove(activeChipStyle);
+                    getStyleClass().add(chip);
+                    activeChipStyle=chip;
+                }
+                String v=s.toLowerCase(Locale.ROOT);
+                String semantic=v.contains("deposit")?"credit":v.contains("withdraw")?"debit":v.contains("travel")||v.contains("transport")?"delivery":v.contains("office")?"notes":v.contains("marketing")||v.contains("maintenance")?"category":"payment";
+                if(!semantic.equals(activeSemantic)){
+                    activeSemantic=semantic;
+                    cachedIcon=IconFactory.compactIcon(semantic,13);
+                }
+                if(getGraphic()!=cachedIcon) setGraphic(cachedIcon);
+            }
+        });
         colAction.setCellFactory(c->new TableCell<>() {
             private final MenuButton actions=new MenuButton("Actions");
             private EntryRow row;

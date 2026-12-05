@@ -515,9 +515,7 @@ public final class ActivityTimelineDialog {
                         List<AuditTableRow> flattened = flattenEvents(rawEvents, entityType, safeRef);
                         masterList.setAll(flattened);
                         applyFilter.run();
-                        if (masterList.isEmpty()) {
-                            table.setPlaceholder(new Label("No audit trail events recorded for this record."));
-                        }
+                        Classy3DLoadingView.finishTableLoading(table, "No audit trail events recorded for this record.");
                         Platform.runLater(() -> {
                             PopupTableWorkspace.applyAdaptiveInspectionSizing(dialog, owner, Math.max(12, masterList.size()));
                             if (dialog.getDialogPane().getScene() != null && dialog.getDialogPane().getScene().getWindow() instanceof Stage stage) {
@@ -526,7 +524,7 @@ public final class ActivityTimelineDialog {
                         });
                     },
                     err -> {
-                        table.setPlaceholder(new Label("Failed to load audit trail: " + rootMessage(err)));
+                        Classy3DLoadingView.finishTableLoading(table, "Failed to load audit trail: " + rootMessage(err));
                         lblEntriesCount.setText("Error loading audit");
                     });
         };

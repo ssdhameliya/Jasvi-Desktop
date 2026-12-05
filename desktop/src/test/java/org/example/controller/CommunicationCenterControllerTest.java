@@ -90,4 +90,40 @@ class CommunicationCenterControllerTest {
         assertEquals("Original", rows.get(2).attempts.get());
         assertEquals("Original", rows.get(3).attempts.get());
     }
+
+    @Test
+    void buildRowsKeepsScheduledBriefingsSeparateAcrossDaysAndNumbersSameDayRuns() {
+        List<SupportApiClient.CommunicationRow> rawNewestFirst = List.of(
+                new SupportApiClient.CommunicationRow(104, "BRIEFING", 0, "Executive Daily Briefing", "EMAIL",
+                        "ssdhameliya@gmail.com", "Executive Briefing Suite",
+                        "SENT", "", "System Automation", "2026-12-05T01:30:00Z"),
+                new SupportApiClient.CommunicationRow(103, "BRIEFING", 0, "Executive Weekly Summary", "EMAIL",
+                        "ssdhameliya@gmail.com", "Jasvi Creation — Executive Weekly Summary (23 Nov to 29 Nov 2026)",
+                        "SENT", "", "System Automation", "2026-11-29T14:35:00Z"),
+                new SupportApiClient.CommunicationRow(102, "BRIEFING", 0, "Executive Daily Briefing", "EMAIL",
+                        "ssdhameliya@gmail.com", "Executive Briefing Suite",
+                        "SENT", "", "System Automation", "2026-11-29T14:30:00Z"),
+                new SupportApiClient.CommunicationRow(101, "BRIEFING", 0, "Executive Daily Briefing", "EMAIL",
+                        "ssdhameliya@gmail.com", "Executive Briefing Suite",
+                        "SENT", "", "System Automation", "2026-11-29T01:30:00Z"),
+                new SupportApiClient.CommunicationRow(100, "BRIEFING", 0, "Executive Daily Briefing", "EMAIL",
+                        "ssdhameliya@gmail.com", "Executive Briefing Suite",
+                        "SENT", "", "System Automation", "2026-11-23T01:30:00Z")
+        );
+
+        List<CommunicationCenterController.Row> rows = CommunicationCenterController.buildRows(rawNewestFirst);
+
+        assertEquals(5, rows.size());
+        assertEquals("Scheduled", rows.get(0).attempts.get());
+        assertEquals(1, rows.get(0).totalAttempts);
+        assertEquals("Scheduled", rows.get(1).attempts.get());
+        assertEquals(1, rows.get(1).totalAttempts);
+        assertEquals("Run #2 (2/2)", rows.get(2).attempts.get());
+        assertEquals(2, rows.get(2).totalAttempts);
+        assertEquals("Scheduled (1/2)", rows.get(3).attempts.get());
+        assertEquals(2, rows.get(3).totalAttempts);
+        assertEquals("Scheduled", rows.get(4).attempts.get());
+        assertEquals(1, rows.get(4).totalAttempts);
+        assertFalse(CommunicationCenterController.canResend(rows.get(0)));
+    }
 }

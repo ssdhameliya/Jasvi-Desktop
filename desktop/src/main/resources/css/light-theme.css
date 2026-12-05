@@ -13723,8 +13723,16 @@
     -fx-border-radius: 999;
     -fx-background-radius: 999;
 }
-.dse-notification-v3-root .dse-notification-v3-category-list .list-cell:selected .dse-notification-v3-category-name, .dse-notification-v3-root .dse-notification-v3-category-list .list-cell:selected .dse-notification-v3-category-count {
+.dse-notification-v3-root .dse-notification-v3-category-list .list-cell:selected .dse-notification-v3-category-name {
     -fx-text-fill: white;
+}
+.dse-notification-v3-root .dse-notification-v3-category-list .list-cell:selected .dse-notification-v3-category-count {
+    -fx-text-fill: #1e3a8a;
+    -fx-background-color: #ffffff;
+    -fx-border-color: rgba(255, 255, 255, 0.90);
+}
+.dse-notification-v3-root .dse-notification-v3-category-list .list-cell:selected SVGPath {
+    -fx-fill: #ffffff;
 }
 .dse-notification-v3-root .dse-notification-v3-list-toolbar {
     -fx-padding: 2 4 6 4;
@@ -23006,6 +23014,34 @@
     -fx-font-size: 12px;
     -fx-font-weight: 600;
     -fx-text-fill: #1d4ed8;
+}
+
+/* System Diagnostics & Defect Severity CSS Rows (Zero Inline Scroll Cascade) */
+.diagnostic-component-cell {
+    -fx-font-weight: bold;
+}
+.table-row-cell.dse-glass-row-critical {
+    -fx-background-color: rgba(254, 226, 226, 0.70);
+    -fx-border-color: #ef4444;
+    -fx-border-width: 0 0 0 3.5;
+}
+.table-row-cell.dse-glass-row-warning {
+    -fx-background-color: rgba(254, 243, 199, 0.70);
+    -fx-border-color: #f59e0b;
+    -fx-border-width: 0 0 0 3.5;
+}
+.table-row-cell.dse-glass-row-info {
+    -fx-background-color: rgba(224, 242, 254, 0.60);
+    -fx-border-color: #0284c7;
+    -fx-border-width: 0 0 0 3;
+}
+.dse-sw-pipeline .dse-notification-v3-category-rail,
+.dse-sw-pipeline .dse-notification-v3-list-shell,
+.dse-sw-pipeline .dse-notification-v3-detail,
+.dse-sw-pipeline .dse-notification-v3-list .list-cell:selected,
+.dse-sw-pipeline .dse-notification-v3-category-list .list-cell:selected,
+.dse-sw-pipeline .standard-kpi-card {
+    -fx-effect: null;
 }
 
 
