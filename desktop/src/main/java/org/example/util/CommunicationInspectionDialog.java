@@ -196,7 +196,13 @@ public final class CommunicationInspectionDialog {
         detailGrid.setAlignment(Pos.TOP_LEFT);
 
         // 4. Attempt History Timeline
-        Label lblTimelineHeading = new Label("DELIVERY ATTEMPT TIMELINE FOR THIS DOCUMENT (" + (relatedAttempts == null ? 1 : relatedAttempts.size()) + ")");
+        boolean isBriefing = "BRIEFING".equalsIgnoreCase(safe(entry.entityType()));
+        String timelineHeadingPrefix = isBriefing
+                ? "DELIVERY TIMELINE FOR THIS BRIEFING DATE"
+                : (entry.entityId() <= 0
+                        ? "DELIVERY TIMELINE FOR THIS DISPATCH DATE"
+                        : "DELIVERY ATTEMPT TIMELINE FOR THIS DOCUMENT");
+        Label lblTimelineHeading = new Label(timelineHeadingPrefix + " (" + (relatedAttempts == null ? 1 : relatedAttempts.size()) + ")");
         lblTimelineHeading.getStyleClass().addAll("comm-section-heading", "comm-heading-blue");
         lblTimelineHeading.setGraphic(IconFactory.compactIcon("history", 15));
 

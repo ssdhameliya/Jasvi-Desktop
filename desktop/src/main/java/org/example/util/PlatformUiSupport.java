@@ -55,6 +55,9 @@ public final class PlatformUiSupport {
         if (scene == null || scene.getRoot() == null) return;
         Node root = scene.getRoot();
         addOnce(root, isMac() ? "platform-macos" : isWindows() ? "platform-windows" : "platform-other");
+        if (Auth3dMotionSupport.isSoftwarePipeline()) {
+            addOnce(root, "dse-sw-pipeline");
+        }
 
         if (!Boolean.TRUE.equals(scene.getProperties().putIfAbsent("dse.responsive.installed", Boolean.TRUE))) {
             ChangeListener<Number> listener = (observable, oldValue, newValue) -> updateSizeClasses(scene);

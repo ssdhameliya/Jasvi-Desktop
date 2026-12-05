@@ -53,6 +53,9 @@ public final class SystemDiagnosticsDialog {
     private static final Pattern LEGACY_SERVER_LOG_PATTERN = Pattern.compile(
             "^(\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:?\\d{2})?)\\s+\\[(.*?)\\]\\s+(\\w+)\\s+([\\w\\.]+)\\s+-\\s+(.*)$"
     );
+    private static final Pattern COLUMN_DOES_NOT_EXIST_PATTERN = Pattern.compile(
+            "column\\s+([A-Za-z0-9_.]+)\\s+does not exist", Pattern.CASE_INSENSITIVE);
+    private static final long TAIL_READ_MAX_BYTES = 2L * 1024L * 1024L;
 
     public record DiagnosticRow(
             long id,
@@ -177,14 +180,16 @@ public final class SystemDiagnosticsDialog {
 
         DatePicker dpFrom = DatePickerFormatter.attach(new DatePicker(LocalDate.now().minusWeeks(1)));
         dpFrom.getStyleClass().addAll("approved-date-picker", "audit-category-combo");
-        dpFrom.setPrefWidth(125);
+        dpFrom.setPrefWidth(152);
+        dpFrom.setMinWidth(148);
 
         Label lblTo = new Label("to");
         lblTo.getStyleClass().add("settings-page-description");
 
         DatePicker dpTo = DatePickerFormatter.attach(new DatePicker(LocalDate.now()));
         dpTo.getStyleClass().addAll("approved-date-picker", "audit-category-combo");
-        dpTo.setPrefWidth(125);
+        dpTo.setPrefWidth(152);
+        dpTo.setMinWidth(148);
 
         Button btnResetDates = new Button("Reset");
         btnResetDates.setGraphic(IconFactory.compactIcon("reset", 12));
@@ -265,7 +270,9 @@ public final class SystemDiagnosticsDialog {
 
         TableView<DiagnosticRow> table = new TableView<>();
         table.getStyleClass().addAll("approved-table", "erp-table-standard", "diagnostics-table");
-        table.setPlaceholder(Classy3DLoadingView.createTableSkeleton("Loading System Diagnostic Ledger…", "Fetching real-time error logs, stack traces, and background events…"));
+        Label emptyPlaceholder = new Label("No system logs or diagnostic events found.");
+        emptyPlaceholder.getStyleClass().add("erp-table-empty-placeholder");
+        table.setPlaceholder(emptyPlaceholder);
         table.setFixedCellSize(38.0);
         table.getProperties().put("erp-keep-selection", true);
 
@@ -331,20 +338,31 @@ public final class SystemDiagnosticsDialog {
         colLevel.setMinWidth(75);
         colLevel.setCellValueFactory(v -> new ReadOnlyStringWrapper(v.getValue().level()));
         colLevel.setCellFactory(col -> new TableCell<>() {
+            private final Label badge = new Label();
+            private final Node errIcon = IconFactory.compactIcon("error", 12);
+            private final Node warnIcon = IconFactory.compactIcon("reminder", 12);
+            private final Node okIcon = IconFactory.compactIcon("complete", 12);
+            private String currentLevel;
+            {
+                badge.setGraphicTextGap(4);
+                setAlignment(Pos.CENTER);
+            }
             @Override protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
                     setGraphic(null);
+                    currentLevel = null;
                     return;
                 }
-                Label badge = new Label(item);
-                badge.getStyleClass().addAll("status-pill",
-                        "ERROR".equalsIgnoreCase(item) ? "pill-danger" : "WARN".equalsIgnoreCase(item) ? "pill-warning" : "pill-success");
-                badge.setGraphic(IconFactory.compactIcon("ERROR".equalsIgnoreCase(item) ? "error" : "WARN".equalsIgnoreCase(item) ? "reminder" : "complete", 12));
-                badge.setGraphicTextGap(4);
+                if (!item.equalsIgnoreCase(currentLevel)) {
+                    currentLevel = item;
+                    badge.setText(item);
+                    badge.getStyleClass().setAll("status-pill",
+                            "ERROR".equalsIgnoreCase(item) ? "pill-danger" : "WARN".equalsIgnoreCase(item) ? "pill-warning" : "pill-success");
+                    badge.setGraphic("ERROR".equalsIgnoreCase(item) ? errIcon : "WARN".equalsIgnoreCase(item) ? warnIcon : okIcon);
+                }
                 setGraphic(badge);
-                setAlignment(Pos.CENTER);
                 setText(null);
             }
         });
@@ -356,19 +374,30 @@ public final class SystemDiagnosticsDialog {
         colSource.setMinWidth(85);
         colSource.setCellValueFactory(v -> new ReadOnlyStringWrapper(v.getValue().source()));
         colSource.setCellFactory(col -> new TableCell<>() {
+            private final Label badge = new Label();
+            private final Node serverIcon = IconFactory.compactIcon("database", 12);
+            private final Node clientIcon = IconFactory.compactIcon("storage", 12);
+            private String currentSource;
+            {
+                badge.setGraphicTextGap(4);
+                setAlignment(Pos.CENTER);
+            }
             @Override protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
                     setGraphic(null);
+                    currentSource = null;
                     return;
                 }
-                Label badge = new Label(item);
-                badge.getStyleClass().addAll("status-pill", "SERVER".equalsIgnoreCase(item) ? "pill-primary" : "pill-neutral");
-                badge.setGraphic(IconFactory.compactIcon("SERVER".equalsIgnoreCase(item) ? "database" : "storage", 12));
-                badge.setGraphicTextGap(4);
+                if (!item.equalsIgnoreCase(currentSource)) {
+                    currentSource = item;
+                    boolean server = "SERVER".equalsIgnoreCase(item);
+                    badge.setText(item);
+                    badge.getStyleClass().setAll("status-pill", server ? "pill-primary" : "pill-neutral");
+                    badge.setGraphic(server ? serverIcon : clientIcon);
+                }
                 setGraphic(badge);
-                setAlignment(Pos.CENTER);
                 setText(null);
             }
         });
@@ -380,6 +409,10 @@ public final class SystemDiagnosticsDialog {
         colComp.setMinWidth(150);
         colComp.setCellValueFactory(v -> new ReadOnlyStringWrapper(v.getValue().component()));
         colComp.setCellFactory(col -> new TableCell<>() {
+            {
+                getStyleClass().add("diagnostic-component-cell");
+                setAlignment(Pos.CENTER_LEFT);
+            }
             @Override protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
@@ -388,8 +421,6 @@ public final class SystemDiagnosticsDialog {
                     return;
                 }
                 setText(item);
-                setAlignment(Pos.CENTER_LEFT);
-                setStyle("-fx-font-weight: bold;");
             }
         });
         IconFactory.applyTableHeaderIcon(colComp, "category");
@@ -400,25 +431,29 @@ public final class SystemDiagnosticsDialog {
         colTitle.setMinWidth(180);
         colTitle.setCellValueFactory(v -> new ReadOnlyStringWrapper(v.getValue().friendlyTitle()));
         colTitle.setCellFactory(col -> new TableCell<>() {
+            private String activeLevelClass;
+            {
+                setAlignment(Pos.CENTER_LEFT);
+            }
             @Override protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
                     setText(null);
                     setGraphic(null);
+                    if (activeLevelClass != null) {
+                        getStyleClass().remove(activeLevelClass);
+                        activeLevelClass = null;
+                    }
                     return;
                 }
                 setText(item);
-                setAlignment(Pos.CENTER_LEFT);
-                getStyleClass().removeAll("diagnostic-level-error", "diagnostic-level-warn", "diagnostic-level-info");
-                if (getTableRow() != null && getTableRow().getItem() != null) {
-                    String lvl = getTableRow().getItem().level();
-                    if ("ERROR".equalsIgnoreCase(lvl)) {
-                        getStyleClass().add("diagnostic-level-error");
-                    } else if ("WARN".equalsIgnoreCase(lvl)) {
-                        getStyleClass().add("diagnostic-level-warn");
-                    } else {
-                        getStyleClass().add("diagnostic-level-info");
-                    }
+                String lvl = getTableRow() != null && getTableRow().getItem() != null ? getTableRow().getItem().level() : "";
+                String nextClass = "ERROR".equalsIgnoreCase(lvl) ? "diagnostic-level-error"
+                        : "WARN".equalsIgnoreCase(lvl) ? "diagnostic-level-warn" : "diagnostic-level-info";
+                if (!nextClass.equals(activeLevelClass)) {
+                    if (activeLevelClass != null) getStyleClass().remove(activeLevelClass);
+                    getStyleClass().add(nextClass);
+                    activeLevelClass = nextClass;
                 }
             }
         });
@@ -456,6 +491,11 @@ public final class SystemDiagnosticsDialog {
         colUser.setMinWidth(85);
         colUser.setCellValueFactory(v -> new ReadOnlyStringWrapper(v.getValue().user()));
         colUser.setCellFactory(col -> new TableCell<>() {
+            private final Label uLbl = new Label("", IconFactory.compactIcon("user", 12));
+            {
+                uLbl.getStyleClass().add("audit-user-label");
+                setAlignment(Pos.CENTER_LEFT);
+            }
             @Override protected void updateItem(String item, boolean empty) {
                 super.updateItem(item, empty);
                 if (empty || item == null) {
@@ -463,10 +503,8 @@ public final class SystemDiagnosticsDialog {
                     setGraphic(null);
                     return;
                 }
-                Label uLbl = new Label(item.isBlank() ? "SYSTEM" : item, IconFactory.compactIcon("user", 12));
-                uLbl.getStyleClass().add("audit-user-label");
+                uLbl.setText(item.isBlank() ? "SYSTEM" : item);
                 setGraphic(uLbl);
-                setAlignment(Pos.CENTER_LEFT);
                 setText(null);
             }
         });
@@ -626,15 +664,23 @@ public final class SystemDiagnosticsDialog {
         dpFrom.valueProperty().addListener((obs, o, n) -> filterDebounce.playFromStart());
         dpTo.valueProperty().addListener((obs, o, n) -> filterDebounce.playFromStart());
 
+        Runnable disposeLoadingPlaceholder = () -> {
+            if (table.getPlaceholder() instanceof Classy3DLoadingView skeleton) {
+                skeleton.dispose();
+            }
+            table.setPlaceholder(emptyPlaceholder);
+        };
+
         Runnable loadData = () -> {
-            table.setPlaceholder(Classy3DLoadingView.createTableSkeleton("Loading System Diagnostic Ledger…", "Fetching real-time error logs, stack traces, and background events…"));
+            if (masterList.isEmpty()) {
+                table.setPlaceholder(Classy3DLoadingView.createTableSkeleton("Loading System Diagnostic Ledger…", "Fetching real-time error logs, stack traces, and background events…"));
+            }
             UiTaskExecutor.submitAction("load-system-diagnostics", () -> fetchCombinedLogs(500), rows -> {
+                disposeLoadingPlaceholder.run();
                 masterList.setAll(rows);
                 applyFilter.run();
-                if (rows.isEmpty()) {
-                    table.setPlaceholder(new Label("No system logs or diagnostic events found."));
-                }
             }, ex -> {
+                disposeLoadingPlaceholder.run();
                 table.setPlaceholder(new Label("Diagnostic logs could not be loaded: " + ex.getMessage()));
                 AppDialogService.error(pane, "Failed to load logs", ex.getMessage());
             });
@@ -884,9 +930,8 @@ public final class SystemDiagnosticsDialog {
             }
 
             if (Files.exists(desktopLogFile)) {
-                List<String> lines = Files.readAllLines(desktopLogFile, StandardCharsets.UTF_8);
-                int start = Math.max(0, lines.size() - Math.max(maxLimit * 10, 5000));
-                for (int i = lines.size() - 1; i >= start && rows.size() < maxLimit; i--) {
+                List<String> lines = readTailLines(desktopLogFile, Math.max(maxLimit * 10, 5000));
+                for (int i = lines.size() - 1; i >= 0 && rows.size() < maxLimit; i--) {
                     String line = lines.get(i).trim();
                     if (line.isBlank() || !line.startsWith("{")) continue;
                     try {
@@ -989,10 +1034,9 @@ public final class SystemDiagnosticsDialog {
                         : Path.of("D:", "DSE Production", "Logs", "Server", "dse-erp-server.log");
 
                 if (Files.exists(serverLogFile)) {
-                    List<String> sLines = Files.readAllLines(serverLogFile, StandardCharsets.UTF_8);
-                    int sStart = Math.max(0, sLines.size() - Math.max(maxLimit * 10, 10000));
+                    List<String> sLines = readTailLines(serverLogFile, Math.max(maxLimit * 10, 10000));
                     List<String> traceBuffer = new ArrayList<>();
-                    for (int i = sLines.size() - 1; i >= sStart; i--) {
+                    for (int i = sLines.size() - 1; i >= 0; i--) {
                         String sLine = sLines.get(i).trim();
                         if (sLine.isBlank()) continue;
 
@@ -1297,9 +1341,34 @@ public final class SystemDiagnosticsDialog {
 
     private static String extractColumnName(String detail, String failure) {
         String comb = detail + " " + failure;
-        java.util.regex.Pattern p = java.util.regex.Pattern.compile("column\\s+([A-Za-z0-9_.]+)\\s+does not exist", java.util.regex.Pattern.CASE_INSENSITIVE);
-        java.util.regex.Matcher m = p.matcher(comb);
-        if (m.find()) return m.group(1);
-        return "";
+        Matcher m = COLUMN_DOES_NOT_EXIST_PATTERN.matcher(comb);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /** Reads up to {@code maxLines} trailing lines from the tail of a log file without loading the full archive into memory. */
+    private static List<String> readTailLines(Path path, int maxLines) throws IOException {
+        long size = Files.size(path);
+        if (size <= 0) return List.of();
+        long startPos = Math.max(0L, size - TAIL_READ_MAX_BYTES);
+        byte[] bytes;
+        try (var channel = Files.newByteChannel(path, java.nio.file.StandardOpenOption.READ)) {
+            channel.position(startPos);
+            int toRead = (int) (size - startPos);
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(toRead);
+            while (buffer.hasRemaining()) {
+                if (channel.read(buffer) < 0) break;
+            }
+            bytes = java.util.Arrays.copyOf(buffer.array(), buffer.position());
+        }
+        String text = new String(bytes, StandardCharsets.UTF_8);
+        if (startPos > 0) {
+            int firstNewline = text.indexOf('\n');
+            if (firstNewline >= 0 && firstNewline + 1 < text.length()) {
+                text = text.substring(firstNewline + 1);
+            }
+        }
+        String[] split = text.split("\\R");
+        int startIdx = Math.max(0, split.length - maxLines);
+        return List.of(java.util.Arrays.copyOfRange(split, startIdx, split.length));
     }
 }

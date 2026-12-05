@@ -219,7 +219,7 @@ public final class CreditDebitNoteInspectionDialog {
         HBox actionDock = buildActionDock(details, isCreditNote, dialog, onUpdated, onReissue);
 
         VBox contentBox = DocumentInspectionScaffold.assembleContent(headerHero, metricStrip, tabPane, actionDock);
-        host.getChildren().setAll(contentBox);
+        Classy3DLoadingView.replaceHostContent(host, contentBox);
     }
 
     private static HBox buildHeaderHero(NoteFullDetails details, boolean isCreditNote, Dialog<?> dialog) {

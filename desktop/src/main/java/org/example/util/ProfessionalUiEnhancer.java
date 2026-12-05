@@ -1052,7 +1052,16 @@ public final class ProfessionalUiEnhancer {
 
             UiTaskExecutor.busyProperty().addListener((obs, wasBusy, isBusy) -> {
                 Platform.runLater(() -> {
-                    if (table.getItems() == null || table.getItems().isEmpty()) {
+                    boolean hasItems = table.getItems() != null && !table.getItems().isEmpty();
+                    if (hasItems) {
+                        skeleton.stop();
+                        if (table.getPlaceholder() == skeleton) {
+                            table.setPlaceholder(null);
+                        }
+                    } else {
+                        if (!Boolean.TRUE.equals(isBusy)) {
+                            skeleton.stop();
+                        }
                         table.setPlaceholder(Boolean.TRUE.equals(isBusy) ? skeleton : emptyPlaceholder);
                     }
                 });

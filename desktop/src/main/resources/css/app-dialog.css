@@ -976,7 +976,13 @@
 .dse-theme-light.erp-document-inspection-dialog .dse-dialog-shell {
     -fx-background-color: #ffffff;
     -fx-border-color: #cbd5e1;
-    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.20), 32, 0.15, 0, 10);
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.16), 12, 0.12, 0, 4);
+}
+.dse-theme-dark .erp-document-inspection-dialog .dse-dialog-shell,
+.dse-theme-dark.erp-document-inspection-dialog .dse-dialog-shell {
+    -fx-background-color: #0d1527;
+    -fx-border-color: rgba(148, 163, 184, 0.24);
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 14, 0.12, 0, 4);
 }
 
 .erp-document-inspection-dialog > .button-bar {
@@ -2451,4 +2457,15 @@
 .dse-theme-dark .comm-kicker-email { -fx-text-fill: #60a5fa; -fx-font-size: 10.5px; -fx-font-weight: 800; }
 .dse-theme-light .comm-kicker-whatsapp { -fx-text-fill: #15803d; -fx-font-size: 10.5px; -fx-font-weight: 800; }
 .dse-theme-dark .comm-kicker-whatsapp { -fx-text-fill: #4ade80; -fx-font-size: 10.5px; -fx-font-weight: 800; }
+
+/* Software-pipeline acceleration: eliminate large transparent Gaussian blur passes over scrollable dialogs */
+.dse-sw-pipeline .dse-dialog-shell,
+.dse-sw-pipeline.dse-dialog-pane .dse-dialog-shell,
+.dse-sw-pipeline .erp-document-inspection-dialog .dse-dialog-shell,
+.dse-sw-pipeline.erp-document-inspection-dialog .dse-dialog-shell,
+.dse-sw-pipeline .document-inspection-host,
+.dse-sw-pipeline .glass-card,
+.dse-sw-pipeline .skeleton-3d-card {
+    -fx-effect: null;
+}
 

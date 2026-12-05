@@ -104,7 +104,7 @@ public final class ReturnDocumentInspectionDialog {
         actions.getChildren().addAll(btnRetry, btnClose);
         errorBox.getChildren().addAll(icon, lblTitle, lblDoc, lblMsg, actions);
 
-        shell.host().getChildren().setAll(errorBox);
+        Classy3DLoadingView.replaceHostContent(shell.host(), errorBox);
     }
 
     private static void renderContent(Dialog<?> dialog, StackPane host, ReturnApiClient.Details currentDetails, boolean isSalesReturn, ReturnApiClient api, SupportApiClient support, Runnable onUpdated) {
@@ -141,7 +141,7 @@ public final class ReturnDocumentInspectionDialog {
         HBox actionDock = buildActionDock(currentDetails, isSalesReturn, dialog, host, api, support, onUpdated);
 
         VBox contentBox = DocumentInspectionScaffold.assembleContent(headerHero, metricStrip, tabPane, actionDock);
-        host.getChildren().setAll(contentBox);
+        Classy3DLoadingView.replaceHostContent(host, contentBox);
     }
 
     private static HBox buildHeaderHero(ReturnApiClient.Details details, boolean isSales, Dialog<?> dialog) {

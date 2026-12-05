@@ -1,5 +1,6 @@
 package org.example.bank;
 
+import javafx.animation.PauseTransition;
 import javafx.beans.property.SimpleStringProperty;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
@@ -8,6 +9,7 @@ import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.stage.Stage;
+import javafx.util.Duration;
 import org.example.api.bank.BankStatementApiClient;
 import org.example.util.*;
 
@@ -186,7 +188,9 @@ public final class BankReconciliationRulesDialog {
             ).toList();
             pagination.setAllItems(filtered);
         };
-        txtSearch.textProperty().addListener((obs, o, n) -> applyFilter.run());
+        PauseTransition searchDebounce = new PauseTransition(Duration.millis(180));
+        searchDebounce.setOnFinished(e -> applyFilter.run());
+        txtSearch.textProperty().addListener((obs, o, n) -> searchDebounce.playFromStart());
 
         Runnable[] reloadRef = new Runnable[1];
         reloadRef[0] = () -> UiTaskExecutor.submitLatest(

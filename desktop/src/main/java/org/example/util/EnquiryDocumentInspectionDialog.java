@@ -103,7 +103,7 @@ public final class EnquiryDocumentInspectionDialog {
         AtomicBoolean activityLoaded = new AtomicBoolean(false);
         activityTab.selectedProperty().addListener((obs, wasSelected, isSelected) -> {
             if (isSelected && activityLoaded.compareAndSet(false, true)) {
-                activityTab.setContent(buildActivityTabContent(row, api));
+                Classy3DLoadingView.replaceTabContent(activityTab, buildActivityTabContent(row, api));
             }
         });
 
@@ -344,12 +344,13 @@ public final class EnquiryDocumentInspectionDialog {
                             ? List.of()
                             : detail.activity();
                     table.getItems().setAll(items);
-                    if (items.isEmpty()) {
-                        table.setPlaceholder(new Label("No activity events recorded yet for " + safe(row.enquiryNo())));
-                    }
+                    Classy3DLoadingView.finishTableLoading(table, "No activity events recorded yet for " + safe(row.enquiryNo()));
                     lblSummary.setText(items.size() + " recorded workflow event(s)");
                 },
-                err -> lblSummary.setText("Could not load activity log: " + err.getMessage()));
+                err -> {
+                    Classy3DLoadingView.finishTableLoading(table, "Could not load activity log.");
+                    lblSummary.setText("Could not load activity log: " + err.getMessage());
+                });
 
         return container;
     }

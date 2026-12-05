@@ -628,7 +628,23 @@ public class BankStatementController implements ScreenLifecycle {
     private void configureBatchSelector(){
         if(cmbBatch==null)return;
         javafx.util.Callback<ListView<BankStatementApiClient.BatchDto>,ListCell<BankStatementApiClient.BatchDto>> factory=list->new ListCell<>(){
-            @Override protected void updateItem(BankStatementApiClient.BatchDto item,boolean empty){super.updateItem(item,empty);if(empty||item==null){setText(null);setGraphic(null);return;}setText(formatBatchLabel(item));setGraphic(IconFactory.compactIcon(batchStatusSemantic(item.status()),15));}
+            private String activeSemantic;
+            private Node cachedIcon;
+            @Override protected void updateItem(BankStatementApiClient.BatchDto item,boolean empty){
+                super.updateItem(item,empty);
+                if(empty||item==null){
+                    setText(null);
+                    setGraphic(null);
+                    return;
+                }
+                setText(formatBatchLabel(item));
+                String semantic=batchStatusSemantic(item.status());
+                if(!semantic.equals(activeSemantic)){
+                    activeSemantic=semantic;
+                    cachedIcon=IconFactory.compactIcon(semantic,15);
+                }
+                if(getGraphic()!=cachedIcon) setGraphic(cachedIcon);
+            }
         };
         cmbBatch.setCellFactory(factory);cmbBatch.setButtonCell(factory.call(null));
         org.example.util.SearchableComboBoxHelper.makeSearchable(cmbBatch, BankStatementController::formatBatchLabel);

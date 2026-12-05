@@ -78,7 +78,7 @@ public final class QuotationDocumentInspectionDialog {
         java.util.concurrent.atomic.AtomicBoolean followUpLoaded = new java.util.concurrent.atomic.AtomicBoolean(false);
         followUpTab.selectedProperty().addListener((obs, wasSelected, isSelected) -> {
             if (isSelected && followUpLoaded.compareAndSet(false, true)) {
-                followUpTab.setContent(buildFollowUpTabContent(quote));
+                Classy3DLoadingView.replaceTabContent(followUpTab, buildFollowUpTabContent(quote));
             }
         });
 
@@ -364,16 +364,17 @@ public final class QuotationDocumentInspectionDialog {
                 () -> api.lines(quote.id()),
                 lines -> {
                     table.getItems().setAll(lines);
-                    if (lines.isEmpty()) {
-                        table.setPlaceholder(new Label("No line items associated with this quotation."));
-                    }
+                    Classy3DLoadingView.finishTableLoading(table, "No line items associated with this quotation.");
                     double totalQty = lines.stream().mapToDouble(QuotationApiClient.LineDto::quantity).sum();
                     double totalAmt = lines.stream().mapToDouble(QuotationApiClient.LineDto::total).sum();
                     lblSummary.setText(String.format(Locale.ROOT,
                             "%d item(s) • Total Quantity: %,.2f • Quote Total: %s",
                             lines.size(), totalQty, money(totalAmt)));
                 },
-                err -> lblSummary.setText("Failed to load line items: " + err.getMessage()));
+                err -> {
+                    Classy3DLoadingView.finishTableLoading(table, "Failed to load line items.");
+                    lblSummary.setText("Failed to load line items: " + err.getMessage());
+                });
 
         return container;
     }

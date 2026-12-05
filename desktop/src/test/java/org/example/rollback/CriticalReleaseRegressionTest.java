@@ -584,4 +584,80 @@ class CriticalReleaseRegressionTest {
         assertTrue(popup.contains("erp-popup-responsive-width") && popup.contains("label.setWrapText(true)"));
     }
 
+    @Test void notificationAndDiagnosticsScrollingAndBadgeContrastAreOptimized() throws Exception {
+        String agent = Files.readString(Path.of("src/main/java/org/example/ai/ErpAgentService.java"));
+        String diag = Files.readString(Path.of("src/main/java/org/example/util/SystemDiagnosticsDialog.java"));
+        String notify = Files.readString(Path.of("src/main/java/org/example/controller/NotificationCenterController.java"));
+        String lightCss = Files.readString(Path.of("src/main/resources/css/light-theme.css"));
+        String darkCss = Files.readString(Path.of("src/main/resources/css/dark-theme.css"));
+        String dialogCss = Files.readString(Path.of("src/main/resources/css/app-dialog.css"));
+
+        assertFalse(agent.contains("setStyle(\"-fx-background-color:"),
+                "ErpAgentService defect row factory must use CSS classes rather than per-scroll inline setStyle cascades");
+        assertTrue(diag.contains("diagnostic-component-cell") && !diag.contains("setStyle(\"-fx-font-weight: bold;\")"),
+                "SystemDiagnosticsDialog component column must use CSS class styling without inline setStyle on scroll");
+        assertTrue(diag.contains("readTailLines(") && !diag.contains("Files.readAllLines("),
+                "SystemDiagnosticsDialog must tail-read log files rather than reading entire files into memory");
+        assertTrue(diag.contains("dpFrom.setMinWidth(148)") && diag.contains("dpTo.setMinWidth(148)"),
+                "SystemDiagnosticsDialog date filters must be wide enough to prevent year clipping");
+        assertTrue(notify.contains("searchDebounce") && notify.contains("UiTaskExecutor.submitAction"),
+                "NotificationCenter must debounce search and run REST mutations off the FX Application Thread");
+        assertTrue(lightCss.contains(".list-cell:selected .dse-notification-v3-category-count")
+                        && lightCss.contains("-fx-text-fill: #1e3a8a;")
+                        && darkCss.contains(".list-cell:selected .dse-notification-v3-category-count")
+                        && darkCss.contains("-fx-background-color: rgba(15, 23, 42, 0.55);"),
+                "Selected Notification Center category count badges must maintain crisp background/text contrast in Light and Dark themes");
+        assertTrue(lightCss.contains(".dse-glass-row-critical") && darkCss.contains(".dse-glass-row-critical"),
+                "Both Light and Dark stylesheets must define defect row severity classes");
+        assertTrue(dialogCss.contains(".dse-sw-pipeline .dse-dialog-shell"),
+                "Software-pipeline scenes must suppress heavy full-window Gaussian shadow blur");
+    }
+
+    @Test void dialogAsyncOffloadCellReuseDebounceAndSkeletonDisposalAreEnforced() throws Exception {
+        String tplCtrl = Files.readString(Path.of("src/main/java/org/example/controller/CompanyTemplateLinkDialogController.java"));
+        String clientReg = Files.readString(Path.of("src/main/java/org/example/controller/ClientRegistryController.java"));
+        String purchaseRecon = Files.readString(Path.of("src/main/java/org/example/controller/PurchaseReconController.java"));
+        String bankExpense = Files.readString(Path.of("src/main/java/org/example/controller/BankExpenseController.java"));
+        String bankStatement = Files.readString(Path.of("src/main/java/org/example/controller/BankStatementController.java"));
+        String reconRules = Files.readString(Path.of("src/main/java/org/example/bank/BankReconciliationRulesDialog.java"));
+        String skeleton = Files.readString(Path.of("src/main/java/org/example/util/Classy3DLoadingView.java"));
+        String globalAudit = Files.readString(Path.of("src/main/java/org/example/controller/GlobalAuditController.java"));
+        String salesInspect = Files.readString(Path.of("src/main/java/org/example/util/SalesDocumentInspectionDialog.java"));
+        String purchaseInspect = Files.readString(Path.of("src/main/java/org/example/util/PurchaseDocumentInspectionDialog.java"));
+        String activityTimeline = Files.readString(Path.of("src/main/java/org/example/util/ActivityTimelineDialog.java"));
+        String enquiryInspect = Files.readString(Path.of("src/main/java/org/example/util/EnquiryDocumentInspectionDialog.java"));
+        String quoteInspect = Files.readString(Path.of("src/main/java/org/example/util/QuotationDocumentInspectionDialog.java"));
+        String salesList = Files.readString(Path.of("src/main/java/org/example/controller/SalesListController.java"));
+        String purchaseList = Files.readString(Path.of("src/main/java/org/example/controller/PurchaseListController.java"));
+
+        assertTrue(tplCtrl.contains("UiTaskExecutor.submitLatest(") && tplCtrl.contains("UiTaskExecutor.submitAction("),
+                "CompanyTemplateLinkDialogController must load and save templates asynchronously off the FX thread");
+        assertTrue(clientReg.contains("private String activeUrl;"),
+                "ClientRegistryController colRemoteUrl cell must cache Hyperlink/icon instead of reallocating per scroll");
+        assertTrue(purchaseRecon.contains("private PurchaseReconApiClient.ReconDto currentRow;"),
+                "PurchaseReconController colLinked cell must reuse Hyperlink/icon across virtualized scroll ticks");
+        assertTrue(bankExpense.contains("private javafx.scene.Node cachedIcon;")
+                        && bankExpense.contains("private final Hyperlink erpLink = new Hyperlink();"),
+                "BankExpenseController colMatch and colType must reuse cell nodes and SVG icons across scroll ticks");
+        assertTrue(bankStatement.contains("private String activeSemantic;")
+                        && bankStatement.contains("private Node cachedIcon;"),
+                "BankStatementController batch selector cells must cache status icons");
+        assertTrue(reconRules.contains("PauseTransition searchDebounce = new PauseTransition(Duration.millis(180))"),
+                "BankReconciliationRulesDialog search must debounce filtering via PauseTransition");
+        assertTrue(skeleton.contains("finishTableLoading(") && skeleton.contains("finishListLoading(")
+                        && skeleton.contains("replaceTabContent(") && skeleton.contains("replaceHostContent("),
+                "Classy3DLoadingView must provide centralized disposal helpers when loading completes");
+        assertTrue(globalAudit.contains("Classy3DLoadingView.finishTableLoading(")
+                        && salesInspect.contains("Classy3DLoadingView.finishTableLoading(")
+                        && salesInspect.contains("Classy3DLoadingView.finishListLoading(")
+                        && purchaseInspect.contains("Classy3DLoadingView.finishTableLoading(")
+                        && purchaseInspect.contains("Classy3DLoadingView.finishListLoading(")
+                        && activityTimeline.contains("Classy3DLoadingView.finishTableLoading(")
+                        && enquiryInspect.contains("Classy3DLoadingView.finishTableLoading(")
+                        && quoteInspect.contains("Classy3DLoadingView.finishTableLoading(")
+                        && salesList.contains("Classy3DLoadingView.finishTableLoading(")
+                        && purchaseList.contains("Classy3DLoadingView.finishTableLoading("),
+                "Tables, lists, and inspection dialogs must dispose Classy3DLoadingView skeletons immediately after loading completes");
+    }
+
 }

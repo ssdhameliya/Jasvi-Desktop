@@ -1,12 +1,15 @@
 package org.example.controller;
 
 import org.example.util.ScreenRefreshPolicy;
+import org.example.util.UiTaskExecutor;
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
+import javafx.util.Duration;
 import org.example.navigation.DeepLinkRouter;
 import org.example.navigation.ScreenLifecycle;
 import org.example.service.NotificationService;
@@ -38,8 +41,11 @@ public final class NotificationCenterController implements ScreenLifecycle {
     @FXML private Label lblNotificationCount,lblAllCount,lblUnreadCount,lblActionCount,lblDetailTitle,lblDetailMessage,lblDetailMeta,lblDetailReference;
     @FXML private Button btnOpenRecord,btnToggleRead,btnDeleteNotification,btnMarkAllRead,btnRefresh,btnClearHistory,btnClose,btnBottomClose;
     private List<NotificationItem> all = List.of();
+    private List<IndexedNotification> indexed = List.of();
+    private long cachedUnreadTotal;
     private long refreshSerial;
     private boolean updatingSummary;
+    private final PauseTransition searchDebounce = new PauseTransition(Duration.millis(180));
 
     private static volatile String cachedPattern = "";
     private static volatile java.time.ZoneId cachedZone = null;
@@ -47,6 +53,7 @@ public final class NotificationCenterController implements ScreenLifecycle {
     private static volatile DateTimeFormatter cachedDetailFormatter = null;
 
     private record CategoryOption(String name,long count) { @Override public String toString(){return name;} }
+    private record IndexedNotification(NotificationItem item, String category, String categorySlug, boolean actionable, String searchText) {}
 
     @FXML public void initialize() {
         installIcons();
@@ -54,7 +61,8 @@ public final class NotificationCenterController implements ScreenLifecycle {
             if (!updatingSummary) applyFilter();
         });
         listNotificationCategories.setCellFactory(v -> new CategoryCell());
-        txtNotificationSearch.textProperty().addListener((o,a,b)->applyFilter());
+        searchDebounce.setOnFinished(e -> applyFilter());
+        txtNotificationSearch.textProperty().addListener((o,a,b)->searchDebounce.playFromStart());
         listNotifications.setCellFactory(v -> new Cell());
         listNotifications.getSelectionModel().selectedItemProperty().addListener((o,a,b)->showDetail(b));
         listNotifications.setOnMouseClicked(e -> { if(e.getClickCount()==2) openRecord(); });
@@ -84,26 +92,58 @@ public final class NotificationCenterController implements ScreenLifecycle {
             if(serial!=refreshSerial)return;
             if(btnRefresh!=null)btnRefresh.setDisable(false);
             all = error==null && items!=null ? List.copyOf(items) : List.of();
+            indexed = all.stream().map(this::indexNotification).toList();
             if(error==null)ScreenRefreshPolicy.markRefreshed("notification-center");
             updateSummary(); applyFilter();
         }));
     }
 
-    @FXML private void markAllRead(){ NotificationService.markAllRead(); refresh(); }
+    private IndexedNotification indexNotification(NotificationItem n) {
+        String cat = displayCategory(n.category());
+        String hay = (safe(n.title()) + " " + safe(n.message()) + " " + safe(n.referenceNo()) + " " + safe(n.category()) + " " + safe(n.moduleKey())).toLowerCase(Locale.ROOT);
+        return new IndexedNotification(n, cat, slug(cat), actionable(n), hay);
+    }
+
+    @FXML private void markAllRead(){
+        if (all.isEmpty()) return;
+        runMutation("notification-mark-all-read", btnMarkAllRead, NotificationService::markAllRead, null, null);
+    }
     @FXML private void clearHistory(){
         if(all.isEmpty()) return;
         if(!AppDialogService.confirm(listNotifications,"Clear My Notification History?","Remove all notifications from your history?","This clears notification history only for your signed-in user. Other users are not affected.")) return;
-        NotificationService.clear(); org.example.util.AppDialogService.success(listNotifications,"Notifications cleared","Your notification history was cleared successfully."); refresh();
+        runMutation("notification-clear-history", btnClearHistory, NotificationService::clear, "Notifications cleared", "Your notification history was cleared successfully.");
     }
-    @FXML private void toggleRead(){ NotificationItem item=selected(); if(item==null)return; if(item.read())NotificationService.markUnread(item.id());else NotificationService.markRead(item.id()); org.example.util.AppDialogService.success(listNotifications,item.read()?"Marked unread":"Marked read","Notification status was updated successfully."); refresh(); }
+    @FXML private void toggleRead(){
+        NotificationItem item=selected(); if(item==null)return;
+        boolean wasRead = item.read();
+        runMutation("notification-toggle-read", btnToggleRead,
+                () -> { if (wasRead) NotificationService.markUnread(item.id()); else NotificationService.markRead(item.id()); },
+                wasRead ? "Marked unread" : "Marked read",
+                "Notification status was updated successfully.");
+    }
     @FXML private void deleteSelected(){
         NotificationItem item=selected();
         if(item==null)return;
         boolean confirmed = AppDialogService.destructive(listNotifications, "Dismiss Notification", "Dismiss notification '" + item.title() + "'?", "This notification will be permanently removed from your history.", "Dismiss");
         if (!confirmed) return;
-        NotificationService.delete(item.id());
-        org.example.util.AppDialogService.success(listNotifications,"Notification dismissed","Notification was dismissed from your history.");
-        refresh();
+        runMutation("notification-dismiss", btnDeleteNotification,
+                () -> NotificationService.delete(item.id()),
+                "Notification dismissed",
+                "Notification was dismissed from your history.");
+    }
+
+    private void runMutation(String key, Button actionButton, Runnable work, String successTitle, String successMessage) {
+        if (actionButton != null) actionButton.setDisable(true);
+        UiTaskExecutor.submitAction(key, () -> { work.run(); return Boolean.TRUE; }, ok -> {
+            if (actionButton != null) actionButton.setDisable(false);
+            if (successTitle != null && successMessage != null) {
+                AppDialogService.success(listNotifications, successTitle, successMessage);
+            }
+            refresh();
+        }, err -> {
+            if (actionButton != null) actionButton.setDisable(false);
+            AppDialogService.error(listNotifications, "Notification Error", err.getMessage());
+        });
     }
 
     @FXML private void openRecord() {
@@ -168,12 +208,12 @@ public final class NotificationCenterController implements ScreenLifecycle {
             long unread = 0;
             long actionable = 0;
             Map<String, Long> categoryCounts = new HashMap<>();
-            for (NotificationItem n : all) {
-                if (!n.read()) unread++;
-                if (actionable(n)) actionable++;
-                String cat = displayCategory(n.category());
-                categoryCounts.put(cat, categoryCounts.getOrDefault(cat, 0L) + 1);
+            for (IndexedNotification entry : indexed) {
+                if (!entry.item().read()) unread++;
+                if (entry.actionable()) actionable++;
+                categoryCounts.put(entry.category(), categoryCounts.getOrDefault(entry.category(), 0L) + 1);
             }
+            cachedUnreadTotal = unread;
             lblAllCount.setText(String.valueOf(all.size()));
             lblUnreadCount.setText(String.valueOf(unread));
             lblActionCount.setText(String.valueOf(actionable));
@@ -215,24 +255,24 @@ public final class NotificationCenterController implements ScreenLifecycle {
     private void applyFilter() {
         String q=safe(txtNotificationSearch.getText()).trim().toLowerCase(Locale.ROOT);
         String mode=Optional.ofNullable(listNotificationCategories.getSelectionModel().getSelectedItem()).map(CategoryOption::name).orElse(ALL);
-        List<NotificationItem> visible=all.stream().filter(n->matchesMode(n,mode)).filter(n->{
-            if(q.isBlank())return true;
-            String hay=(safe(n.title())+" "+safe(n.message())+" "+safe(n.referenceNo())+" "+safe(n.category())+" "+safe(n.moduleKey())).toLowerCase(Locale.ROOT);
-            return hay.contains(q);
-        }).toList();
+        List<NotificationItem> visible=indexed.stream()
+                .filter(entry -> matchesIndexedMode(entry, mode))
+                .filter(entry -> q.isBlank() || entry.searchText().contains(q))
+                .map(IndexedNotification::item)
+                .toList();
         NotificationItem selected=listNotifications.getSelectionModel().getSelectedItem();
         listNotifications.getItems().setAll(visible);
-        lblNotificationCount.setText(visible.size()+" shown  •  "+all.stream().filter(n->!n.read()).count()+" unread");
+        lblNotificationCount.setText(visible.size()+" shown  •  "+cachedUnreadTotal+" unread");
         if(selected!=null&&visible.contains(selected))listNotifications.getSelectionModel().select(selected);
         else if(!visible.isEmpty())listNotifications.getSelectionModel().selectFirst();
         else showDetail(null);
     }
 
-    private boolean matchesMode(NotificationItem n,String mode){
-        if(ALL.equals(mode))return true;
-        if("Unread".equals(mode))return !n.read();
-        if("Action Needed".equals(mode))return actionable(n);
-        return displayCategory(n.category()).equalsIgnoreCase(mode);
+    private boolean matchesIndexedMode(IndexedNotification entry, String mode) {
+        if (ALL.equals(mode)) return true;
+        if ("Unread".equals(mode)) return !entry.item().read();
+        if ("Action Needed".equals(mode)) return entry.actionable();
+        return entry.category().equalsIgnoreCase(mode);
     }
 
     private boolean actionable(NotificationItem n){
@@ -355,13 +395,17 @@ public final class NotificationCenterController implements ScreenLifecycle {
         private final Label count = new Label();
         private final StackPane iconHolder = new StackPane();
         private final HBox box = new HBox(8, iconHolder, name, count);
+        private String lastSemantic;
 
         CategoryCell() {
             name.getStyleClass().add("dse-notification-v3-category-name");
+            name.setMinWidth(0);
             HBox.setHgrow(name, Priority.ALWAYS);
             count.getStyleClass().add("dse-notification-v3-category-count");
+            count.setMinWidth(Region.USE_PREF_SIZE);
             box.setAlignment(Pos.CENTER_LEFT);
             box.getStyleClass().add("dse-notification-v3-category-cell");
+            box.maxWidthProperty().bind(listNotificationCategories.widthProperty().subtract(28));
         }
 
         @Override protected void updateItem(CategoryOption option, boolean empty){
@@ -371,7 +415,11 @@ public final class NotificationCenterController implements ScreenLifecycle {
                 setGraphic(null);
                 return;
             }
-            iconHolder.getChildren().setAll(IconFactory.compactIcon(categorySemantic(option.name()), 14));
+            String semantic = categorySemantic(option.name());
+            if (!semantic.equals(lastSemantic)) {
+                lastSemantic = semantic;
+                iconHolder.getChildren().setAll(IconFactory.compactIcon(semantic, 14));
+            }
             name.setText(option.name());
             count.setText(String.valueOf(option.count()));
             setText(null);
@@ -393,6 +441,9 @@ public final class NotificationCenterController implements ScreenLifecycle {
         private final HBox footer = new HBox(10);
         private final VBox text = new VBox(6);
         private final HBox row = new HBox(12);
+        private String lastCatSlug;
+        private boolean lastUnread;
+        private boolean lastActionable;
 
         Cell() {
             iconWell.setMinSize(42, 42);
@@ -444,27 +495,45 @@ public final class NotificationCenterController implements ScreenLifecycle {
             if (empty || n == null) {
                 setText(null);
                 setGraphic(null);
-                getStyleClass().removeAll("dse-notification-v3-unread-cell", "dse-notification-v3-action-cell");
+                if (lastUnread) { getStyleClass().remove("dse-notification-v3-unread-cell"); lastUnread = false; }
+                if (lastActionable) { getStyleClass().remove("dse-notification-v3-action-cell"); lastActionable = false; }
                 return;
             }
             String category = displayCategory(n.category());
             String catSlug = slug(category);
-
-            iconWell.getStyleClass().removeIf(s -> s != null && s.startsWith("dse-notification-v3-row-icon-"));
-            iconWell.getStyleClass().removeAll("dse-notification-v3-row-icon");
-            iconWell.getStyleClass().addAll("dse-notification-v3-row-icon", "dse-notification-v3-row-icon-" + catSlug);
-            iconWell.getChildren().setAll(IconFactory.compactIcon(categorySemantic(category), 19));
+            if (!catSlug.equals(lastCatSlug)) {
+                if (lastCatSlug != null) {
+                    iconWell.getStyleClass().remove("dse-notification-v3-row-icon-" + lastCatSlug);
+                    categoryBadge.getStyleClass().remove("dse-notification-v3-badge-" + lastCatSlug);
+                } else {
+                    iconWell.getStyleClass().add("dse-notification-v3-row-icon");
+                }
+                iconWell.getStyleClass().add("dse-notification-v3-row-icon-" + catSlug);
+                categoryBadge.getStyleClass().add("dse-notification-v3-badge-" + catSlug);
+                iconWell.getChildren().setAll(IconFactory.compactIcon(categorySemantic(category), 19));
+                lastCatSlug = catSlug;
+            }
 
             title.setText(displayTitle(n));
-
             categoryBadge.setText(category);
-            categoryBadge.getStyleClass().removeIf(s -> s != null && s.startsWith("dse-notification-v3-badge-"));
-            categoryBadge.getStyleClass().removeAll("dse-notification-v3-badge");
-            categoryBadge.getStyleClass().addAll("dse-notification-v3-badge", "dse-notification-v3-badge-" + catSlug);
 
-            state.getChildren().clear();
-            if (!n.read()) state.getChildren().add(lblNew);
-            if (actionable(n)) state.getChildren().add(lblAction);
+            boolean unread = !n.read();
+            boolean isAction = actionable(n);
+            if (unread != lastUnread || isAction != lastActionable || state.getChildren().isEmpty() && (unread || isAction)) {
+                state.getChildren().clear();
+                if (unread) state.getChildren().add(lblNew);
+                if (isAction) state.getChildren().add(lblAction);
+                if (unread != lastUnread) {
+                    if (unread) getStyleClass().add("dse-notification-v3-unread-cell");
+                    else getStyleClass().remove("dse-notification-v3-unread-cell");
+                    lastUnread = unread;
+                }
+                if (isAction != lastActionable) {
+                    if (isAction) getStyleClass().add("dse-notification-v3-action-cell");
+                    else getStyleClass().remove("dse-notification-v3-action-cell");
+                    lastActionable = isAction;
+                }
+            }
 
             String msg = displayMessage(n);
             if (msg.isBlank()) {
@@ -478,10 +547,6 @@ public final class NotificationCenterController implements ScreenLifecycle {
 
             meta.setText(category + (safe(n.referenceNo()).isBlank() ? "" : "  •  " + safe(n.referenceNo())));
             time.setText(rowTimestamp(n.createdAt()));
-
-            getStyleClass().removeAll("dse-notification-v3-unread-cell", "dse-notification-v3-action-cell");
-            if (!n.read()) getStyleClass().add("dse-notification-v3-unread-cell");
-            if (actionable(n)) getStyleClass().add("dse-notification-v3-action-cell");
 
             setText(null);
             setGraphic(row);

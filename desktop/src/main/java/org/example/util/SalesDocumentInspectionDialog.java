@@ -480,13 +480,14 @@ public final class SalesDocumentInspectionDialog {
                             if (container.getChildren().size() <= 2) {
                                 renderCharges.run();
                             }
+                            Classy3DLoadingView.finishTableLoading(table, "No line items associated with this sales invoice.");
                         } else {
-                            table.setPlaceholder(new Label("No line items associated with this sales invoice."));
+                            Classy3DLoadingView.finishTableLoading(table, "No line items associated with this sales invoice.");
                             lblCount.setText("0 line items");
                         }
                     },
                     err -> {
-                        table.setPlaceholder(new Label("Unable to load consignment items: " + err.getMessage()));
+                        Classy3DLoadingView.finishTableLoading(table, "Unable to load consignment items: " + err.getMessage());
                         lblCount.setText("0 line items");
                     });
         }
@@ -637,15 +638,16 @@ public final class SalesDocumentInspectionDialog {
                 () -> support.payments("SALE", sale.getId()),
                 records -> {
                     table.getItems().setAll(records);
-                    if (records.isEmpty()) {
-                        table.setPlaceholder(new Label("No payments recorded yet for this invoice."));
-                    }
+                    Classy3DLoadingView.finishTableLoading(table, "No payments recorded yet for this invoice.");
                     double recordedSum = records.stream().mapToDouble(SupportApiClient.PaymentRow::amount).sum();
                     lblHistorySummary.setText(String.format(Locale.ROOT,
                             "%d payment(s) recorded • Total Collected: %s • Remaining Pending: %s",
                             records.size(), money(recordedSum), money(sale.getBalanceAmount())));
                 },
-                err -> lblHistorySummary.setText("Unable to load payment history: " + err.getMessage()));
+                err -> {
+                    Classy3DLoadingView.finishTableLoading(table, "Unable to load payment history.");
+                    lblHistorySummary.setText("Unable to load payment history: " + err.getMessage());
+                });
 
         return container;
     }
@@ -852,8 +854,8 @@ public final class SalesDocumentInspectionDialog {
                 },
                 items -> {
                     listView.getItems().setAll(items);
+                    Classy3DLoadingView.finishListLoading(listView, "No order attachments or payment proofs have been uploaded for this invoice.");
                     if (items.isEmpty()) {
-                        listView.setPlaceholder(new Label("No order attachments or payment proofs have been uploaded for this invoice."));
                         statusLabel.setText("No files attached.");
                     } else {
                         long orderCount = items.stream().filter(i -> "Order Attachment".equals(i.category())).count();
@@ -862,7 +864,10 @@ public final class SalesDocumentInspectionDialog {
                                 items.size(), orderCount, orderCount == 1 ? "" : "s", paymentCount, paymentCount == 1 ? "" : "s"));
                     }
                 },
-                err -> statusLabel.setText("Failed to load attachments: " + err.getMessage()));
+                err -> {
+                    Classy3DLoadingView.finishListLoading(listView, "Failed to load attachments.");
+                    statusLabel.setText("Failed to load attachments: " + err.getMessage());
+                });
 
         btnUpload.setOnAction(e -> {
             FileChooser chooser = new FileChooser();

@@ -325,6 +325,7 @@ public class CommunicationCenterController implements ScreenLifecycle {
                 if (row.isEmpty()) { menu.hide(); return; }
                 table.getSelectionModel().select(row.getItem());
                 miOpenDoc.setDisable(!canOpenLinkedDocument(row.getItem()));
+                miResend.setDisable(!canResend(row.getItem()));
                 miCopy.setDisable(row.getItem().recipients.isEmpty());
                 menu.show(row, e.getScreenX(), e.getScreenY());
                 e.consume();
@@ -383,31 +384,34 @@ public class CommunicationCenterController implements ScreenLifecycle {
         if (rawList == null || rawList.isEmpty()) {
             return List.of();
         }
+        int n = rawList.size();
+        LocalDate[] dispatchDates = new LocalDate[n];
+        String[] keys = new String[n];
         Map<String, Integer> counts = new HashMap<>();
-        for (var r : rawList) {
-            String key = groupKey(r.entityType(), r.entityId(), r.channel(), r.recipient(), r.subject());
-            counts.merge(key, 1, Integer::sum);
+        for (int i = 0; i < n; i++) {
+            var r = rawList.get(i);
+            dispatchDates[i] = BusinessClock.localDateOfTimestamp(r.createdAt());
+            keys[i] = groupKey(r.entityType(), r.entityId(), r.channel(), r.recipient(), r.subject(), dispatchDates[i]);
+            counts.merge(keys[i], 1, Integer::sum);
         }
 
-        // rawList arrives newest-first (created_at DESC, id DESC); number oldest-to-newest so Original is 1/N
-        String[] attemptLabels = new String[rawList.size()];
+        // rawList arrives newest-first (created_at DESC, id DESC); number oldest-to-newest so Original/Scheduled is 1/N
+        String[] attemptLabels = new String[n];
         Map<String, Integer> chronoIdx = new HashMap<>();
-        for (int i = rawList.size() - 1; i >= 0; i--) {
+        for (int i = n - 1; i >= 0; i--) {
             var r = rawList.get(i);
-            String key = groupKey(r.entityType(), r.entityId(), r.channel(), r.recipient(), r.subject());
-            int idx = chronoIdx.merge(key, 1, Integer::sum);
-            int totalForEntity = counts.getOrDefault(key, 1);
-            attemptLabels[i] = formatAttemptLabel(idx, totalForEntity);
+            int idx = chronoIdx.merge(keys[i], 1, Integer::sum);
+            int totalForEntity = counts.getOrDefault(keys[i], 1);
+            attemptLabels[i] = formatAttemptLabel(idx, totalForEntity, r.entityType());
         }
 
-        List<Row> x = new ArrayList<>(rawList.size());
-        for (int i = 0; i < rawList.size(); i++) {
+        List<Row> x = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
             var r = rawList.get(i);
-            String key = groupKey(r.entityType(), r.entityId(), r.channel(), r.recipient(), r.subject());
-            int totalForEntity = counts.getOrDefault(key, 1);
+            int totalForEntity = counts.getOrDefault(keys[i], 1);
             x.add(new Row(
                     BusinessClock.formatTimestamp(r.createdAt()),
-                    BusinessClock.localDateOfTimestamp(r.createdAt()),
+                    dispatchDates[i],
                     r.documentLabel(),
                     r.entityType(),
                     r.entityId(),
@@ -425,6 +429,19 @@ public class CommunicationCenterController implements ScreenLifecycle {
     }
 
     static String formatAttemptLabel(int idx, int totalForEntity) {
+        return formatAttemptLabel(idx, totalForEntity, null);
+    }
+
+    static String formatAttemptLabel(int idx, int totalForEntity, String entityType) {
+        boolean isScheduledBriefing = "BRIEFING".equalsIgnoreCase(entityType == null ? "" : entityType.trim());
+        if (isScheduledBriefing) {
+            if (totalForEntity <= 1) {
+                return "Scheduled";
+            }
+            return idx == 1
+                    ? "Scheduled (1/" + totalForEntity + ")"
+                    : "Run #" + idx + " (" + idx + "/" + totalForEntity + ")";
+        }
         if (totalForEntity <= 1) {
             return "Original";
         }
@@ -569,6 +586,7 @@ public class CommunicationCenterController implements ScreenLifecycle {
                 menu.setOnShowing(e -> {
                     Row r = currentRow();
                     miOpenDoc.setDisable(r == null || !canOpenLinkedDocument(r));
+                    miResend.setDisable(!canResend(r));
                     miCopy.setDisable(r == null || r.recipients.isEmpty());
                 });
                 IconFactory.decorateActionMenu(menu);
@@ -588,6 +606,7 @@ public class CommunicationCenterController implements ScreenLifecycle {
                 Row row = currentRow();
                 if (row != null) {
                     miOpenDoc.setDisable(!canOpenLinkedDocument(row));
+                    miResend.setDisable(!canResend(row));
                     miCopy.setDisable(row.recipients.isEmpty());
                 }
                 setGraphic(menu);
@@ -607,14 +626,21 @@ public class CommunicationCenterController implements ScreenLifecycle {
 
     private void inspectRow(Row row) {
         if (row == null) return;
-        String key = groupKey(row.entityType, row.entityId, row.channel.get(), row.recipient.get(), row.subject.get());
+        String key = groupKey(row.entityType, row.entityId, row.channel.get(), row.recipient.get(), row.subject.get(), row.localDate);
         List<CommunicationInspectionDialog.CommunicationSnapshot> related = all.stream()
-                .filter(r -> groupKey(r.entityType, r.entityId, r.channel.get(), r.recipient.get(), r.subject.get()).equals(key))
+                .filter(r -> groupKey(r.entityType, r.entityId, r.channel.get(), r.recipient.get(), r.subject.get(), r.localDate).equals(key))
                 .map(Row::toSnapshot)
                 .toList()
                 .reversed();
         Runnable openDocAction = canOpenLinkedDocument(row) ? () -> openLinkedDocument(row) : null;
-        CommunicationInspectionDialog.show(table, row.toSnapshot(), related, openDocAction, () -> resend(row));
+        Runnable resendAction = canResend(row) ? () -> resend(row) : null;
+        CommunicationInspectionDialog.show(table, row.toSnapshot(), related, openDocAction, resendAction);
+    }
+
+    static boolean canResend(Row row) {
+        if (row == null) return false;
+        String type = row.entityType == null ? "" : row.entityType.trim().toUpperCase(Locale.ROOT);
+        return !"BRIEFING".equals(type);
     }
 
     private boolean canOpenLinkedDocument(Row row) {
@@ -747,6 +773,7 @@ public class CommunicationCenterController implements ScreenLifecycle {
     }
 
     private void resend(Row row) {
+        if (!canResend(row)) return;
         org.example.service.PermissionService.require("COMMUNICATION.RESEND", "re-send a communication");
         String channel = row.channel.get();
 
@@ -997,11 +1024,18 @@ public class CommunicationCenterController implements ScreenLifecycle {
     }
 
     static String groupKey(String entityType, int entityId, String channel, String recipient, String subject) {
+        return groupKey(entityType, entityId, channel, recipient, subject, null);
+    }
+
+    static String groupKey(String entityType, int entityId, String channel, String recipient, String subject, LocalDate dispatchDate) {
         String category = dispatchCategory(entityType, subject);
         String base = ((entityType == null ? "" : entityType) + "#" + entityId + "#" + (channel == null ? "" : channel) + "#" + category).toUpperCase(Locale.ROOT);
         if (entityId <= 0) {
+            // Non-document broadcasts (e.g. scheduled briefings, direct WhatsApp) must partition by dispatch date
+            // so separate days never merge into a fake multi-day resend chain.
             String cleanRecipient = recipient == null ? "" : recipient.trim().toLowerCase(Locale.ROOT);
-            return base + "#" + cleanRecipient;
+            String dateKey = dispatchDate != null ? dispatchDate.toString() : "UNDATED";
+            return base + "#" + cleanRecipient + "#" + dateKey;
         }
         return base;
     }
@@ -1009,6 +1043,14 @@ public class CommunicationCenterController implements ScreenLifecycle {
     static String dispatchCategory(String entityType, String subject) {
         String type = entityType == null ? "" : entityType.trim().toUpperCase(Locale.ROOT);
         String cleanSubj = subject == null ? "" : subject.replaceAll("(?i)\\[Resend\\s*#\\d+]", "").trim().toLowerCase(Locale.ROOT);
+        if ("BRIEFING".equals(type)) {
+            if (cleanSubj.contains("half-yearly") || cleanSubj.contains("half yearly")) return "BRIEFING_HALF_YEARLY";
+            if (cleanSubj.contains("quarterly")) return "BRIEFING_QUARTERLY";
+            if (cleanSubj.contains("weekly")) return "BRIEFING_WEEKLY";
+            if (cleanSubj.contains("monthly")) return "BRIEFING_MONTHLY";
+            if (cleanSubj.contains("yearly") || cleanSubj.contains("annual")) return "BRIEFING_YEARLY";
+            return "BRIEFING_DAILY";
+        }
         if (cleanSubj.contains("payment receipt") || cleanSubj.contains("payment confirmation")) {
             return "PAYMENT_RECEIPT";
         }
