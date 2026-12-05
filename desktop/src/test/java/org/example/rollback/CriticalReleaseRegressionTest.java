@@ -704,4 +704,40 @@ class CriticalReleaseRegressionTest {
                 "app-dialog.css must provide Light and Dark semantic menu parity inside owned dialogs");
     }
 
+    @Test
+    void customerAndSupplierQuickTransactionContextsSurviveTransitionAndPrepopulateForms() throws Exception {
+        java.nio.file.Path root = java.nio.file.Files.exists(java.nio.file.Path.of("desktop/src"))
+                ? java.nio.file.Path.of(".")
+                : java.nio.file.Path.of("..");
+        String customerController = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/CustomerController.java"));
+        String supplierController = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/SupplierController.java"));
+        String partyMaster = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/PartyMasterController.java"));
+        String customerContext = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/CustomerSaleContext.java"));
+        String salesController = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/SalesController.java"));
+        String purchaseController = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/PurchaseController.java"));
+
+        assertFalse(customerController.contains("CustomerSaleContext.clear()"),
+                "CustomerController.onScreenHidden must not wipe CustomerSaleContext before Create Sale consumes it");
+        assertFalse(supplierController.contains("SupplierPurchaseContext.clear()"),
+                "SupplierController.onScreenHidden must not wipe SupplierPurchaseContext before Create Purchase consumes it");
+        assertTrue(partyMaster.contains("CustomerSaleContext.select(party)")
+                        && partyMaster.contains("if (!NavigationManager.navigateOrReport(\"/fxml/pages/Sale.fxml\"))")
+                        && partyMaster.contains("if (!NavigationManager.navigateOrReport(\"/fxml/pages/Purchase.fxml\"))"),
+                "PartyMasterController must pass full Party objects and clear context only if navigation fails");
+        assertTrue(customerContext.contains("consumeParty()")
+                        && salesController.contains("pendingRequestedCustomer = capturedCustomer")
+                        && salesController.contains("selectRequestedCustomer(pendingRequestedCustomer)"),
+                "SalesController must synchronously capture CustomerSaleContext during initialize() and apply across bootstrap");
+        assertTrue(purchaseController.contains("pendingRequestedSupplier = capturedSupplier")
+                        && purchaseController.contains("selectPurchaseSupplier(pendingRequestedSupplier)")
+                        && purchaseController.contains("cmbSupplier.getEditor().setText(display)"),
+                "PurchaseController must synchronously capture SupplierPurchaseContext and sync editable supplier text");
+    }
+
 }

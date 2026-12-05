@@ -295,11 +295,15 @@ public abstract class PartyMasterController implements ScreenLifecycle {
             return;
         }
         if (isCustomer) {
-            CustomerSaleContext.select(party.getId());
-            NavigationManager.navigateOrReport("/fxml/pages/Sale.fxml");
+            CustomerSaleContext.select(party);
+            if (!NavigationManager.navigateOrReport("/fxml/pages/Sale.fxml")) {
+                CustomerSaleContext.clear();
+            }
         } else {
             SupplierPurchaseContext.select(party);
-            NavigationManager.navigateOrReport("/fxml/pages/Purchase.fxml");
+            if (!NavigationManager.navigateOrReport("/fxml/pages/Purchase.fxml")) {
+                SupplierPurchaseContext.clear();
+            }
         }
     }
 

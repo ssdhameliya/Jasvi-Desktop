@@ -8,7 +8,6 @@
             <Label text="Manage product codes, tax, pricing and reorder settings" styleClass="screen-subtitle"/>
         </VBox>
         <Region HBox.hgrow="ALWAYS"/>
-        <Button fx:id="btnWebsiteCatalog" text="Website Catalog" onAction="#openWebsiteCatalog" styleClass="approved-button,approved-indigo-button"/>
         <Button text="New Item" onAction="#newItem" styleClass="approved-button,approved-primary-button,primary-action,entity-create-button"/>
     </HBox>
 

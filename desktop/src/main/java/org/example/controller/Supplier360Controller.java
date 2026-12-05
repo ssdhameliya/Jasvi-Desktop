@@ -272,7 +272,9 @@ public final class Supplier360Controller implements ScreenLifecycle {
         if (supplier == null)
             return;
         SupplierPurchaseContext.select(supplier);
-        NavigationManager.navigateOrReport("/fxml/pages/Purchase.fxml");
+        if (!NavigationManager.navigateOrReport("/fxml/pages/Purchase.fxml")) {
+            SupplierPurchaseContext.clear();
+        }
     }
 
     @FXML

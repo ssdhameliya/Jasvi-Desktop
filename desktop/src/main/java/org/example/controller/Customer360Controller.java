@@ -132,7 +132,7 @@ public class Customer360Controller implements ScreenLifecycle {
     @FXML private void managePriceList(){if(customer==null)return;CustomerPriceListDialog.show(tabs,customer.getId(),customer.getName(),null,null,null);}
     @FXML private void editCustomer(){if(customer==null)return;try{Optional<org.example.model.Party> saved = PartyDialog.show(tabs,"CUSTOMER",customer);refreshCustomerFromMaster();if(saved.isPresent()){org.example.model.Party p = saved.get();javafx.application.Platform.runLater(()->org.example.util.AppDialogService.success(tabs,"Customer Updated Successfully",p.getPartyCode()+" — "+p.getName()));}}catch(Exception e){showError(e);}}
     private void refreshCustomerFromMaster(){UiTaskExecutor.submitLatest("customer-360-master-refresh",()->new org.example.service.PartyService().search("CUSTOMER",customer.getPartyCode(),20),rows->{rows.stream().filter(p->p.getId()==customer.getId()).findFirst().ifPresent(p->{customer=p;renderParty(p);loadSummary();});},this::showError);}
-    @FXML private void newSale(){if(customer==null)return;CustomerSaleContext.select(customer.getId());NavigationManager.navigateOrReport("/fxml/pages/Sale.fxml");}
+    @FXML private void newSale(){if(customer==null)return;CustomerSaleContext.select(customer.getId());CustomerSaleContext.seedParty(customer);if(!NavigationManager.navigateOrReport("/fxml/pages/Sale.fxml")){CustomerSaleContext.clear();}}
     @FXML private void refresh(){if(customer==null)return;loaded.clear();loaded.add(tabOverview);loadSummary();loadTab(tabs.getSelectionModel().getSelectedItem());}
 
     @FXML private void addContact(){editContact(null);}

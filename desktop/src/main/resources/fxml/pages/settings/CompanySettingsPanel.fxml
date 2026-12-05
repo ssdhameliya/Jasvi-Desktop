@@ -198,18 +198,6 @@
                                     </GridPane>
                                 </VBox>
                             </VBox>
-
-                            <Separator/>
-                            <VBox spacing="8" styleClass="settings-subcard">
-                                <HBox alignment="CENTER_LEFT" spacing="12">
-                                    <VBox spacing="2" HBox.hgrow="ALWAYS">
-                                        <Label text="Website Catalog &amp; 3D Showcase" styleClass="settings-form-label,bold-label"/>
-                                        <Label text="Manage public UserView products, photos, CAD specs, Hero 3D slider, brand logo, contacts, and social links directly from Jasvi-Desktop." wrapText="true" styleClass="settings-field-hint"/>
-                                    </VBox>
-                                    <Button fx:id="btnLaunchShowcaseStudio" text="Launch Website Catalog Studio" onAction="#launchShowcaseStudio" styleClass="approved-button,approved-primary-button"/>
-                                    <Button fx:id="btnPreviewShowcase" text="Preview Website" onAction="#previewShowcaseInBrowser" styleClass="approved-button,approved-indigo-button"/>
-                                </HBox>
-                            </VBox>
 </VBox>
 
 

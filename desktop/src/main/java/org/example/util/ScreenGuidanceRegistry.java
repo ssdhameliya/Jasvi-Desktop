@@ -287,6 +287,29 @@ public final class ScreenGuidanceRegistry {
             List.of("Ctrl + S : Save Module Configuration")
         ));
 
+        // 11. Website Catalog & UserView Publisher
+        register(new ScreenGuidance(
+            "SETTINGS_WEBSITE_CATALOG",
+            "Website Catalog & Jasvi-UserView Publisher",
+            "showcase",
+            "Live content publisher for the public Jasvi-UserView catalog website. Manage products, multi-image galleries, CAD drawings, Hero 3D slides, contact channels, brand logo, and social links directly through PostgreSQL without rebuilding or pushing website code.",
+            List.of(
+                "1. Products & Categories: Add or reorder live products, import specifications directly from ERP Item Master, and upload multiple product photos + CAD drawings.",
+                "2. Hero 3D Slider: Edit Split-Navy hero slide cards, metrics, call-to-action links, and 3D product cutout images.",
+                "3. Company & Contacts: Update live office/factory addresses, Google Maps links, display phones, and direct inquiry emails.",
+                "4. Logo, Identity & Social Links: Upload brand logo/favicon and manage company name, slogan, ISO badge, and social URLs."
+            ),
+            List.of(
+                "✓ Live DB Sync: Uploaded media and published JSON are persisted atomically to PostgreSQL via transactional Spring Boot APIs.",
+                "✓ Environment Isolation: Automatically targets UAT or Production matching your connected ERP backend.",
+                "✓ Preview Safety: Always preview changes in UAT before targeting a production release."
+            ),
+            List.of(
+                "⚠️ Click 'Publish Live Now' (or 'Publish Website') after uploading images so the live JSON catalog picks up new media URLs."
+            ),
+            List.of("Ctrl + S : Publish Website Catalog")
+        ));
+
         // 10a. General Ledger & Double-Entry Accounting
         register(new ScreenGuidance(
             "SETTINGS_MODULES_GL",

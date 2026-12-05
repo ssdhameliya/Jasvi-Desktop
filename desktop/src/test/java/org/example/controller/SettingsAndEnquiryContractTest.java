@@ -56,14 +56,18 @@ class SettingsAndEnquiryContractTest {
     }
 
     @Test
-    void settingsHasElevenTabsAndRemovesShowcaseTab() throws Exception {
+    void settingsHasTwelveTabsIncludingWebsiteCatalogAndRemovesLegacyShowcaseTab() throws Exception {
         String fxml = Files.readString(Path.of("src/main/resources/fxml/pages/Settings.fxml"));
-        assertFalse(fxml.contains("btnTabShowcase"), "3D Showcase tab button must be removed from Settings.fxml");
-        assertFalse(fxml.contains("3D Showcase"), "3D Showcase tab label must be removed from Settings.fxml");
+        assertFalse(fxml.contains("btnTabShowcase"), "Legacy 3D Showcase tab button must be removed from Settings.fxml");
+        assertFalse(fxml.contains("3D Showcase"), "Legacy 3D Showcase tab label must be removed from Settings.fxml");
+        assertTrue(fxml.contains("fx:id=\"btnTabWebsiteCatalog\""), "Settings.fxml must expose dedicated Website Catalog tab button");
+        assertTrue(fxml.contains("text=\"Website Catalog\""), "Settings.fxml must expose Website Catalog tab label");
 
         String controller = Files.readString(Path.of("src/main/java/org/example/controller/SettingsController.java"));
-        assertFalse(controller.contains("Section.SHOWCASE"), "Section.SHOWCASE must be removed from SettingsController");
+        assertFalse(controller.contains("Section.SHOWCASE"), "Legacy Section.SHOWCASE must be removed from SettingsController");
         assertFalse(controller.contains("buildShowcaseStudioPanel"), "Dead buildShowcaseStudioPanel must be removed");
+        assertTrue(controller.contains("WEBSITE_CATALOG"), "SettingsController must wire Section.WEBSITE_CATALOG");
+        assertTrue(controller.contains("createEmbeddedPanel"), "SettingsController must embed WebsiteCatalogStudioDialog panel");
         assertTrue(controller.contains("SettingsFieldImpactDecorator.attach(panel)"),
                 "SettingsController must attach SettingsFieldImpactDecorator on every loaded panel");
 
