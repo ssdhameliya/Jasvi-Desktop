@@ -1770,12 +1770,26 @@
 .dse-theme-light .menu-item.danger-menu-item .label,
 .dse-theme-light .danger-menu-item .label,
 .dse-theme-light .danger-menu-item {
-    -fx-text-fill: #b91c1c;
+    -fx-text-fill: #dc2626;
+    -fx-font-weight: 700;
+}
+.dse-theme-light .menu-item.danger-menu-item:focused,
+.dse-theme-light .menu-item.danger-menu-item:hover {
+    -fx-background-color: rgba(220, 38, 38, 0.11);
+    -fx-background-radius: 8px;
+    -fx-background-insets: 1px 4px 1px 4px;
 }
 .dse-theme-dark .menu-item.danger-menu-item .label,
 .dse-theme-dark .danger-menu-item .label,
 .dse-theme-dark .danger-menu-item {
-    -fx-text-fill: #f87171;
+    -fx-text-fill: #fca5a5;
+    -fx-font-weight: 700;
+}
+.dse-theme-dark .menu-item.danger-menu-item:focused,
+.dse-theme-dark .menu-item.danger-menu-item:hover {
+    -fx-background-color: rgba(248, 113, 113, 0.16);
+    -fx-background-radius: 8px;
+    -fx-background-insets: 1px 4px 1px 4px;
 }
 .field-value {
     -fx-font-size: 13px;
@@ -2468,4 +2482,90 @@
 .dse-sw-pipeline .skeleton-3d-card {
     -fx-effect: null;
 }
+
+/* Profile-style ContextMenu & MenuButton parity across owned dialogs */
+.dse-theme-light .context-menu {
+    -fx-background-color: #ffffff;
+    -fx-border-color: #dbe5f1;
+    -fx-border-width: 1;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-padding: 8px 6px;
+    -fx-effect: dropshadow(gaussian, rgba(15, 23, 42, 0.14), 18, 0.12, 0, 8);
+}
+.dse-theme-dark .context-menu {
+    -fx-background-color: #0f172a;
+    -fx-border-color: #334155;
+    -fx-border-width: 1;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-padding: 8px 6px;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 18, 0.16, 0, 8);
+}
+.context-menu.erp-profile-action-menu .menu-item,
+.context-menu .menu-item {
+    -fx-min-width: 210px;
+    -fx-min-height: 36px;
+    -fx-padding: 7px 14px;
+    -fx-graphic-text-gap: 10px;
+    -fx-background-radius: 8px;
+    -fx-background-insets: 1px 4px 1px 4px;
+    -fx-cursor: hand;
+}
+.context-menu .menu-item > .label {
+    -fx-font-size: 13px;
+    -fx-font-weight: 700;
+}
+.dse-theme-light .context-menu .menu-item:focused,
+.dse-theme-light .context-menu .menu-item:hover {
+    -fx-background-color: rgba(37, 99, 235, 0.09);
+}
+.dse-theme-dark .context-menu .menu-item:focused,
+.dse-theme-dark .context-menu .menu-item:hover {
+    -fx-background-color: rgba(56, 189, 248, 0.15);
+}
+.dse-theme-light .context-menu .menu-item:disabled,
+.dse-theme-light .context-menu .menu-item:disabled .label { -fx-opacity: 0.45; }
+.dse-theme-dark .context-menu .menu-item:disabled,
+.dse-theme-dark .context-menu .menu-item:disabled .label { -fx-opacity: 0.50; }
+
+.dse-theme-light .context-menu .menu-item.erp-menu-semantic-blue .label { -fx-text-fill: #2563eb !important; }
+.dse-theme-light .context-menu .menu-item.erp-menu-semantic-green .label { -fx-text-fill: #059669 !important; }
+.dse-theme-light .context-menu .menu-item.erp-menu-semantic-orange .label { -fx-text-fill: #d97706 !important; }
+.dse-theme-light .context-menu .menu-item.erp-menu-semantic-purple .label { -fx-text-fill: #7c3aed !important; }
+.dse-theme-light .context-menu .menu-item.erp-menu-semantic-pink .label { -fx-text-fill: #dc2626 !important; }
+.dse-theme-light .context-menu .menu-item.erp-menu-semantic-teal .label { -fx-text-fill: #0d9488 !important; }
+.dse-theme-light .context-menu .menu-item.erp-menu-semantic-indigo .label { -fx-text-fill: #4f46e5 !important; }
+.dse-theme-light .context-menu .menu-item.erp-menu-semantic-amber .label { -fx-text-fill: #b45309 !important; }
+.dse-theme-light .context-menu .menu-item.erp-menu-semantic-coral .label { -fx-text-fill: #be123c !important; }
+
+.dse-theme-light .context-menu .erp-action-glyph-blue { -fx-icon-color: #2563eb; }
+.dse-theme-light .context-menu .erp-action-glyph-green { -fx-icon-color: #059669; }
+.dse-theme-light .context-menu .erp-action-glyph-orange { -fx-icon-color: #d97706; }
+.dse-theme-light .context-menu .erp-action-glyph-purple { -fx-icon-color: #7c3aed; }
+.dse-theme-light .context-menu .erp-action-glyph-pink { -fx-icon-color: #dc2626; }
+.dse-theme-light .context-menu .erp-action-glyph-teal { -fx-icon-color: #0d9488; }
+.dse-theme-light .context-menu .erp-action-glyph-indigo { -fx-icon-color: #4f46e5; }
+.dse-theme-light .context-menu .erp-action-glyph-amber { -fx-icon-color: #b45309; }
+.dse-theme-light .context-menu .erp-action-glyph-coral { -fx-icon-color: #be123c; }
+
+.dse-theme-dark .context-menu .menu-item.erp-menu-semantic-blue .label { -fx-text-fill: #60a5fa !important; }
+.dse-theme-dark .context-menu .menu-item.erp-menu-semantic-green .label { -fx-text-fill: #34d399 !important; }
+.dse-theme-dark .context-menu .menu-item.erp-menu-semantic-orange .label { -fx-text-fill: #fbbf24 !important; }
+.dse-theme-dark .context-menu .menu-item.erp-menu-semantic-purple .label { -fx-text-fill: #a78bfa !important; }
+.dse-theme-dark .context-menu .menu-item.erp-menu-semantic-pink .label { -fx-text-fill: #f87171 !important; }
+.dse-theme-dark .context-menu .menu-item.erp-menu-semantic-teal .label { -fx-text-fill: #2dd4bf !important; }
+.dse-theme-dark .context-menu .menu-item.erp-menu-semantic-indigo .label { -fx-text-fill: #a5b4fc !important; }
+.dse-theme-dark .context-menu .menu-item.erp-menu-semantic-amber .label { -fx-text-fill: #fbbf24 !important; }
+.dse-theme-dark .context-menu .menu-item.erp-menu-semantic-coral .label { -fx-text-fill: #fda4af !important; }
+
+.dse-theme-dark .context-menu .erp-action-glyph-blue { -fx-icon-color: #60a5fa; }
+.dse-theme-dark .context-menu .erp-action-glyph-green { -fx-icon-color: #34d399; }
+.dse-theme-dark .context-menu .erp-action-glyph-orange { -fx-icon-color: #fbbf24; }
+.dse-theme-dark .context-menu .erp-action-glyph-purple { -fx-icon-color: #a78bfa; }
+.dse-theme-dark .context-menu .erp-action-glyph-pink { -fx-icon-color: #f87171; }
+.dse-theme-dark .context-menu .erp-action-glyph-teal { -fx-icon-color: #2dd4bf; }
+.dse-theme-dark .context-menu .erp-action-glyph-indigo { -fx-icon-color: #a5b4fc; }
+.dse-theme-dark .context-menu .erp-action-glyph-amber { -fx-icon-color: #fbbf24; }
+.dse-theme-dark .context-menu .erp-action-glyph-coral { -fx-icon-color: #fda4af; }
 

@@ -150,9 +150,9 @@ public final class IconFactory {
                 && (Boolean.TRUE.equals(pane.getProperties().get(AppDialogRenderer.OWNED))
                     || pane.getStyleClass().contains(AppDialogRenderer.PANE_CLASS))) {
             // Custom dialogs own their buttons/action presentation, but field labels
-            // still participate in the shared semantic icon vocabulary. Walk only
-            // labels here so automatic button inference cannot regress dialog actions.
+            // and dialog action dropdown menus still participate in the shared semantic contract.
             decorateFieldLabelsOnly(pane);
+            decorateDialogMenusOnly(pane, visited);
             return;
         }
 
@@ -250,11 +250,12 @@ public final class IconFactory {
                 // Geometry belongs to the canonical Light/Dark theme CSS. Java supplies only semantics/behaviour.
                 if (menu.getTooltip() == null) menu.setTooltip(createTooltip("Open actions"));
             }
-            decorateMenuItems(menu, actionMenu);
+            boolean colourItems = !isExcludedActionMenu(menu.getStyleClass());
+            decorateMenuItems(menu, colourItems);
             if (!Boolean.TRUE.equals(menu.getProperties().get("erp.icons.bound"))) {
                 menu.getProperties().put("erp.icons.bound", true);
                 menu.showingProperty().addListener((obs, oldValue, showing) -> {
-                    if (showing) decorateMenuItems(menu, isTableActionMenu(menu));
+                    if (showing) decorateMenuItems(menu, !isExcludedActionMenu(menu.getStyleClass()));
                 });
             }
         }
@@ -312,6 +313,37 @@ public final class IconFactory {
         if (node instanceof Parent parent) {
             for (Node child : parent.getChildrenUnmodifiable()) decorateFieldLabelsOnly(child, visited);
         }
+    }
+
+    private static void decorateDialogMenusOnly(Node node, IdentityHashMap<Node, Boolean> visited) {
+        if (node == null) return;
+        if (node instanceof MenuButton menu && visited.put(menu, Boolean.TRUE) == null) {
+            if (!isExcludedActionMenu(menu.getStyleClass())) {
+                decorateMenuItemsOnly(menu);
+            }
+            return;
+        }
+        if (node instanceof ScrollPane scroll) {
+            decorateDialogMenusOnly(scroll.getContent(), visited);
+        } else if (node instanceof TabPane tabs) {
+            for (Tab tab : tabs.getTabs()) decorateDialogMenusOnly(tab.getContent(), visited);
+        } else if (node instanceof TitledPane titled) {
+            decorateDialogMenusOnly(titled.getContent(), visited);
+        } else if (node instanceof Accordion accordion) {
+            for (TitledPane pane : accordion.getPanes()) decorateDialogMenusOnly(pane.getContent(), visited);
+        } else if (node instanceof SplitPane split) {
+            for (Node item : split.getItems()) decorateDialogMenusOnly(item, visited);
+        }
+        if (node instanceof Parent parent) {
+            for (Node child : parent.getChildrenUnmodifiable()) decorateDialogMenusOnly(child, visited);
+        }
+    }
+
+    private static boolean isExcludedActionMenu(javafx.collections.ObservableList<String> styleClasses) {
+        if (styleClasses == null || styleClasses.isEmpty()) return false;
+        return styleClasses.contains("sales-entry-item-suggestions")
+                || styleClasses.contains("erp-item-suggestions")
+                || styleClasses.contains("register-column-chooser-menu");
     }
 
     private static void decorateFieldLabel(Label label) {
@@ -558,21 +590,27 @@ public final class IconFactory {
      * never recoloured just because they happen to contain MenuItems.
      */
     public static void decorateActionMenu(ContextMenu menu) {
-        if (menu == null) return;
-        for (MenuItem item : menu.getItems()) {
-            String semantic = menuItemSemantic(item);
-            if (semantic != null) decorateMenuItem(item, semantic, true);
+        if (menu == null || isExcludedActionMenu(menu.getStyleClass())) return;
+        if (!menu.getStyleClass().contains("erp-profile-action-menu")) {
+            menu.getStyleClass().add("erp-profile-action-menu");
         }
+        decorateContextMenuItems(menu);
+        org.example.theme.ThemeManager.applyToPopup(menu, menu.getOwnerNode());
         if (!Boolean.TRUE.equals(menu.getProperties().get("erp.action-menu.semantic-bound"))) {
             menu.getProperties().put("erp.action-menu.semantic-bound", true);
             menu.showingProperty().addListener((obs, oldValue, showing) -> {
                 if (showing) {
-                    for (MenuItem item : menu.getItems()) {
-                        String semantic = menuItemSemantic(item);
-                        if (semantic != null) decorateMenuItem(item, semantic, true);
-                    }
+                    org.example.theme.ThemeManager.applyToPopup(menu, menu.getOwnerNode());
+                    decorateContextMenuItems(menu);
                 }
             });
+        }
+    }
+
+    private static void decorateContextMenuItems(ContextMenu menu) {
+        for (MenuItem item : menu.getItems()) {
+            String semantic = menuItemSemantic(item);
+            if (semantic != null) decorateMenuItem(item, semantic, true);
         }
     }
 
@@ -1488,6 +1526,8 @@ public final class IconFactory {
         // Action verbs must win over broad business nouns. This prevents labels such
         // as "Edit Sale" from degrading to a generic Sale icon and keeps controller
         // wording changes deterministic across cached screens.
+        if (value.contains("inactive") || value.contains("deactivate") || value.contains("mark inactive")) return "cancel";
+        if (value.contains("activate") || value.contains("mark active")) return "complete";
         if (value.contains("edit") || value.contains("rename")) return "edit";
         if (value.contains("delete") || value.contains("remove")) return "delete";
         if (value.contains("record payment") || value.contains("save payment") || value.contains("plan paid") || value.contains("paid details")) return "payment";
@@ -1624,6 +1664,8 @@ public final class IconFactory {
         if (value.contains("download")) return "download";
         if (value.contains("save")) return "save";
         if (value.contains("add") || value.contains("new") || value.contains("create")) return "add";
+        if (value.contains("inactive") || value.contains("deactivate") || value.contains("mark inactive")) return "cancel";
+        if (value.contains("activate") || value.contains("mark active")) return "complete";
         if (value.contains("edit") || value.contains("rename")) return "edit";
         if (value.contains("delete") || value.contains("remove")) return "delete";
         if (value.contains("clear filter") || value.contains("reset filter")) return "refresh";

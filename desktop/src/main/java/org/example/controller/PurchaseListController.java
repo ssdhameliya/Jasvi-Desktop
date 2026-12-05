@@ -290,6 +290,7 @@ public class PurchaseListController implements ScreenLifecycle{
      target.set(row);
      updateAvailability.accept(row);
      if (sharedMenu.isShowing()) sharedMenu.hide();
+     org.example.theme.ThemeManager.applyToPopup(sharedMenu, button);
      sharedMenu.show(button, javafx.geometry.Side.BOTTOM, 0, 0);
     });
    }

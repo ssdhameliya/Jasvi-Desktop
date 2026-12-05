@@ -43,8 +43,12 @@ public class ShowcaseService {
                     SETTING_KEY
             );
             if (!values.isEmpty() && values.getFirst() != null && !values.getFirst().isBlank()) {
-                cachedJson = values.getFirst();
-                return cachedJson;
+                String stored = values.getFirst();
+                // Upgrade legacy pre-catalog CNC showcase payload to the seeded Hydrotest catalog baseline
+                if (!isLegacyPreCatalogPayload(stored)) {
+                    cachedJson = stored;
+                    return cachedJson;
+                }
             }
         } catch (Exception ex) {
             // Database might not be initialized or accessible during early bootstrap
@@ -64,6 +68,10 @@ public class ShowcaseService {
 
         cachedJson = "{}";
         return cachedJson;
+    }
+
+    private static boolean isLegacyPreCatalogPayload(String json) {
+        return json != null && !json.contains("\"products\"") && json.contains("\"machinery\"");
     }
 
     public synchronized void saveShowcaseJson(String json) {

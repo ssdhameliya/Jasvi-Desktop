@@ -54,7 +54,7 @@ public class ItemMasterController implements ScreenLifecycle {
     @FXML private Label lblPage;
     private final List<Item> filteredItems = new ArrayList<>();
     private int currentPage = 0;
-    @FXML private Button btnReset,btnRefresh,btnDeleteSelected,btnImportExcel,btnExportExcel;
+    @FXML private Button btnReset,btnRefresh,btnDeleteSelected,btnImportExcel,btnExportExcel,btnWebsiteCatalog;
     @FXML private StackPane itemPageIcon,itemTotalIcon,itemCategoryIcon,itemLowIcon,itemValueIcon;
 
 
@@ -107,6 +107,16 @@ public class ItemMasterController implements ScreenLifecycle {
             btnExportExcel.setGraphicTextGap(7);
             btnExportExcel.getProperties().put("erp-icon-preserve", true);
         }
+        if (btnWebsiteCatalog != null) {
+            btnWebsiteCatalog.setGraphic(IconFactory.compactIcon("showcase", 15));
+            btnWebsiteCatalog.setGraphicTextGap(7);
+            btnWebsiteCatalog.getProperties().put("erp-icon-preserve", true);
+        }
+    }
+
+    @FXML
+    private void openWebsiteCatalog() {
+        org.example.util.WebsiteCatalogStudioDialog.show(tableItems);
     }
 
     @FXML

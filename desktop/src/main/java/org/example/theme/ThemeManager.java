@@ -1,9 +1,11 @@
 package org.example.theme;
 
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.stage.Window;
 import javafx.stage.Stage;
 import javafx.scene.control.DialogPane;
+import javafx.scene.control.PopupControl;
 import org.example.util.PlatformUiSupport;
 import org.example.util.WorkflowFocusManager;
 import javafx.collections.ListChangeListener;
@@ -39,6 +41,40 @@ public final class ThemeManager {
         String themeUrl = ownerThemeUrl(owner);
         if (themeUrl == null) themeUrl = activeThemeUrl();
         applyResolvedTheme(scene, themeUrl);
+    }
+
+    /**
+     * Ensures popup controls such as standalone ContextMenus and MenuButton dropdowns
+     * inherit the active Light/Dark stylesheets and root theme classes before their
+     * initial JavaFX CSS pass runs.
+     */
+    public static void applyToPopup(PopupControl popup, Node anchor) {
+        if (popup == null) return;
+        installWindowHook();
+        Window owner = anchor != null && anchor.getScene() != null
+                ? anchor.getScene().getWindow()
+                : popup.getOwnerWindow();
+        if (owner == null) {
+            owner = Window.getWindows().stream()
+                    .filter(w -> w != popup && w.isShowing() && w.getScene() != null)
+                    .findFirst()
+                    .orElse(null);
+        }
+        String themeUrl = ownerThemeUrl(owner);
+        if (themeUrl == null) themeUrl = activeThemeUrl();
+        if (popup.getScene() != null) {
+            applyResolvedTheme(popup.getScene(), themeUrl);
+        }
+        if (!Boolean.TRUE.equals(popup.getProperties().get("dse.popup.theme.bound"))) {
+            popup.getProperties().put("dse.popup.theme.bound", true);
+            popup.showingProperty().addListener((obs, wasShowing, showing) -> {
+                if (showing && popup.getScene() != null) {
+                    Window currentOwner = popup.getOwnerWindow();
+                    String resolved = ownerThemeUrl(currentOwner);
+                    applyResolvedTheme(popup.getScene(), resolved != null ? resolved : activeThemeUrl());
+                }
+            });
+        }
     }
 
     private static String activeThemeUrl() {
@@ -101,6 +137,9 @@ public final class ThemeManager {
                         applyTheme(window.getScene(), owner);
                     }
                 });
+                if (window instanceof PopupControl popupControl && window.getScene() != null) {
+                    applyToPopup(popupControl, popupControl.getOwnerNode());
+                }
                 if (window.getScene() != null) {
                     Window owner = window instanceof Stage stage ? stage.getOwner()
                             : (window instanceof javafx.stage.PopupWindow popup ? popup.getOwnerWindow() : null);

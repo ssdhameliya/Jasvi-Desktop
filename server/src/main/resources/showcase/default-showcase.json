@@ -1,171 +1,2899 @@
 {
-  "version": 1,
-  "lastModified": "2026-10-31T19:00:00Z",
-  "branding": {
+  "catalogSchemaVersion": 2,
+  "version": 2,
+  "lastModified": "2026-12-05T06:00:09Z",
+  "siteConfig": {
     "companyName": "JASVI INDUSTRIES",
-    "tagline": "Precision Engineering",
-    "badgeText": "Next-Gen Industrial Digital Engineering",
-    "portalUrl": "https://erp.jasviindustries.in/"
+    "isoBadge": "AN ISO 9001 : 2015 COMPANY",
+    "heroSlogan": "A ONE STOP SOLUTION FOR HYDROTEST MATERIALS",
+    "tagline": "Committed with Performance • Productivity • Delivery",
+    "footerSummary": "A one stop solution for hydrotest materials — Valves, Flanges, Fasteners, Gaskets & Industrial Hoses. Committed with Performance, Productivity & Delivery.",
+    "copyrightYear": "2026",
+    "website": "www.jasviindustries.in",
+    "brandLogoUrl": "",
+    "faviconUrl": "",
+    "phoneDisplay": "+91 72280 99500",
+    "phoneRaw": "+917228099500",
+    "phoneSecondaryDisplay": "+91 81281 84625",
+    "phoneSecondaryRaw": "+918128184625",
+    "email": "jasviindustries1989@gmail.com",
+    "emailSecondary": "marketing@jasviindustries.in",
+    "address": "52, Darshanvill Park, Nr. Gopal Chowk, Nikol - Naroda Road, Ahmedabad, Gujarat - 382345",
+    "officeAddress": "52, Darshanvill Park, Nr. Gopal Chowk, Nikol - Naroda Road, Ahmedabad, Gujarat - 382345",
+    "factoryAddress": "Plot no. 40 & 41, Virat Industries Estate, Nr. Amba Hotel, Ta. Daskroi, Ahmedabad - 382433",
+    "googleMapsUrl": "https://www.google.com/maps/search/?api=1&query=Darshanvill+Park+Nr+Gopal+Chowk+Nikol+Naroda+Road+Ahmedabad+382345",
+    "factoryMapsUrl": "https://www.google.com/maps/search/?api=1&query=Virat+Industries+Estate+Nr+Amba+Hotel+Daskroi+Ahmedabad+382433",
+    "googleMapsEmbedUrl": "https://maps.google.com/maps?q=Nikol%20Naroda%20Road%20Ahmedabad%20382345&t=&z=14&ie=UTF8&iwloc=&output=embed",
+    "socials": {
+      "linkedin": "https://www.linkedin.com/company/jasvi-industries",
+      "linkedinEnabled": true,
+      "directInquiryLabel": "WhatsApp Connect",
+      "directInquiryEnabled": true,
+      "youtube": "",
+      "instagram": "",
+      "facebook": "",
+      "indiamart": ""
+    }
   },
-  "hero": {
-    "badge": "Next-Gen Industrial Digital Engineering",
-    "headline": "Precision Machining. Zero Compromise.",
-    "leadParagraph": "Jasvi Industries delivers micron-tolerance 5-axis CNC milling, high-speed turning, and turnkey contract fabrication for global aerospace, EV, and high-tech engineering partners.",
-    "primaryCta": { "label": "Instant Blueprint RFQ", "anchor": "#rfq" },
-    "secondaryCta": { "label": "Explore 3D Machinery", "anchor": "#showcase-3d" },
-    "kpiStats": [
-      { "id": "stat-1", "number": "15", "suffix": "+", "label": "Years Industrial Mastery" },
-      { "id": "stat-2", "number": "±0.01", "suffix": "mm", "label": "CMM Verified Tolerance" },
-      { "id": "stat-3", "number": "10K", "suffix": "+", "label": "Precision Parts Delivered" },
-      { "id": "stat-4", "number": "ISO", "suffix": "9001", "label": "Certified Quality System" }
-    ]
-  },
-  "marquee": [
-    "ISO 9001:2015 Certified System",
-    "5-Axis Simultaneous VMC",
-    "±0.005mm Micron Tolerance",
-    "CMM 3D Metrology Lab",
-    "Aerospace Ti-6Al-4V Grade",
-    "100% Full Material Traceability",
-    "DFM Blueprint Analysis",
-    "Automated Live-Tooling Turning"
-  ],
-  "machinerySection": {
-    "badge": "Interactive 3D Coverflow",
-    "title": "Advanced Machinery & Workstations",
-    "subtitle": "Swipe, drag, or hover across our high-precision CNC stations, climate-controlled metrology suites, and automated fabrication cells."
-  },
-  "machinery": [
+  "heroSlides": [
     {
-      "id": "mach-vmc-5axis",
-      "badge": "Simultaneous Multi-Axis",
-      "title": "5-Axis VMC Machining",
-      "description": "Engineered for impellers, aerospace turbine blades, and compound complex housings in a single clamping.",
-      "image": "assets/images/machine_vmc_5axis.jpg",
-      "specs": [
-        { "key": "Working Area", "value": "1200 x 800 x 600 mm" },
-        { "key": "Positional Accuracy", "value": "±0.004 mm" },
-        { "key": "Direct Spindle", "value": "15,000 RPM HSK-A63" }
+      "id": "slide-1",
+      "tabLabel": "01 Valves",
+      "chipTop": "ISO 9001 : 2015",
+      "chipBottom": "API 6D / API 598",
+      "badge": "AN ISO 9001 : 2015 COMPANY • HYDROTEST MATERIALS",
+      "title": "A One Stop Solution for Hydrotest Materials",
+      "subtitle": "Precision-engineered Cast Carbon, Stainless & Alloy Steel Ball, Gate, Globe, Check, Butterfly Valves & Strainers built for zero-leakage industrial performance.",
+      "ctaPrimaryText": "Explore Full Catalog (11)",
+      "ctaPrimaryLink": "products.html",
+      "ctaSecondaryText": "Contact Us Directly",
+      "ctaSecondaryLink": "contact.html",
+      "schematicType": "ball",
+      "heroImage": "assets/images/products/ball-valve-gear.png",
+      "heroImageAlt": "Jasvi Industries Gear Operated Cast Steel Ball Valve",
+      "divisionTheme": "valves",
+      "stats": [
+        {
+          "label": "Core Valve Range",
+          "value": "1/2\" – 48\""
+        },
+        {
+          "label": "Pressure Class",
+          "value": "150# – 2500#"
+        },
+        {
+          "label": "Testing Std",
+          "value": "API 598 / BS 6755"
+        }
       ],
       "active": true,
       "sortOrder": 1
     },
     {
-      "id": "mach-cnc-turning",
-      "badge": "Live-Tooling Lathe",
-      "title": "CNC Precision Turning",
-      "description": "Twin-spindle turning centers with driven tools for mill-turn rotational components and high-precision shafts.",
-      "image": "assets/images/machine_cnc_turning.jpg",
-      "specs": [
-        { "key": "Max Chucking Dia", "value": "Ø 450 mm" },
-        { "key": "Bed Length", "value": "Up to 1000 mm" },
-        { "key": "Surface Quality", "value": "Ra 0.35 µm" }
+      "id": "slide-2",
+      "tabLabel": "02 Flanges",
+      "chipTop": "1/2\" × 48\" NB",
+      "chipBottom": "150#–2500# / PN100",
+      "badge": "ASME B16.5 • B16.47 SERIES A & B • EN 1092 • DIN",
+      "title": "Forged & Precision Machined Industrial Flanges",
+      "subtitle": "Socket Weld (SWRF), Slip On (SORF), Blind (BLRF/BLRTJ), Weld Neck (WNRF/WNRTJ), Ring Type & Special Flanges in A105, LF2, F11, F22, F91, F304 & F316L.",
+      "ctaPrimaryText": "View Flanges Series",
+      "ctaPrimaryLink": "products.html?category=flanges",
+      "ctaSecondaryText": "Open CAD Matrix",
+      "ctaSecondaryLink": "engineering-lab.html",
+      "schematicType": "flanges",
+      "heroImage": "assets/images/products/flanges-range.png",
+      "heroImageAlt": "Jasvi Industries Industrial Pipe Flanges Assortment",
+      "divisionTheme": "flanges",
+      "stats": [
+        {
+          "label": "Size Coverage",
+          "value": "1/2\" – 48\" NB"
+        },
+        {
+          "label": "Class / PN",
+          "value": "150#–2500# / PN100"
+        },
+        {
+          "label": "MOC Grades",
+          "value": "A105 • F11 • F316L"
+        }
       ],
       "active": true,
       "sortOrder": 2
     },
     {
-      "id": "mach-cmm-lab",
-      "badge": "Metrology & Traceability",
-      "title": "3D CNC CMM Quality Lab",
-      "description": "Climate-controlled Clean Room metrology with laser line probes and Renishaw 5-axis scanning heads.",
-      "image": "assets/images/quality_cmm_inspection.jpg",
-      "specs": [
-        { "key": "Resolution", "value": "0.0001 mm (0.1µ)" },
-        { "key": "Standards", "value": "ISO 10360-2 Certified" },
-        { "key": "Reporting", "value": "Full PPAP Level 3 / FAI" }
+      "id": "slide-3",
+      "tabLabel": "03 Fasteners & Gaskets",
+      "chipTop": "ASME B16.20",
+      "chipBottom": "Max Stud 3000 mm",
+      "badge": "ASME B16.20 • STUD BOLTS M3–M120 • RTJ HARDNESS",
+      "title": "High-Tensile Fasteners & Industrial Gaskets",
+      "subtitle": "Complete hydrotest bolting & sealing supply: HT Hex Bolts, Studs up to 3000 mm, Socket Allen Bolts paired with Spiral Wound, Champion & RTJ Gaskets.",
+      "ctaPrimaryText": "View Fasteners & Gaskets",
+      "ctaPrimaryLink": "products.html?category=gaskets",
+      "ctaSecondaryText": "RTJ Hardness Chart",
+      "ctaSecondaryLink": "engineering-lab.html#rtj-lab",
+      "schematicType": "gaskets",
+      "heroImage": "assets/images/products/gaskets-range.png",
+      "heroImageAlt": "Jasvi Industries Spiral Wound, Champion & RTJ Gaskets",
+      "divisionTheme": "gaskets",
+      "stats": [
+        {
+          "label": "Bolting Range",
+          "value": "M3 – M120"
+        },
+        {
+          "label": "Max Stud Length",
+          "value": "3000 MM (120\")"
+        },
+        {
+          "label": "Gasket Std",
+          "value": "ASME B16.20 / RTJ"
+        }
       ],
       "active": true,
       "sortOrder": 3
     },
     {
-      "id": "mach-smart-cell",
-      "badge": "Industry 4.0 Digital Twin",
-      "title": "Smart Manufacturing Cell",
-      "description": "Connected IoT machining floor with live telemetry, automated tool life management, and zero downtime scheduling.",
-      "image": "assets/images/hero_smart_factory.jpg",
-      "specs": [
-        { "key": "Telemetry", "value": "Live Spindle Load / OEE" },
-        { "key": "Traceability", "value": "QR / Barcoded Batches" },
-        { "key": "Capacity", "value": "24/7 Lights-Out Operations" }
+      "id": "slide-4",
+      "tabLabel": "04 Hose Pipes",
+      "chipTop": "1/4\" – 12\" NB",
+      "chipBottom": "PTFE & O2 Cleaned",
+      "badge": "EN 853 1SN–4SH • SAE 100R13/R15 • SS 1/4\"–12\"",
+      "title": "High-Pressure Hydraulic & SS Corrugated Hoses",
+      "subtitle": "Four-spiral high tensile hydraulic hose assemblies (-40°C to +100°C) and single/double braided SS 304/316 annular corrugated hoses for extreme service.",
+      "ctaPrimaryText": "View Hose Assemblies (2)",
+      "ctaPrimaryLink": "products.html?category=hoses",
+      "ctaSecondaryText": "Request Hydrotest RFQ",
+      "ctaSecondaryLink": "contact.html",
+      "schematicType": "hose",
+      "heroImage": "assets/images/products/hose-corrugated.png",
+      "heroImageAlt": "Jasvi Industries Stainless Steel Corrugated Flexible Hose",
+      "divisionTheme": "hoses",
+      "stats": [
+        {
+          "label": "SS Corrugated",
+          "value": "1/4\" – 12\" NB"
+        },
+        {
+          "label": "Hydraulic Specs",
+          "value": "EN 853 / SAE R15"
+        },
+        {
+          "label": "Options",
+          "value": "PTFE & O2 Cleaned"
+        }
       ],
       "active": true,
       "sortOrder": 4
-    },
-    {
-      "id": "mach-dfm-pipeline",
-      "badge": "Automated DFM Suite",
-      "title": "Instant Blueprint Engineering",
-      "description": "Algorithmic CAD analysis detecting tool reachability, undercut warnings, and material cost optimization.",
-      "image": "assets/images/ui_mockup_catalog_rfq.jpg",
-      "specs": [
-        { "key": "CAD Support", "value": "STEP, IGES, DXF, SLDPRT" },
-        { "key": "Turnaround", "value": "< 24 Hour Quotes" },
-        { "key": "Integration", "value": "Direct to Jasvi ERP" }
-      ],
-      "active": true,
-      "sortOrder": 5
     }
   ],
-  "portfolioSection": {
-    "badge": "Portfolio & Case Studies",
-    "title": "Engineered Components Showcase",
-    "subtitle": "Hover over each card to experience dynamic 3D perspective tilting. Real components engineered by Jasvi Industries."
-  },
-  "portfolio": {
-    "categories": [
-      { "key": "all", "label": "All Industries" },
-      { "key": "aerospace", "label": "Aerospace" },
-      { "key": "automotive", "label": "Automotive & EV" },
-      { "key": "energy", "label": "Energy & Hydraulics" }
-    ],
-    "items": [
-      {
-        "id": "port-1",
-        "category": "aerospace",
-        "tag": "Aerospace",
-        "title": "Titanium Impeller Rotor",
-        "meta": "Machined from solid Grade 5 Titanium billet using 5-axis continuous milling.",
-        "badges": ["Ti-6Al-4V", "±0.008 mm", "CMM Inspected"],
-        "active": true
-      },
-      {
-        "id": "port-2",
-        "category": "automotive",
-        "tag": "Automotive & EV",
-        "title": "EV Motor Housing Manifold",
-        "meta": "Integrated cooling jacket with leak-proof O-ring channels and precision bore tolerances.",
-        "badges": ["Al 6061-T6", "H7 Bore Fit", "Pressure Tested"],
-        "active": true
-      },
-      {
-        "id": "port-3",
-        "category": "energy",
-        "tag": "Energy & Hydraulics",
-        "title": "High-Pressure Valve Spool",
-        "meta": "Sub-micron cylindrical grinding and micro-honing for 450 bar hydraulic circuits.",
-        "badges": ["SS 316L", "Ra 0.2 µm", "Cryo Treated"],
-        "active": true
-      }
-    ]
-  },
-  "processSection": {
-    "badge": "Execution Blueprint",
-    "title": "From Blueprint to Global Dispatch",
-    "subtitle": "Our four-phase execution pipeline guarantees predictable lead times, zero defect tolerance, and end-to-end traceability."
-  },
-  "process": [
-    { "step": "01", "title": "DFM Feasibility", "description": "CAD model review, toolpath simulation, and material yield optimization within 24 hours." },
-    { "step": "02", "title": "CNC Machining", "description": "Multi-axis automated machining with calibrated tooling and real-time spindle monitoring." },
-    { "step": "03", "title": "CMM Metrology", "description": "100% dimensional verification against GD&T specs with digital CMM inspection reports." },
-    { "step": "04", "title": "Global Delivery", "description": "VCI anti-rust barrier packaging and barcoded shipment with complete material certificates." }
+  "categories": [
+    {
+      "id": "valves",
+      "name": "Industrial Valves (6)"
+    },
+    {
+      "id": "flanges",
+      "name": "Flanges (1)"
+    },
+    {
+      "id": "fasteners",
+      "name": "Fasteners (1)"
+    },
+    {
+      "id": "gaskets",
+      "name": "Gaskets (1)"
+    },
+    {
+      "id": "hoses",
+      "name": "Hose Pipes (2)"
+    }
   ],
-  "contact": {
-    "plantAddress": "Plot No. 42, GIDC Industrial Estate,\nSurat, Gujarat, India.",
-    "email": "info@jasviindustries.in",
-    "phone": "+91 98765 43210",
-    "certification": "ISO 9001:2015 Certified",
-    "tagline": "Premier Indian manufacturer specializing in high-tolerance 5-axis CNC milling, precision turning, and turnkey industrial solutions for global enterprise clients.",
-    "copyrightYear": 2026
-  }
+  "products": [
+    {
+      "id": 1,
+      "slug": "ball-valves",
+      "name": "Ball Valves",
+      "subtitle": "Cast Carbon, Stainless or Alloy Steel (ASME Class 150# – 2500#)",
+      "category": "valves",
+      "schematic": "ball",
+      "image": "assets/images/products/ball-valve-gear.png",
+      "images": [
+        {
+          "src": "assets/images/products/ball-valve-gear.png",
+          "label": "Gear Operated Ball Valve"
+        },
+        {
+          "src": "assets/images/products/ball-valve-lever.png",
+          "label": "Lever Operated Split Body Ball Valve"
+        },
+        {
+          "src": "assets/images/products/ball-valve-pneumatic.png",
+          "label": "Pneumatic Actuator Package"
+        }
+      ],
+      "cadImages": [],
+      "sizeRange": "NPS 2\" – 24\" (DN 50 – DN 600)",
+      "pressureClasses": [
+        "150#",
+        "300#",
+        "600#",
+        "900#",
+        "1500#",
+        "2500#"
+      ],
+      "materials": [
+        "WCB",
+        "CF8",
+        "CF8M",
+        "Alloy Steel"
+      ],
+      "endConnections": [
+        "Threaded",
+        "RF Flanged",
+        "RTJ",
+        "Butt Weld"
+      ],
+      "standardsBadge": "API 6D / BS 5351 • API 607 Fire Safe",
+      "summary": "2-Piece / 3-Piece Side Entry and Split Body Cast Carbon, Stainless, and Alloy Steel Ball Valves built for Refineries, Petrochemicals, Thermal Power Plants, and Process Industries.",
+      "applications": "Valves are designed for handling Liquid, Vapour, Air, Gas and Fluid in Refineries, Petrochemicals, Thermal Power Plants, Fertilizers, Chemical & Process Industries.",
+      "features": [
+        "Available in 2-Piece / 3-Piece Body, Side Entry / Split Body designs",
+        "Fire Safe construction to API 607 / API 6FA with antistatic & anti-blowout stem features",
+        "Available in Floating & Trunnion Mounted Ball designs with Soft & Metal-seated options",
+        "Full Port and Reduce Port configurations with multiple V-Teflon live-loaded packing",
+        "Actuation: Lever, Gear Box, Pneumatic, and Electric Actuator Operated",
+        "End Connections: Threaded, RF / RTJ Flanged, and Butt Weld Ends"
+      ],
+      "standards": [
+        {
+          "item": "Size & Rating Range",
+          "std": "NPS 2\" – 24\" (DN 50 – 600) • ASME Class 150# – 2500#"
+        },
+        {
+          "item": "Design Standard",
+          "std": "API 6D / BS 5351"
+        },
+        {
+          "item": "Testing Standard",
+          "std": "API 598 / BS 6755"
+        },
+        {
+          "item": "Face-to-Face Dimensions",
+          "std": "ASME B16.10"
+        },
+        {
+          "item": "Flange Drilling",
+          "std": "ASME B16.5"
+        },
+        {
+          "item": "Fire Safe Standard",
+          "std": "API 607 / API 6FA"
+        }
+      ],
+      "bom": [
+        {
+          "part": "Body & Side Piece",
+          "wcb": "ASTM A216 WCB / A105",
+          "cf8": "CF8 / F304",
+          "cf8m": "CF8M / F316 / Alloy Steel"
+        },
+        {
+          "part": "Ball",
+          "wcb": "WCB + ENP / SS 304 / SS 316",
+          "cf8": "SS 304 / CF8",
+          "cf8m": "SS 316 / CF8M"
+        },
+        {
+          "part": "Stem",
+          "wcb": "AISI 410 / 17-4 PH",
+          "cf8": "SS 304",
+          "cf8m": "SS 316"
+        },
+        {
+          "part": "Seat Seal",
+          "wcb": "PTFE / RPTFE / CFT / Metal Seated",
+          "cf8": "PTFE / RPTFE / Metal",
+          "cf8m": "PTFE / RPTFE / PEEK / Metal"
+        },
+        {
+          "part": "Body Gasket & Packing",
+          "wcb": "Spiral Wound / Graphite / PTFE",
+          "cf8": "PTFE / Graphite",
+          "cf8m": "PTFE / Graphite"
+        },
+        {
+          "part": "Stud & Nut",
+          "wcb": "ASTM A193 B7 / A194 2H",
+          "cf8": "B8 / Gr. 8",
+          "cf8m": "B8M / Gr. 8M"
+        }
+      ],
+      "dimensions": {
+        "ASME Class 150#": {
+          "headers": [
+            "DN (mm)",
+            "F to F",
+            "Flange Dia",
+            "RFD",
+            "THK",
+            "PCD",
+            "Hole Dia",
+            "No. of Holes"
+          ],
+          "rows": [
+            [
+              "50",
+              "178",
+              "150",
+              "92",
+              "17.5",
+              "120.7",
+              "19.05",
+              "4"
+            ],
+            [
+              "65",
+              "190",
+              "180",
+              "105",
+              "20.7",
+              "139.7",
+              "19.05",
+              "4"
+            ],
+            [
+              "80",
+              "203",
+              "190",
+              "127",
+              "22.3",
+              "152.4",
+              "19.05",
+              "4"
+            ],
+            [
+              "100",
+              "229",
+              "230",
+              "157",
+              "22.3",
+              "190.5",
+              "19.05",
+              "8"
+            ],
+            [
+              "150",
+              "267",
+              "280",
+              "216",
+              "23.9",
+              "241.3",
+              "22.22",
+              "8"
+            ],
+            [
+              "200",
+              "292",
+              "345",
+              "270",
+              "27.0",
+              "298.5",
+              "22.22",
+              "8"
+            ],
+            [
+              "250",
+              "330",
+              "405",
+              "324",
+              "28.6",
+              "362.0",
+              "25.4",
+              "12"
+            ],
+            [
+              "300",
+              "356",
+              "485",
+              "381",
+              "30.2",
+              "431.8",
+              "25.4",
+              "12"
+            ]
+          ]
+        },
+        "ASME Class 300#": {
+          "headers": [
+            "DN (mm)",
+            "F to F",
+            "Flange Dia",
+            "RFD",
+            "THK",
+            "PCD",
+            "Hole Dia",
+            "No. of Holes"
+          ],
+          "rows": [
+            [
+              "50",
+              "216",
+              "165",
+              "92",
+              "20.7",
+              "127.0",
+              "19.05",
+              "8"
+            ],
+            [
+              "65",
+              "241",
+              "190",
+              "105",
+              "23.9",
+              "149.2",
+              "22.22",
+              "8"
+            ],
+            [
+              "80",
+              "282",
+              "210",
+              "127",
+              "27.0",
+              "168.3",
+              "22.22",
+              "8"
+            ],
+            [
+              "100",
+              "305",
+              "255",
+              "157",
+              "30.2",
+              "200.0",
+              "22.22",
+              "8"
+            ],
+            [
+              "150",
+              "403",
+              "320",
+              "216",
+              "35.0",
+              "269.9",
+              "22.22",
+              "12"
+            ],
+            [
+              "200",
+              "502",
+              "380",
+              "270",
+              "39.7",
+              "330.2",
+              "25.4",
+              "12"
+            ],
+            [
+              "250",
+              "568",
+              "445",
+              "324",
+              "46.1",
+              "387.4",
+              "28.57",
+              "12"
+            ],
+            [
+              "300",
+              "648",
+              "520",
+              "381",
+              "49.3",
+              "450.8",
+              "31.75",
+              "12"
+            ]
+          ]
+        },
+        "ASME Class 600#": {
+          "headers": [
+            "DN (mm)",
+            "F to F",
+            "Flange Dia",
+            "RFD",
+            "THK",
+            "PCD",
+            "Hole Dia",
+            "No. of Holes"
+          ],
+          "rows": [
+            [
+              "50",
+              "292",
+              "165",
+              "92",
+              "25.4",
+              "127.0",
+              "19.05",
+              "8"
+            ],
+            [
+              "65",
+              "330",
+              "190",
+              "105",
+              "28.6",
+              "149.2",
+              "22.22",
+              "8"
+            ],
+            [
+              "80",
+              "356",
+              "210",
+              "127",
+              "31.8",
+              "168.3",
+              "22.22",
+              "8"
+            ],
+            [
+              "100",
+              "432",
+              "275",
+              "157",
+              "38.1",
+              "215.9",
+              "25.4",
+              "8"
+            ],
+            [
+              "150",
+              "559",
+              "355",
+              "216",
+              "47.7",
+              "292.1",
+              "28.57",
+              "12"
+            ],
+            [
+              "200",
+              "660",
+              "420",
+              "270",
+              "55.6",
+              "349.2",
+              "31.75",
+              "12"
+            ],
+            [
+              "250",
+              "787",
+              "510",
+              "324",
+              "63.5",
+              "431.8",
+              "34.92",
+              "16"
+            ],
+            [
+              "300",
+              "838",
+              "560",
+              "381",
+              "66.7",
+              "489.0",
+              "34.92",
+              "20"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": true,
+      "sortOrder": 1
+    },
+    {
+      "id": 2,
+      "slug": "gate-valves",
+      "name": "Gate Valves",
+      "subtitle": "Cast Carbon, Stainless or Alloy Steel (ASME Class 150# – 2500#)",
+      "category": "valves",
+      "schematic": "gate",
+      "image": "assets/images/products/gate-valve-600.png",
+      "images": [
+        {
+          "src": "assets/images/products/gate-valve-600.png",
+          "label": "Class 600# Bolted Bonnet Gate Valve"
+        },
+        {
+          "src": "assets/images/products/gate-valve-150.png",
+          "label": "Class 150# OS&Y Gate Valve"
+        }
+      ],
+      "cadImages": [
+        {
+          "src": "assets/images/products/gate-valve-cad.png",
+          "label": "Bolted Bonnet Gate Valve CAD Drawing"
+        }
+      ],
+      "sizeRange": "NPS 2\" – 24\" (DN 50 – DN 600)",
+      "pressureClasses": [
+        "150#",
+        "300#",
+        "600#",
+        "900#",
+        "1500#",
+        "2500#"
+      ],
+      "materials": [
+        "WCB",
+        "CF8",
+        "CF8M",
+        "Alloy Steel"
+      ],
+      "endConnections": [
+        "Threaded",
+        "RF Flanged",
+        "RTJ",
+        "Butt Weld"
+      ],
+      "standardsBadge": "API 600 / ISO 17292 • API 598",
+      "summary": "OS&Y Bolted Bonnet Flexible & Solid Wedge Rising-Stem Gate Valves engineered for full-bore pipeline isolation across Refineries, Petrochemicals, and Thermal Power Plants.",
+      "applications": "Ideal for Liquid, Vapour, Gas, Steam and Hydrocarbon lines in Refineries, Petrochemicals, Thermal Power Plants & Process Industries.",
+      "features": [
+        "OS&Y Bolted Bonnet construction with Flexible & Solid Wedge options and Rising Stem",
+        "Renewable body & back seat rings with precision lapped seating surfaces",
+        "Actuation: Hand-Wheel operated up to 10\" and Gear Box for above sizes (Actuator options available)",
+        "End Connections: Threaded, RF / RTJ Flanged, and Butt Weld Ends",
+        "Optional Features: Bypass arrangement, Stellited Seat, and Locking Arrangement"
+      ],
+      "standards": [
+        {
+          "item": "Size & Rating Range",
+          "std": "NPS 2\" – 24\" (DN 50 – 600) • ASME Class 150# – 2500#"
+        },
+        {
+          "item": "Design Standard",
+          "std": "API 600 / ISO 17292"
+        },
+        {
+          "item": "Testing Standard",
+          "std": "API 598"
+        },
+        {
+          "item": "Face-to-Face Dimensions",
+          "std": "ASME B16.10"
+        },
+        {
+          "item": "Flange Drilling",
+          "std": "ASME B16.5"
+        }
+      ],
+      "bom": [
+        {
+          "part": "Body & Bonnet",
+          "wcb": "WCB / Alloy Steel",
+          "cf8": "CF8",
+          "cf8m": "CF8M"
+        },
+        {
+          "part": "Wedge",
+          "wcb": "CA15 or 13Cr faced",
+          "cf8": "CF8",
+          "cf8m": "CF8M"
+        },
+        {
+          "part": "Seat Ring",
+          "wcb": "13% Cr / Stellite Faced",
+          "cf8": "CoCr Alloy Faced",
+          "cf8m": "CoCr Alloy Faced"
+        },
+        {
+          "part": "Stem",
+          "wcb": "SS 410",
+          "cf8": "SS 304",
+          "cf8m": "SS 316"
+        },
+        {
+          "part": "Bonnet Gasket & Packing",
+          "wcb": "Spiral Wound / Graphite",
+          "cf8": "Spiral Wound / Graphite",
+          "cf8m": "Spiral Wound / Graphite"
+        },
+        {
+          "part": "Bolting",
+          "wcb": "Gr. B7 / Gr. 2H",
+          "cf8": "Gr. B8 / Gr. 8",
+          "cf8m": "B8M / Gr. 8M"
+        }
+      ],
+      "dimensions": {
+        "ANSI 150# Class": {
+          "headers": [
+            "Size",
+            "F to F",
+            "OD",
+            "THK",
+            "RFD",
+            "PCD",
+            "ød",
+            "NOH"
+          ],
+          "rows": [
+            [
+              "2\"",
+              "178",
+              "150",
+              "17.5",
+              "92",
+              "121",
+              "19.1",
+              "4"
+            ],
+            [
+              "2 1/2\"",
+              "191",
+              "180",
+              "20.7",
+              "105",
+              "139.7",
+              "19.05",
+              "4"
+            ],
+            [
+              "3\"",
+              "203",
+              "190",
+              "22.3",
+              "127",
+              "152",
+              "19.1",
+              "4"
+            ],
+            [
+              "4\"",
+              "229",
+              "230",
+              "22.3",
+              "157",
+              "191",
+              "19.1",
+              "8"
+            ],
+            [
+              "6\"",
+              "267",
+              "280",
+              "25.4",
+              "216",
+              "241",
+              "22.2",
+              "8"
+            ],
+            [
+              "8\"",
+              "292",
+              "345",
+              "28.6",
+              "270",
+              "299",
+              "22.2",
+              "8"
+            ],
+            [
+              "10\"",
+              "330",
+              "405",
+              "30.2",
+              "324",
+              "362",
+              "25.4",
+              "12"
+            ],
+            [
+              "12\"",
+              "356",
+              "485",
+              "31.8",
+              "381",
+              "432",
+              "25.4",
+              "12"
+            ],
+            [
+              "14\"",
+              "381",
+              "535",
+              "33.4",
+              "413",
+              "476",
+              "28.6",
+              "12"
+            ],
+            [
+              "16\"",
+              "406",
+              "595",
+              "35",
+              "470",
+              "540",
+              "28.6",
+              "16"
+            ],
+            [
+              "18\"",
+              "432",
+              "635",
+              "38.1",
+              "533",
+              "578",
+              "31.8",
+              "16"
+            ],
+            [
+              "20\"",
+              "457",
+              "700",
+              "41.3",
+              "584",
+              "635",
+              "31.8",
+              "20"
+            ],
+            [
+              "24\"",
+              "508",
+              "815",
+              "46.1",
+              "692",
+              "749",
+              "34.9",
+              "20"
+            ]
+          ]
+        },
+        "ANSI 300# Class": {
+          "headers": [
+            "Size",
+            "F to F",
+            "OD",
+            "THK",
+            "RFD",
+            "PCD",
+            "ød",
+            "NOH"
+          ],
+          "rows": [
+            [
+              "2\"",
+              "216",
+              "165",
+              "20.7",
+              "92",
+              "127",
+              "19.1",
+              "8"
+            ],
+            [
+              "2 1/2\"",
+              "241",
+              "190",
+              "23.9",
+              "105",
+              "149.2",
+              "22.22",
+              "8"
+            ],
+            [
+              "3\"",
+              "282",
+              "210",
+              "27",
+              "127",
+              "168",
+              "22.2",
+              "8"
+            ],
+            [
+              "4\"",
+              "305",
+              "255",
+              "30.2",
+              "157",
+              "200",
+              "22.2",
+              "8"
+            ],
+            [
+              "6\"",
+              "403",
+              "320",
+              "35",
+              "216",
+              "270",
+              "22.2",
+              "12"
+            ],
+            [
+              "8\"",
+              "419",
+              "380",
+              "39.7",
+              "270",
+              "330",
+              "25.4",
+              "12"
+            ],
+            [
+              "10\"",
+              "457",
+              "445",
+              "46.1",
+              "324",
+              "387",
+              "28.6",
+              "16"
+            ],
+            [
+              "12\"",
+              "501",
+              "520",
+              "49.3",
+              "381",
+              "451",
+              "31.8",
+              "16"
+            ],
+            [
+              "14\"",
+              "762",
+              "585",
+              "52.4",
+              "413",
+              "514",
+              "31.8",
+              "20"
+            ],
+            [
+              "16\"",
+              "838",
+              "650",
+              "55.6",
+              "470",
+              "572",
+              "34.9",
+              "20"
+            ],
+            [
+              "18\"",
+              "914",
+              "710",
+              "58.8",
+              "533",
+              "629",
+              "34.9",
+              "24"
+            ],
+            [
+              "20\"",
+              "990",
+              "775",
+              "62",
+              "584",
+              "686",
+              "34.9",
+              "24"
+            ],
+            [
+              "24\"",
+              "1143",
+              "915",
+              "68.3",
+              "692",
+              "813",
+              "41.3",
+              "24"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": false,
+      "sortOrder": 2
+    },
+    {
+      "id": 3,
+      "slug": "globe-valves",
+      "name": "Globe Valves",
+      "subtitle": "Cast Carbon, Stainless or Alloy Steel (ASME Class 150# – 2500#)",
+      "category": "valves",
+      "schematic": "globe",
+      "image": "assets/images/products/globe-valve-150.png",
+      "images": [
+        {
+          "src": "assets/images/products/globe-valve-150.png",
+          "label": "Bolted Bonnet Cast Steel Globe Valve"
+        }
+      ],
+      "cadImages": [
+        {
+          "src": "assets/images/products/globe-valve-cad.png",
+          "label": "Bolted Bonnet Globe Valve CAD Drawing"
+        }
+      ],
+      "sizeRange": "NPS 2\" – 16\" (DN 50 – DN 400)",
+      "pressureClasses": [
+        "150#",
+        "300#",
+        "600#",
+        "900#",
+        "1500#",
+        "2500#"
+      ],
+      "materials": [
+        "WCB",
+        "CF8",
+        "CF8M",
+        "Alloy Steel"
+      ],
+      "endConnections": [
+        "Threaded",
+        "RF Flanged",
+        "RTJ",
+        "Butt Weld"
+      ],
+      "standardsBadge": "API 600 / BS 1873 • API 598",
+      "summary": "OS&Y Bolted Bonnet Rising-Stem Globe Valves with Linear, Parabolic, or Equal-Percentage Regulating Discs for accurate steam and process throttling.",
+      "applications": "Precision throttling and flow control across Steam, Oil, Gas, Thermal Power Plants & Chemical Process Piping.",
+      "features": [
+        "OS&Y Bolted Bonnet & Rising Stem design with renewable body and back seat",
+        "Linear / Parabolic / Equal Percentage Regulating Disc & Guided Disc options",
+        "Hand-Wheel operated up to 10\" and Gear Box for above sizes (Actuator options available)",
+        "End Connections: Threaded, RF / RTJ Flanged & Butt Weld Ends",
+        "Optional: Bypass arrangement, Stellited Seat & Locking Arrangement"
+      ],
+      "standards": [
+        {
+          "item": "Size & Rating Range",
+          "std": "NPS 2\" – 16\" (DN 50 – 400) • ASME Class 150# – 2500#"
+        },
+        {
+          "item": "Design Standard",
+          "std": "API 600 / BS 1873"
+        },
+        {
+          "item": "Testing Standard",
+          "std": "API 598"
+        },
+        {
+          "item": "Face-to-Face Dimensions",
+          "std": "ASME B16.10"
+        },
+        {
+          "item": "Flange Drilling",
+          "std": "ASME B16.5"
+        }
+      ],
+      "bom": [
+        {
+          "part": "Body & Bonnet",
+          "wcb": "WCB / Alloy Steel",
+          "cf8": "CF8",
+          "cf8m": "CF8M"
+        },
+        {
+          "part": "Plug / Regulating Disc",
+          "wcb": "CA15 or 13Cr Faced",
+          "cf8": "CF8",
+          "cf8m": "CF8M"
+        },
+        {
+          "part": "Seat",
+          "wcb": "13% Cr / Stellite Faced",
+          "cf8": "CoCr Alloy Faced",
+          "cf8m": "CoCr Alloy Faced"
+        },
+        {
+          "part": "Stem",
+          "wcb": "SS 410",
+          "cf8": "SS 304",
+          "cf8m": "SS 316"
+        },
+        {
+          "part": "Gasket & Packing",
+          "wcb": "Spiral Wound / Graphite",
+          "cf8": "Spiral Wound / Graphite",
+          "cf8m": "Spiral Wound / Graphite"
+        }
+      ],
+      "dimensions": {
+        "ANSI 150# Class": {
+          "headers": [
+            "Size",
+            "F to F",
+            "OD",
+            "THK",
+            "RFD",
+            "PCD",
+            "ød",
+            "NOH"
+          ],
+          "rows": [
+            [
+              "2\"",
+              "203",
+              "150",
+              "17.5",
+              "92",
+              "120.7",
+              "19.05",
+              "4"
+            ],
+            [
+              "2 1/2\"",
+              "216",
+              "180",
+              "20.7",
+              "105",
+              "139.7",
+              "19.05",
+              "4"
+            ],
+            [
+              "3\"",
+              "241",
+              "190",
+              "22.3",
+              "127",
+              "152.4",
+              "19.05",
+              "4"
+            ],
+            [
+              "4\"",
+              "292",
+              "230",
+              "22.3",
+              "157",
+              "190.5",
+              "19.05",
+              "8"
+            ],
+            [
+              "6\"",
+              "356",
+              "280",
+              "25.4",
+              "216",
+              "241.3",
+              "22.23",
+              "8"
+            ],
+            [
+              "8\"",
+              "495",
+              "345",
+              "28.6",
+              "270",
+              "298.5",
+              "22.23",
+              "8"
+            ],
+            [
+              "10\"",
+              "622",
+              "405",
+              "30.2",
+              "324",
+              "362",
+              "25.4",
+              "12"
+            ],
+            [
+              "12\"",
+              "699",
+              "485",
+              "31.8",
+              "381",
+              "431.8",
+              "25.4",
+              "12"
+            ],
+            [
+              "14\"",
+              "787",
+              "535",
+              "33.4",
+              "413",
+              "476.3",
+              "28.58",
+              "12"
+            ],
+            [
+              "16\"",
+              "914",
+              "595",
+              "35",
+              "470",
+              "539.8",
+              "28.58",
+              "16"
+            ]
+          ]
+        },
+        "ANSI 300# Class": {
+          "headers": [
+            "Size",
+            "F to F",
+            "OD",
+            "THK",
+            "RFD",
+            "PCD",
+            "ød",
+            "NOH"
+          ],
+          "rows": [
+            [
+              "2\"",
+              "266.7",
+              "165",
+              "20.7",
+              "92",
+              "127",
+              "19.05",
+              "8"
+            ],
+            [
+              "2 1/2\"",
+              "292.1",
+              "190",
+              "23.9",
+              "105",
+              "149.2",
+              "22.22",
+              "8"
+            ],
+            [
+              "3\"",
+              "317.5",
+              "210",
+              "27",
+              "127",
+              "168.3",
+              "22.22",
+              "8"
+            ],
+            [
+              "4\"",
+              "355.6",
+              "255",
+              "30.2",
+              "157",
+              "200",
+              "22.22",
+              "8"
+            ],
+            [
+              "6\"",
+              "444.5",
+              "320",
+              "35",
+              "216",
+              "269.9",
+              "22.22",
+              "12"
+            ],
+            [
+              "8\"",
+              "558.8",
+              "380",
+              "39.7",
+              "270",
+              "330.2",
+              "25.4",
+              "12"
+            ],
+            [
+              "10\"",
+              "622.3",
+              "445",
+              "46.1",
+              "324",
+              "387.4",
+              "28.57",
+              "16"
+            ],
+            [
+              "12\"",
+              "711.2",
+              "520",
+              "49.3",
+              "381",
+              "450.8",
+              "31.75",
+              "16"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": false,
+      "sortOrder": 3
+    },
+    {
+      "id": 4,
+      "slug": "check-valves",
+      "name": "Check Valves",
+      "subtitle": "Swing Type & Lift Type (ASME Class 150# – 2500#)",
+      "category": "valves",
+      "schematic": "swing-check",
+      "image": "assets/images/products/swing-check-300.png",
+      "images": [
+        {
+          "src": "assets/images/products/swing-check-300.png",
+          "label": "Class 300# Swing Type Check Valve"
+        },
+        {
+          "src": "assets/images/products/forged-check-sw.png",
+          "label": "Lift Type Check Valve"
+        }
+      ],
+      "cadImages": [
+        {
+          "src": "assets/images/products/swing-check-cad.png",
+          "label": "Check Valve Cross-Section CAD Drawing"
+        }
+      ],
+      "sizeRange": "NPS 2\" – 16\" (DN 50 – DN 400)",
+      "pressureClasses": [
+        "150#",
+        "300#",
+        "600#",
+        "900#",
+        "1500#",
+        "2500#"
+      ],
+      "materials": [
+        "WCB",
+        "CF8",
+        "CF8M",
+        "Alloy Steel"
+      ],
+      "endConnections": [
+        "Threaded",
+        "RF Flanged",
+        "RTJ",
+        "Butt Weld"
+      ],
+      "standardsBadge": "API 6D / BS 1868 • API 598",
+      "summary": "High-integrity Cast Carbon, Stainless, and Alloy Steel Check Valves offered in Swing Type and Lift Type configurations with internal and through-body hinge pin architecture.",
+      "applications": "Non-return backflow protection in Refineries, Oil & Gas pipelines, Boiler Feed lines, and Thermal Power Plants.",
+      "features": [
+        "Available in Swing Type and Lift Type Non-Return designs",
+        "Internal and Through-Body Hinge Pin Design options for simplified maintenance",
+        "Threaded, RF / RTJ Flanged, and Butt Weld end connections",
+        "Precision ground and lapped seating rings for rapid tight shutoff"
+      ],
+      "standards": [
+        {
+          "item": "Size & Rating Range",
+          "std": "NPS 2\" – 16\" (DN 50 – 400) • ASME Class 150# – 2500#"
+        },
+        {
+          "item": "Design Standard",
+          "std": "API 6D / BS 1868"
+        },
+        {
+          "item": "Testing Standard",
+          "std": "API 598"
+        },
+        {
+          "item": "Face-to-Face Dimensions",
+          "std": "ASME B16.10"
+        },
+        {
+          "item": "Flange Drilling",
+          "std": "ASME B16.5"
+        }
+      ],
+      "bom": [
+        {
+          "part": "Body & Bolted Cover",
+          "wcb": "WCB / Alloy Steel",
+          "cf8": "CF8",
+          "cf8m": "CF8M"
+        },
+        {
+          "part": "Hinge Pin",
+          "wcb": "SS 410 / SS 304",
+          "cf8": "SS 304",
+          "cf8m": "SS 316"
+        },
+        {
+          "part": "Disc / Piston",
+          "wcb": "CA15 or 13Cr Faced WCB",
+          "cf8": "CF8",
+          "cf8m": "CF8M"
+        },
+        {
+          "part": "Seat Ring",
+          "wcb": "13% Cr / Stellite Faced",
+          "cf8": "CoCr Alloy Faced CF8",
+          "cf8m": "CoCr Alloy Faced CF8M"
+        },
+        {
+          "part": "Gasket & Fasteners",
+          "wcb": "Spiral Wound • Gr. B7/2H",
+          "cf8": "Spiral Wound • Gr. B8/8",
+          "cf8m": "Spiral Wound • B8M/8M"
+        }
+      ],
+      "dimensions": {
+        "ANSI 150# Class": {
+          "headers": [
+            "Size",
+            "F to F",
+            "OD",
+            "THK",
+            "RFD",
+            "PCD",
+            "ød",
+            "NOH"
+          ],
+          "rows": [
+            [
+              "2\"",
+              "203",
+              "150",
+              "17.5",
+              "92",
+              "120.7",
+              "19.05",
+              "4"
+            ],
+            [
+              "2 1/2\"",
+              "216",
+              "180",
+              "20.7",
+              "105",
+              "139.7",
+              "19.05",
+              "4"
+            ],
+            [
+              "3\"",
+              "241",
+              "190",
+              "22.3",
+              "127",
+              "152.4",
+              "19.05",
+              "4"
+            ],
+            [
+              "4\"",
+              "292",
+              "230",
+              "22.3",
+              "157",
+              "190.5",
+              "19.05",
+              "8"
+            ],
+            [
+              "6\"",
+              "356",
+              "280",
+              "25.4",
+              "216",
+              "241.3",
+              "22.23",
+              "8"
+            ],
+            [
+              "8\"",
+              "495",
+              "345",
+              "28.6",
+              "270",
+              "298.5",
+              "22.23",
+              "8"
+            ],
+            [
+              "10\"",
+              "622",
+              "405",
+              "30.2",
+              "324",
+              "362",
+              "25.4",
+              "12"
+            ],
+            [
+              "12\"",
+              "699",
+              "485",
+              "31.8",
+              "381",
+              "431.8",
+              "25.4",
+              "12"
+            ],
+            [
+              "14\"",
+              "787",
+              "535",
+              "33.4",
+              "413",
+              "476.3",
+              "28.58",
+              "12"
+            ],
+            [
+              "16\"",
+              "914",
+              "595",
+              "35",
+              "470",
+              "539.8",
+              "28.58",
+              "16"
+            ]
+          ]
+        },
+        "ANSI 300# Class": {
+          "headers": [
+            "Size",
+            "F to F",
+            "OD",
+            "THK",
+            "RFD",
+            "PCD",
+            "ød",
+            "NOH"
+          ],
+          "rows": [
+            [
+              "2\"",
+              "266.7",
+              "165",
+              "20.7",
+              "92",
+              "127",
+              "19.05",
+              "8"
+            ],
+            [
+              "2 1/2\"",
+              "292.1",
+              "190",
+              "23.9",
+              "105",
+              "149.2",
+              "22.22",
+              "8"
+            ],
+            [
+              "3\"",
+              "317.5",
+              "210",
+              "27",
+              "127",
+              "168.3",
+              "22.22",
+              "8"
+            ],
+            [
+              "4\"",
+              "355.6",
+              "255",
+              "30.2",
+              "157",
+              "200",
+              "22.22",
+              "8"
+            ],
+            [
+              "6\"",
+              "444.5",
+              "320",
+              "35",
+              "216",
+              "269.9",
+              "22.22",
+              "12"
+            ],
+            [
+              "8\"",
+              "533.4",
+              "380",
+              "39.7",
+              "270",
+              "330.2",
+              "25.4",
+              "12"
+            ],
+            [
+              "10\"",
+              "622.3",
+              "445",
+              "46.1",
+              "324",
+              "387.4",
+              "28.57",
+              "16"
+            ],
+            [
+              "12\"",
+              "711.2",
+              "520",
+              "49.3",
+              "381",
+              "450.8",
+              "31.75",
+              "16"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": false,
+      "sortOrder": 4
+    },
+    {
+      "id": 5,
+      "slug": "butterfly-valves",
+      "name": "Butterfly Valves",
+      "subtitle": "Wafer, Lug & Double Flanged (NPS 2\" – 48\", Class 150# – 600#)",
+      "category": "valves",
+      "schematic": "butterfly",
+      "image": "assets/images/products/butterfly-pneumatic.png",
+      "images": [
+        {
+          "src": "assets/images/products/butterfly-pneumatic.png",
+          "label": "Pneumatic Actuated Butterfly Valve"
+        },
+        {
+          "src": "assets/images/products/butterfly-wafer-lever.png",
+          "label": "Lever Operated Wafer Butterfly Valve"
+        },
+        {
+          "src": "assets/images/products/butterfly-gear.png",
+          "label": "Gear Operated Butterfly Valve"
+        }
+      ],
+      "cadImages": [
+        {
+          "src": "assets/images/products/butterfly-cad-lever.png",
+          "label": "Lever Operated Butterfly CAD Drawing"
+        }
+      ],
+      "sizeRange": "NPS 2\" – 48\" (DN 50 – DN 1200)",
+      "pressureClasses": [
+        "150#",
+        "300#",
+        "600#",
+        "PN 10",
+        "PN 16"
+      ],
+      "materials": [
+        "CI",
+        "WCB",
+        "CF8",
+        "CF8M",
+        "Alloy Steel"
+      ],
+      "endConnections": [
+        "Wafer",
+        "Lugged",
+        "Double Flanged"
+      ],
+      "standardsBadge": "API 609 / AWWA C 504 • API 598",
+      "summary": "Resilient Seated, Center Lined, and High-Performance Double & Triple Eccentric Disc Butterfly Valves engineered for bi-directional shutoff and throttling service.",
+      "applications": "Water Works, Hydrotest Loops, HVAC, Chemical, Power & Process Pipelines requiring compact high-capacity shutoff or throttling.",
+      "features": [
+        "Available in Wafer, Lug & Flanged configurations up to NPS 48\" (DN 1200)",
+        "Center Lined Resilient Seat Bi-Directional Sealing plus Double & Triple Eccentric Disc Series",
+        "100% tight shutoff in both flow directions with replaceable / molded elastomer or PTFE seats",
+        "Both shutoff & throttling duty with Lever, Gear Box, Pneumatic, and Electric actuators"
+      ],
+      "standards": [
+        {
+          "item": "Size & Rating Range",
+          "std": "NPS 2\" – 48\" (DN 50 – 1200) • ASME Class 150# – 600#"
+        },
+        {
+          "item": "Design Standard",
+          "std": "API 609 / AWWA C 504"
+        },
+        {
+          "item": "Testing Standard",
+          "std": "API 598"
+        },
+        {
+          "item": "Face-to-Face Dimensions",
+          "std": "ASME B16.10 / API 609"
+        },
+        {
+          "item": "Flange Drilling",
+          "std": "ASME B16.5"
+        }
+      ],
+      "bom": [
+        {
+          "part": "Body",
+          "wcb": "CI / WCB / Alloy Steel",
+          "cf8": "CF8",
+          "cf8m": "CF8M"
+        },
+        {
+          "part": "Disc",
+          "wcb": "DI / WCB / CF8 / CF8M",
+          "cf8": "CF8 / CF8M",
+          "cf8m": "CF8M"
+        },
+        {
+          "part": "Stem",
+          "wcb": "SS 410 / 17-4 PH / SS 304",
+          "cf8": "SS 304",
+          "cf8m": "SS 316"
+        },
+        {
+          "part": "Lining / Seat",
+          "wcb": "EPDM / Nitrile / Viton / PTFE",
+          "cf8": "EPDM / PTFE",
+          "cf8m": "PTFE / Metal Seat"
+        },
+        {
+          "part": "Actuation",
+          "wcb": "Lever / Worm Gear / Actuator",
+          "cf8": "Lever / Gear / Actuator",
+          "cf8m": "Lever / Gear / Actuator"
+        }
+      ],
+      "dimensions": {
+        "Lever / Standard PN 10 / PN 16": {
+          "headers": [
+            "DN",
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G"
+          ],
+          "rows": [
+            [
+              "50",
+              "43",
+              "104",
+              "61",
+              "28",
+              "65",
+              "185",
+              "15"
+            ],
+            [
+              "65",
+              "46",
+              "111",
+              "68",
+              "48",
+              "65",
+              "185",
+              "15"
+            ],
+            [
+              "80",
+              "46",
+              "124",
+              "75",
+              "67",
+              "65",
+              "230",
+              "15"
+            ],
+            [
+              "100",
+              "52",
+              "140",
+              "89",
+              "88",
+              "65",
+              "230",
+              "15"
+            ],
+            [
+              "150",
+              "56",
+              "180",
+              "120",
+              "142",
+              "65",
+              "265",
+              "15"
+            ],
+            [
+              "200",
+              "60",
+              "230",
+              "156",
+              "194",
+              "75",
+              "325",
+              "15"
+            ],
+            [
+              "250",
+              "68",
+              "266",
+              "196",
+              "243",
+              "75",
+              "385",
+              "18"
+            ],
+            [
+              "300",
+              "78",
+              "300",
+              "230",
+              "292",
+              "75",
+              "385",
+              "18"
+            ]
+          ]
+        },
+        "Gear Operated PN 10 / PN 16": {
+          "headers": [
+            "DN",
+            "A",
+            "B",
+            "C",
+            "D",
+            "E",
+            "F",
+            "G",
+            "ISO 5211"
+          ],
+          "rows": [
+            [
+              "100",
+              "52",
+              "157",
+              "100",
+              "88",
+              "180",
+              "200",
+              "15",
+              "F07"
+            ],
+            [
+              "150",
+              "56",
+              "181",
+              "133",
+              "142",
+              "240",
+              "250",
+              "15",
+              "F07"
+            ],
+            [
+              "200",
+              "60",
+              "230",
+              "165",
+              "194",
+              "285",
+              "350",
+              "15",
+              "F10"
+            ],
+            [
+              "250",
+              "68",
+              "266",
+              "196",
+              "243",
+              "285",
+              "350",
+              "18",
+              "F10"
+            ],
+            [
+              "300",
+              "78",
+              "300",
+              "230",
+              "292",
+              "285",
+              "350",
+              "18",
+              "F10"
+            ],
+            [
+              "400",
+              "102",
+              "385",
+              "302",
+              "375",
+              "305",
+              "350",
+              "22",
+              "F14"
+            ],
+            [
+              "500",
+              "127",
+              "465",
+              "405",
+              "470",
+              "350",
+              "500",
+              "26",
+              "F16"
+            ],
+            [
+              "600",
+              "154",
+              "540",
+              "460",
+              "570",
+              "370",
+              "600",
+              "26",
+              "F16"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": false,
+      "sortOrder": 5
+    },
+    {
+      "id": 6,
+      "slug": "strainers",
+      "name": "Strainers",
+      "subtitle": "Compact Low-Drop Pipeline Strainers (NPS 1/2\" – 16\", Class 150# – 600#)",
+      "category": "valves",
+      "schematic": "strainer",
+      "image": "assets/images/products/strainer-y-type.png",
+      "images": [
+        {
+          "src": "assets/images/products/strainer-y-type.png",
+          "label": "Flanged Cast Steel / SS Strainer"
+        }
+      ],
+      "cadImages": [],
+      "sizeRange": "NPS 1/2\" – 16\" (DN 15 – DN 400)",
+      "pressureClasses": [
+        "150#",
+        "300#",
+        "600#"
+      ],
+      "materials": [
+        "WCB",
+        "CF8",
+        "CF8M",
+        "Alloy Steel"
+      ],
+      "endConnections": [
+        "RF Flanged",
+        "Butt Weld",
+        "Socket Weld"
+      ],
+      "standardsBadge": "ASME B16.34 • API 598",
+      "summary": "Compact industrial Y-Type pipeline strainers engineered to ASME B16.34 wall thickness for horizontal and vertical installations with large screening capacities and optional magnetic inserts.",
+      "applications": "Protects pumps, hydrotest manifolds, meters, steam traps, and control valves from pipeline scale and debris.",
+      "features": [
+        "Compact design with full wall thickness as per ASME B16.34",
+        "Suitable for both horizontal & vertical pipeline installations",
+        "Large screening capacities with larger size & pressure rating availability",
+        "Standard drain port with optional magnetic screen insert to trap ferrous particles"
+      ],
+      "standards": [
+        {
+          "item": "Size & Rating Range",
+          "std": "NPS 1/2\" – 16\" (DN 15 – 400) • ASME Class 150# – 600#"
+        },
+        {
+          "item": "Design Standard",
+          "std": "MFG. STD. / ASME B16.34"
+        },
+        {
+          "item": "Testing Standard",
+          "std": "API 598"
+        },
+        {
+          "item": "Face-to-Face Dimensions",
+          "std": "MFG. STD."
+        },
+        {
+          "item": "Flange / End Drilling",
+          "std": "ASME B16.5 / ASME B16.25 / ASME B16.11"
+        }
+      ],
+      "bom": [
+        {
+          "part": "Body & Cover",
+          "wcb": "WCB / Alloy Steel",
+          "cf8": "CF8 (SS 304)",
+          "cf8m": "CF8M (SS 316)"
+        },
+        {
+          "part": "Perforated / Mesh Screen",
+          "wcb": "SS 304 / SS 316",
+          "cf8": "SS 304 Custom Mesh",
+          "cf8m": "SS 316 Custom Mesh"
+        },
+        {
+          "part": "Drain Port & Plug",
+          "wcb": "CS / SS w/ Magnetic Insert Opt.",
+          "cf8": "SS 304",
+          "cf8m": "SS 316"
+        },
+        {
+          "part": "Gasket & Studs",
+          "wcb": "Spiral Wound • B7/2H",
+          "cf8": "PTFE / Spiral Wound • B8/8",
+          "cf8m": "PTFE / Spiral Wound • B8M/8M"
+        }
+      ],
+      "dimensions": {
+        "Strainer Technical Parameters": {
+          "headers": [
+            "Parameter",
+            "Standard Configuration",
+            "Custom / Optional"
+          ],
+          "rows": [
+            [
+              "Size Range",
+              "NPS 1/2\" – 16\" (DN 15 – DN 400)",
+              "Larger sizes on request"
+            ],
+            [
+              "Pressure Ratings",
+              "ASME Class 150#, 300#, 600#",
+              "Higher class ratings upon request"
+            ],
+            [
+              "Standards",
+              "ASME B16.34 Wall Thickness, API 598 Test",
+              "Custom NACE / IBR documentation"
+            ],
+            [
+              "End Connections",
+              "ASME B16.5 Flange, B16.25 BW, B16.11 SW",
+              "Special facing finish"
+            ],
+            [
+              "Screen & Drain",
+              "Large area SS perforated/mesh + Drain port",
+              "Magnetic screen insert & DP gauge"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": false,
+      "sortOrder": 6
+    },
+    {
+      "id": 7,
+      "slug": "flanges",
+      "name": "Flanges",
+      "subtitle": "SWRF, SORF, BLRF/BLRTJ, WNRF/WNRTJ & Ring Type Flanges (1/2\" × 48\")",
+      "category": "flanges",
+      "schematic": "flanges",
+      "image": "assets/images/products/flanges-range.png",
+      "images": [
+        {
+          "src": "assets/images/products/flanges-range.png",
+          "label": "WNRF, SORF, SWRF & Blind Flanges Assortment"
+        }
+      ],
+      "cadImages": [],
+      "sizeRange": "1/2\" × 48\" (DN 15 mm TO DN 1200 mm)",
+      "pressureClasses": [
+        "150#",
+        "300#",
+        "600#",
+        "900#",
+        "1500#",
+        "2500#",
+        "PN 06 – PN 100"
+      ],
+      "materials": [
+        "A105",
+        "LF2",
+        "F11",
+        "F5",
+        "F22",
+        "F91",
+        "F9",
+        "F304",
+        "F316",
+        "F304L",
+        "F316L",
+        "F321",
+        "F347"
+      ],
+      "endConnections": [
+        "SWRF",
+        "SORF",
+        "BLRF / BLRTJ",
+        "WNRF / WNRTJ",
+        "Ring Type"
+      ],
+      "standardsBadge": "ASME B16.5 • B16.47 Series A & B • EN 1092 • DIN",
+      "summary": "Precision forged and CNC machined Socket Weld, Slip On, Blind, Weld Neck, Ring Type, and Custom Special Flanges engineered for high-pressure hydrotest manifolds and process piping.",
+      "applications": "Oil & Gas refineries, hydrotest manifold assemblies, heat exchangers, pressure vessels, chemical plants, and heavy piping skids.",
+      "features": [
+        "Socket Weld Flange (SWRF) & Slip On Flange (SORF) in ASME & DIN series",
+        "Blind Flange (BLRF / BLRTJ) & Weld Neck Flange (WNRF / WNRTJ) up to 2500# / PN 100",
+        "Ring Type & Custom Special Flanges manufactured strictly as per client drawing/requirement",
+        "Drilling Compliance: ASME B16.5, ASME B16.47 Series A & B, EN 1092 & DIN",
+        "Full Carbon, Low-Temp, Alloy Steel & Stainless Steel MOC traceability"
+      ],
+      "standards": [
+        {
+          "item": "Product Types",
+          "std": "SWRF, SORF, BLRF/BLRTJ, WNRF/WNRTJ, Ring Type & Special"
+        },
+        {
+          "item": "Size Coverage",
+          "std": "1/2\" × 48\" (DN 15 mm TO DN 1200 mm)"
+        },
+        {
+          "item": "Class / Pressure Rating",
+          "std": "150# TO 2500# / PN 06 TO PN 100"
+        },
+        {
+          "item": "Drilling Standards",
+          "std": "ASME B16.5 / ASME B16.47 Series A & B / EN 1092 / DIN"
+        },
+        {
+          "item": "Materials of Construction",
+          "std": "A105, F11, F5, F22, LF2, F91, F9, F304, F316, F304L, F316L, F321, F347"
+        }
+      ],
+      "matrixTitle": "Flanges Technical Specification Matrix (Brochure Page 6)",
+      "matrixHeaders": [
+        "Parameters",
+        "Specification Coverage"
+      ],
+      "matrixRows": [
+        [
+          "Flange Sub-Types",
+          "Socket Weld (SWRF), Slip On (SORF), Blind (BLRF/BLRTJ), Weld Neck (WNRF/WNRTJ), Ring Type & Special Flange"
+        ],
+        [
+          "Size Range",
+          "1/2\" × 48\" (DN 15 mm TO DN 1200 mm)"
+        ],
+        [
+          "Class / Pressure Rating",
+          "150# TO 2500# / PN 06 TO PN 100"
+        ],
+        [
+          "Materials of Construction (MOC)",
+          "A105, F11, F5, F22, LF2, F91, F9, F304, F316, F304L, F316L, F321, F347"
+        ],
+        [
+          "Drilling Standards",
+          "ASME B16.5 / ASME B16.47 SERIES – A & B / EN 1092 / DIN"
+        ]
+      ],
+      "bom": [],
+      "dimensions": {
+        "ASME Class 150# (ASME B16.5)": {
+          "headers": [
+            "NPS (in)",
+            "OD (mm)",
+            "PCD (mm)",
+            "RFD (mm)",
+            "THK (mm)",
+            "Holes",
+            "Hole Dia (mm)"
+          ],
+          "rows": [
+            [
+              "1/2\"",
+              "90",
+              "60.3",
+              "35",
+              "9.6",
+              "4",
+              "15.9"
+            ],
+            [
+              "1\"",
+              "110",
+              "79.4",
+              "51",
+              "12.7",
+              "4",
+              "15.9"
+            ],
+            [
+              "2\"",
+              "150",
+              "120.7",
+              "92",
+              "17.5",
+              "4",
+              "19.05"
+            ],
+            [
+              "4\"",
+              "230",
+              "190.5",
+              "157",
+              "22.3",
+              "8",
+              "19.05"
+            ],
+            [
+              "6\"",
+              "280",
+              "241.3",
+              "216",
+              "23.9",
+              "8",
+              "22.22"
+            ],
+            [
+              "8\"",
+              "345",
+              "298.5",
+              "270",
+              "27.0",
+              "8",
+              "22.22"
+            ],
+            [
+              "12\"",
+              "485",
+              "431.8",
+              "381",
+              "30.2",
+              "12",
+              "25.4"
+            ],
+            [
+              "24\"",
+              "815",
+              "749.3",
+              "692",
+              "46.1",
+              "20",
+              "34.93"
+            ]
+          ]
+        },
+        "ASME Class 300# (ASME B16.5)": {
+          "headers": [
+            "NPS (in)",
+            "OD (mm)",
+            "PCD (mm)",
+            "RFD (mm)",
+            "THK (mm)",
+            "Holes",
+            "Hole Dia (mm)"
+          ],
+          "rows": [
+            [
+              "1/2\"",
+              "95",
+              "66.7",
+              "35",
+              "12.7",
+              "4",
+              "15.9"
+            ],
+            [
+              "1\"",
+              "125",
+              "88.9",
+              "51",
+              "15.9",
+              "4",
+              "19.05"
+            ],
+            [
+              "2\"",
+              "165",
+              "127.0",
+              "92",
+              "20.7",
+              "8",
+              "19.05"
+            ],
+            [
+              "4\"",
+              "255",
+              "200.0",
+              "157",
+              "30.2",
+              "8",
+              "22.22"
+            ],
+            [
+              "6\"",
+              "320",
+              "269.9",
+              "216",
+              "35.0",
+              "12",
+              "22.22"
+            ],
+            [
+              "8\"",
+              "380",
+              "330.2",
+              "270",
+              "39.7",
+              "12",
+              "25.4"
+            ],
+            [
+              "12\"",
+              "520",
+              "450.8",
+              "381",
+              "49.3",
+              "16",
+              "31.75"
+            ],
+            [
+              "24\"",
+              "915",
+              "812.8",
+              "692",
+              "68.3",
+              "24",
+              "41.28"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": true,
+      "sortOrder": 7
+    },
+    {
+      "id": 8,
+      "slug": "fasteners",
+      "name": "Fasteners",
+      "subtitle": "High Tensile & SS Hex Bolts, Studs (up to 3000 mm) & Socket Allen Bolts",
+      "category": "fasteners",
+      "schematic": "fasteners",
+      "image": "assets/images/products/fasteners-range.png",
+      "images": [
+        {
+          "src": "assets/images/products/fasteners-range.png",
+          "label": "Hex Bolts, Stud Bolts, Allen Bolts & Heavy Hex Nuts"
+        }
+      ],
+      "cadImages": [],
+      "sizeRange": "M3 – M120 (1/8\" – 4-1/2\")",
+      "pressureClasses": [
+        "Class 1 & Class 2",
+        "B8 / B8M",
+        "High Tensile"
+      ],
+      "materials": [
+        "SS 304 / 304L",
+        "SS 316 / 316L",
+        "B8 / B8M",
+        "Duplex / Super Duplex"
+      ],
+      "endConnections": [
+        "Metric M3–M120",
+        "Imperial 1/8\"–4-1/2\""
+      ],
+      "standardsBadge": "Austenitic • Ferritic-400 • Duplex / Super Duplex",
+      "summary": "Complete industrial bolting solutions: High Tensile & Stainless Steel Hex Bolts, Heavy Hex Bolts, Socket Head Cap Allen Bolts, Threaded Studs & Bars up to 3000 mm, and Heavy Hex Nuts.",
+      "applications": "Flange-to-flange hydrotest clamping, pressure vessel closures, structural bolting, chemical plants, and subsea assemblies.",
+      "features": [
+        "High Tensile Hex Bolt, S.S. Hex Bolt & High Tensile Stud With Nuts",
+        "Socket Head Cap Allen Bolt (M3–M64), Stud With Nut & Hex / Heavy Hex Nut",
+        "Austenitic SS: 304 / 304L / 316 / 316L / 316TI / 321 / 347 / 310 / 317 (B8/B8M Class 1 & 2)",
+        "Ferritic-400 Series plus Duplex & Super Duplex alloy bolting",
+        "Threaded Studs & Bars supplied up to 3000 MM (120\") length"
+      ],
+      "standards": [
+        {
+          "item": "Product Lines",
+          "std": "HT Hex Bolt, SS Hex Bolt, HT Stud w/ Nuts, Allen Bolt, Stud w/ Nut, Heavy Hex Nut"
+        },
+        {
+          "item": "Austenitic Grades",
+          "std": "304 / 304L / 316 / 316L / 316TI / 321 / 347 / 310 / 317 (B8/B8M Class 1 & 2)"
+        },
+        {
+          "item": "Ferritic & Duplex",
+          "std": "Ferritic-400 Series, Duplex & Super Duplex Stainless Steels"
+        },
+        {
+          "item": "Metric / Imperial Span",
+          "std": "M3 – M120 (1/8\" to 4-1/2\")"
+        },
+        {
+          "item": "Max Length Capability",
+          "std": "Bolts up to 750 MM (30\") • Threaded Studs up to 3000 MM (120\")"
+        }
+      ],
+      "matrixTitle": "Fasteners Size, Length & Material Matrix (Brochure Page 7)",
+      "matrixHeaders": [
+        "Product Category",
+        "Diameter Range (Metric / Imperial)",
+        "Max Length Capability"
+      ],
+      "matrixRows": [
+        [
+          "Hex Head Bolts / Screws / Heavy Hex Bolt",
+          "M3 TO M110 (1/8\" TO 4-1/2\")",
+          "750 MM / 30\""
+        ],
+        [
+          "Socket Head Cap Bolt / Screw (Allen Bolt)",
+          "M3 TO M64 (1/8\" TO 2-1/2\")",
+          "600 MM / 25\""
+        ],
+        [
+          "Threaded Studs & Bars",
+          "M6 TO M120 (1/4\" TO 4-1/2\")",
+          "3000 MM / 120\""
+        ],
+        [
+          "Hex Nut / Heavy Hex Nut",
+          "M3 TO M100 (1/8\" TO 4\")",
+          "Standard Full & Heavy Profile"
+        ]
+      ],
+      "bom": [],
+      "dimensions": {
+        "MOC Classification (Page 7)": {
+          "headers": [
+            "Alloy Family",
+            "Standard Grades Covered",
+            "Typical Application"
+          ],
+          "rows": [
+            [
+              "[A] Austenitic Stainless Steel",
+              "304 / 304L / 316 / 316L / 316TI / 321 / 347 / 310 / 317 (B8 / B8M Class 1 & 2)",
+              "Refinery flanges, acid lines & elevated-temp piping"
+            ],
+            [
+              "[B] Ferritic Stainless Steel",
+              "Ferritic-400 Series",
+              "Heat exchanger & corrosion-resistant trim assemblies"
+            ],
+            [
+              "[C] Duplex & Super Duplex",
+              "Duplex & Super Duplex High-Strength Bolting",
+              "High-pressure hydrotest rigs & offshore seawater duty"
+            ],
+            [
+              "High Tensile Alloy Steel",
+              "High Tensile Hex Bolts & Studs with Heavy Hex Nuts",
+              "ASME Class 150# – 2500# high-torque joints"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": false,
+      "sortOrder": 8
+    },
+    {
+      "id": 9,
+      "slug": "gaskets",
+      "name": "Gaskets",
+      "subtitle": "Spiral Wound (ASME B16.20), Champion & Metallic RTJ Gaskets",
+      "category": "gaskets",
+      "schematic": "gaskets",
+      "image": "assets/images/products/gaskets-range.png",
+      "images": [
+        {
+          "src": "assets/images/products/gaskets-range.png",
+          "label": "Spiral Wound, Champion & RTJ Gaskets Assortment"
+        }
+      ],
+      "cadImages": [],
+      "sizeRange": "ASME B16.5 / B16.47 Flange Matched",
+      "pressureClasses": [
+        "150#",
+        "300#",
+        "600#",
+        "900#",
+        "1500#",
+        "2500#"
+      ],
+      "materials": [
+        "Soft Iron",
+        "Low Carbon Steel",
+        "F5 Chrome-Moly",
+        "SS 304 / 316 / 347 / 410"
+      ],
+      "endConnections": [
+        "Spiral Wound (B16.20)",
+        "Champion",
+        "RTJ Octagonal/Oval"
+      ],
+      "standardsBadge": "ASME B16.20 • API RTJ Hardness Certified",
+      "summary": "High-integrity flange sealing gaskets including ASME B16.20 Spiral Wound Gaskets, Champion Gaskets, and precision-machined Metallic RTJ Gaskets with verified Brinell/Rockwell hardness compliance.",
+      "applications": "Zero-leakage hydrotest blind flange joints, ASME B16.5 raised-face flanges, high-pressure RTJ grooves, and thermal cycling manifolds.",
+      "features": [
+        "Spiral Wound Gaskets manufactured strictly to ASME B16.20 tolerances",
+        "Champion Compressed Sheet Gaskets & Custom Flange Profile Cut Gaskets",
+        "Precision Metallic Ring Type Joint (RTJ) Gaskets for high-pressure 600#–2500# grooves",
+        "Controlled ring hardness lower than mating flange groove to prevent flange damage"
+      ],
+      "standards": [
+        {
+          "item": "Spiral Wound Standard",
+          "std": "ASME B16.20 (Inner / Outer Ring + Filler Options)"
+        },
+        {
+          "item": "RTJ Gasket Markings",
+          "std": "D (Soft Iron), S (LCS), F5, S304, S316, S347, S410"
+        },
+        {
+          "item": "Soft Gaskets",
+          "std": "Champion Non-Asbestos / Compressed Fiber Gaskets"
+        },
+        {
+          "item": "Hardness Range",
+          "std": "Brinell 90–170 HB / Rockwell 56–96 HRB MAX"
+        }
+      ],
+      "matrixTitle": "Hardness of Materials for RTJ Gasket (Brochure Page 8)",
+      "matrixHeaders": [
+        "Material",
+        "Brinell (Max)",
+        "Rockwell B (Max)",
+        "Identification Mark"
+      ],
+      "matrixRows": [
+        [
+          "Soft Iron",
+          "90",
+          "56",
+          "D"
+        ],
+        [
+          "Low Carbon Steel",
+          "120",
+          "68",
+          "S"
+        ],
+        [
+          "4 - 6% Chrome 1/2% Moly",
+          "130",
+          "72",
+          "F5"
+        ],
+        [
+          "Type 304 Stainless Steel",
+          "160",
+          "83",
+          "S304"
+        ],
+        [
+          "Type 316 Stainless Steel",
+          "160",
+          "83",
+          "S316"
+        ],
+        [
+          "Type 347 Stainless Steel",
+          "160",
+          "83",
+          "S347"
+        ],
+        [
+          "Type 410 Stainless Steel",
+          "170",
+          "96",
+          "S410"
+        ]
+      ],
+      "bom": [],
+      "dimensions": {
+        "Gasket Family Summary": {
+          "headers": [
+            "Gasket Family",
+            "Governing Standard",
+            "Flange Match",
+            "Typical Service"
+          ],
+          "rows": [
+            [
+              "Spiral Wound Gasket",
+              "ASME B16.20",
+              "RF / Flat Face Flanges",
+              "High-pressure steam, oil, gas & thermal cycling"
+            ],
+            [
+              "Champion Gasket",
+              "Cut Flange / Std Sizes",
+              "ASME / DIN Flanges",
+              "General water, utility air & hydrotest lines"
+            ],
+            [
+              "RTJ Gasket",
+              "API 6A / ASME B16.20",
+              "BLRTJ / WNRTJ Grooves",
+              "Class 600# – 2500# high-pressure critical sealing"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": true,
+      "sortOrder": 9
+    },
+    {
+      "id": 10,
+      "slug": "hydraulic-hose-pipe",
+      "name": "High-Pressure Hydraulic Hose Pipe",
+      "subtitle": "EN 853 1SN, 2SN, 4SP, 4SH & SAE 100R13 / R15 Spiral Hose Assemblies",
+      "category": "hoses",
+      "schematic": "hose",
+      "image": "assets/images/products/hose-hydraulic.png",
+      "images": [
+        {
+          "src": "assets/images/products/hose-hydraulic.png",
+          "label": "Four-Spiral High-Pressure Hydraulic Hose Assemblies"
+        }
+      ],
+      "cadImages": [],
+      "sizeRange": "1/4\" – 2\" NB Hydraulic Sizes",
+      "pressureClasses": [
+        "EN 853 1SN / 2SN",
+        "EN 853 4SP / 4SH",
+        "SAE 100R13 / R15"
+      ],
+      "materials": [
+        "Four-Spiral Steel Wire",
+        "Synthetic Rubber Tube & Cover"
+      ],
+      "endConnections": [
+        "BSP",
+        "NPT",
+        "JIC",
+        "Metric Crimped Ends"
+      ],
+      "standardsBadge": "EN 853 • SAE 100R13 / R15 • -40°C to +100°C",
+      "summary": "High-pressure flexible hydraulic hoses built with four-spiral high-tensile steel wire reinforcement and synthetic oil & weather-resistant elastomer layers for extreme impulse and hydrotest duties.",
+      "applications": "High-pressure hydraulic systems, hydrotest pressure rigs, mineral & hydraulic oil, fuel oil, water-oil emulsions, logging, road-construction, agricultural, mining & oil & gas.",
+      "features": [
+        "Conformance: EN 853 1SN, 2SN, 4SP, 4SH, SAE 100R13 and SAE 100R15",
+        "Tube: Synthetic rubber compounds engineered for extreme pressure hydraulic systems",
+        "Reinforcement: Four-spiral high tensile steel wires for high impulse resistance",
+        "Cover: Abrasion, oil, ozone & weather resistant synthetic rubber",
+        "Operating Temperature: -40 °C to +100 °C (-40 °F to +212 °F)"
+      ],
+      "standards": [
+        {
+          "item": "Hose Specifications",
+          "std": "EN 853 1SN, 2SN, 4SP, 4SH, SAE 100R13 and R15"
+        },
+        {
+          "item": "Reinforcement",
+          "std": "Four-Spiral High Tensile Steel Wires"
+        },
+        {
+          "item": "Temperature Range",
+          "std": "-40 °C to +100 °C (-40 °F to +212 °F)"
+        },
+        {
+          "item": "Fluid Compatibility",
+          "std": "Mineral Oil, Hydraulic Oil, Fuel Oil & Water-Oil Emulsions"
+        }
+      ],
+      "matrixTitle": "Hydraulic Hose Construction Matrix (Brochure Page 9)",
+      "matrixHeaders": [
+        "Layer / Parameter",
+        "Material & Engineering Spec",
+        "Performance Role"
+      ],
+      "matrixRows": [
+        [
+          "Inner Tube",
+          "Synthetic rubber compounds",
+          "Contains mineral, hydraulic, fuel & water-oil emulsions"
+        ],
+        [
+          "Reinforcement",
+          "Four-spiral high tensile steel wires",
+          "Withstands extreme hydrotest & impulse pressures"
+        ],
+        [
+          "Outer Cover",
+          "Synthetic rubber compounds",
+          "Abrasion, weather & field wear resistance"
+        ],
+        [
+          "Temperature Range",
+          "-40 °C to +100 °C (-40 °F to +212 °F)",
+          "Continuous outdoor & industrial plant reliability"
+        ]
+      ],
+      "bom": [],
+      "dimensions": {
+        "Industry Sectors & Standards (Page 9)": {
+          "headers": [
+            "Standard Code",
+            "Wire Architecture",
+            "Target Sectors"
+          ],
+          "rows": [
+            [
+              "EN 853 1SN / 2SN",
+              "Single & Double Wire Braid",
+              "Medium-high pressure hydraulic return & utility lines"
+            ],
+            [
+              "EN 853 4SP / 4SH",
+              "Four-Spiral High Tensile Wire",
+              "Heavy construction, mining & hydrotest manifold systems"
+            ],
+            [
+              "SAE 100R13 / R15",
+              "Heavy Multi-Spiral Impulse Duty",
+              "Oil & gas, logging & ultra-high pressure hydraulics"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": false,
+      "sortOrder": 10
+    },
+    {
+      "id": 11,
+      "slug": "ss-corrugated-hose",
+      "name": "SS Corrugated Flexible Hose",
+      "subtitle": "Annular Corrugated & Single/Double Braided SS Hose (1/4\" – 12\")",
+      "category": "hoses",
+      "schematic": "hose",
+      "image": "assets/images/products/hose-corrugated.png",
+      "images": [
+        {
+          "src": "assets/images/products/hose-corrugated.png",
+          "label": "SS Braided & Annular Corrugated Flanged Hoses"
+        }
+      ],
+      "cadImages": [],
+      "sizeRange": "6mm NB (1/4\") to 300mm NB (12\")",
+      "pressureClasses": [
+        "Single Braid",
+        "Double Braid",
+        "Jacketed & PTFE Lined"
+      ],
+      "materials": [
+        "SS 304 / 304L",
+        "SS 316 / 316L",
+        "PTFE Lining Option"
+      ],
+      "endConnections": [
+        "Flanged (RF/WN)",
+        "BSP / NPT Threaded",
+        "Pump Connector",
+        "Custom End"
+      ],
+      "standardsBadge": "6mm – 300mm NB • Annular Corrugated • O2 Service Ready",
+      "summary": "Stainless steel annular corrugated flexible metal hose available from 1/4\" to 12\" in single/double braid, jacketed, PTFE-lined, and oxygen-cleaned configurations.",
+      "applications": "Flexible pump connectors, cryogenic transfer, steam tracing, thermal expansion compensation, oxygen service & corrosive chemical transfer.",
+      "features": [
+        "Sizes from 1/4\" (6mm NB) up to 12\" (300mm NB) with high-flexible close-pitch option",
+        "Annular corrugated stainless steel body engineered for continuous flexing",
+        "Single & Double SS Wire Braid reinforcement for high pressure stability",
+        "Wide variety of end connections + Flexible Pump Connectors",
+        "Available as Jacketed Hose, PTFE Lined Hose & Cleaned for Oxygen Service"
+      ],
+      "standards": [
+        {
+          "item": "Size Span",
+          "std": "6mm NB (1/4\") to 300mm NB (12\")"
+        },
+        {
+          "item": "Profile Types",
+          "std": "Annular Corrugated & High-Flexible Close-Pitch"
+        },
+        {
+          "item": "Braid Options",
+          "std": "Single & Double Stainless Steel Braid"
+        },
+        {
+          "item": "Special Builds",
+          "std": "Jacketed Hose, PTFE Lining, Cleaned for Oxygen Service"
+        }
+      ],
+      "matrixTitle": "SS Corrugated Flexible Hose Capabilities (Brochure Page 9)",
+      "matrixHeaders": [
+        "Feature Category",
+        "Available Configuration",
+        "Engineering Benefit"
+      ],
+      "matrixRows": [
+        [
+          "Diameter Span",
+          "6mm NB (1/4\") to 300mm NB (12\")",
+          "Covers instrumentation lines to large pump headers"
+        ],
+        [
+          "Body Geometry",
+          "Annular Corrugated & Close-Pitch",
+          "High flexibility & cyclic fatigue absorption"
+        ],
+        [
+          "Reinforcement",
+          "Single & Double SS Wire Braid",
+          "Prevents axial elongation under pressure"
+        ],
+        [
+          "Connections & Special",
+          "Flanges, Threaded, Pump Connectors, Jacketed, PTFE, O2 Clean",
+          "Custom drop-in plant & oxygen service readiness"
+        ]
+      ],
+      "bom": [],
+      "dimensions": {
+        "Quick Feature Checklist (Page 9)": {
+          "headers": [
+            "Catalog Item",
+            "Included Option"
+          ],
+          "rows": [
+            [
+              "Size Range",
+              "1/4\" – 12\" (6mm NB to 300mm NB)"
+            ],
+            [
+              "Construction",
+              "Annular Corrugated Hose (Close Pitch on Request)"
+            ],
+            [
+              "Braiding",
+              "Single & Double Stainless Steel Braid"
+            ],
+            [
+              "End Connections",
+              "Wide variety of Threaded, Flanged & Welded Ends"
+            ],
+            [
+              "Pump Service",
+              "Flexible Pump Connectors & Thermal Compensation"
+            ],
+            [
+              "Specialty Linings & Prep",
+              "Jacketed Hose, PTFE Lining, Cleaned for Oxygen Service"
+            ]
+          ]
+        }
+      },
+      "active": true,
+      "flagship": false,
+      "sortOrder": 11
+    }
+  ]
 }

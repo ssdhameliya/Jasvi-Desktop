@@ -107,7 +107,7 @@ class SharedUiOwnershipContractTest {
             assertTrue(light.contains(shared), "Light theme missing shared selector " + shared);
             assertTrue(dark.contains(shared), "Dark theme missing shared selector " + shared);
         }
-        for (String colour : List.of("blue", "green", "orange", "purple", "pink", "teal", "indigo")) {
+        for (String colour : List.of("blue", "green", "orange", "purple", "pink", "teal", "indigo", "amber", "coral")) {
             assertEquals(light.contains(".erp-action-glyph-" + colour), dark.contains(".erp-action-glyph-" + colour),
                     "Light/Dark semantic glyph selector mismatch for " + colour);
             assertEquals(light.contains(".erp-table-header-colour-" + colour), dark.contains(".erp-table-header-colour-" + colour),
@@ -305,7 +305,7 @@ class SharedUiOwnershipContractTest {
                 "ClientRegistryController must distinguish Online • Cloud and Online • Local in user session telemetry");
 
         // 2. ContextMenu action glyphs and semantic labels must be present in both themes
-        for (String colour : List.of("blue", "green", "orange", "purple", "pink", "teal", "indigo")) {
+        for (String colour : List.of("blue", "green", "orange", "purple", "pink", "teal", "indigo", "amber", "coral")) {
             assertTrue(lightCss.contains(".context-menu .menu-item.erp-menu-semantic-" + colour + " .label"),
                     "light-theme.css missing context-menu semantic label for " + colour);
             assertTrue(darkCss.contains(".context-menu .menu-item.erp-menu-semantic-" + colour + " .label"),

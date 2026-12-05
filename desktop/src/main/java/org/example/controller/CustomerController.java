@@ -10,6 +10,10 @@ public class CustomerController extends PartyMasterController implements ScreenL
     @Override protected String partyType(){return "CUSTOMER";}
     @Override protected String displayName(){return "Customer";}
 
+    @FXML protected void newSale(){
+        openNewTransactionForSelected();
+    }
+
     @FXML protected void openCustomer360(){
         if (!org.example.service.PermissionService.allowedSubSection("CUSTOMERS", "360")) {
             AppDialogService.warning(tableParties, "Permission Denied", "Action Not Allowed", "You do not have permission to view Customer 360° Profile.");
