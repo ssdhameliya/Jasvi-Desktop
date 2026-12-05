@@ -6164,19 +6164,16 @@ private record AssetPreviewRequest(
 
 
     @FXML private void previewShowcaseInBrowser() {
+        String url = org.example.util.WebsiteCatalogStudioDialog.resolvePublicPreviewUrl();
         try {
-            java.awt.Desktop.getDesktop().browse(java.net.URI.create("http://localhost:8089/index.html"));
+            java.awt.Desktop.getDesktop().browse(java.net.URI.create(url));
         } catch (Exception ex) {
-            new OwnedAlert(Alert.AlertType.INFORMATION, "Showcase preview URL: http://localhost:8089/index.html\nEnsure preview server is running.", ButtonType.OK).showAndWait();
+            new OwnedAlert(Alert.AlertType.INFORMATION, "Showcase preview URL: " + url, ButtonType.OK).showAndWait();
         }
     }
 
     @FXML private void launchShowcaseStudio() {
-        try {
-            java.awt.Desktop.getDesktop().browse(java.net.URI.create("https://web-uat.jasviindustries.in/admin/#view-settings-showcase"));
-        } catch (Exception ex) {
-            new OwnedAlert(Alert.AlertType.INFORMATION, "Launch 3D Showcase Studio URL: https://web-uat.jasviindustries.in/admin/#view-settings-showcase", ButtonType.OK).showAndWait();
-        }
+        org.example.util.WebsiteCatalogStudioDialog.show(settingsPageHeader);
     }
 
 

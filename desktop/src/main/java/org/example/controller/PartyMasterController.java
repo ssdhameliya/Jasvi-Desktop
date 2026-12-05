@@ -210,9 +210,13 @@ public abstract class PartyMasterController implements ScreenLifecycle {
         colActions.setCellFactory(column -> new TableCell<>() {
             private final MenuButton actions = new MenuButton("Actions");
             private final MenuItem view = new MenuItem("View " + displayName(), IconFactory.compactIcon("view", 16));
+            private final MenuItem createTxn = new MenuItem("CUSTOMER".equalsIgnoreCase(partyType()) ? "New Sale" : "New Purchase",
+                    IconFactory.compactIcon("CUSTOMER".equalsIgnoreCase(partyType()) ? "sale" : "purchase", 16));
             private final MenuItem edit = new MenuItem("Edit " + displayName(), IconFactory.compactIcon("edit", 16));
+            private final MenuItem toggleActiveItem = new MenuItem("Mark Inactive", IconFactory.compactIcon("cancel", 16));
             private final MenuItem audit = new MenuItem("Audit Trail", IconFactory.compactIcon("history", 16));
             private final MenuItem delete = new MenuItem("Delete " + displayName(), IconFactory.compactIcon("delete", 16));
+            private Party currentRow;
             {
                 actions.getStyleClass().addAll("row-actions", "table-action-menu");
                 actions.setGraphic(IconFactory.compactIcon("actions", 16));
@@ -221,11 +225,26 @@ public abstract class PartyMasterController implements ScreenLifecycle {
 
                 actions.setTooltip(new Tooltip("Actions"));
                 view.setOnAction(event -> viewForRow(this));
+                createTxn.setOnAction(event -> {
+                    Party p = currentRow;
+                    if (p != null) {
+                        tableParties.getSelectionModel().select(p);
+                        openNewTransactionForParty(p);
+                    }
+                });
                 edit.setOnAction(event -> runForRow(this, false));
-                audit.setOnAction(event -> { int index=getIndex(); if(index>=0&&index<tableParties.getItems().size()){ Party party=tableParties.getItems().get(index); org.example.util.ActivityTimelineDialog.show(tableParties,partyType(),party.getId(),party.getPartyCode()); }});
+                toggleActiveItem.setOnAction(event -> {
+                    Party p = currentRow;
+                    if (p != null) {
+                        tableParties.getSelectionModel().select(p);
+                        togglePartyActive(p);
+                    }
+                });
+                audit.setOnAction(event -> { Party party = currentRow; if (party != null) { org.example.util.ActivityTimelineDialog.show(tableParties, partyType(), party.getId(), party.getPartyCode()); }});
                 delete.getStyleClass().add("danger-menu-item");
                 delete.setOnAction(event -> runForRow(this, true));
-                actions.getItems().addAll(view, edit, audit, new SeparatorMenuItem(), delete);
+                actions.getItems().addAll(view, createTxn, edit, toggleActiveItem, audit, new SeparatorMenuItem(), delete);
+                actions.setOnShowing(event -> refreshPartyMenuState(currentRow, createTxn, edit, toggleActiveItem, delete, () -> IconFactory.decorateActionMenu(actions)));
                 IconFactory.decorateActionMenu(actions);
                 setAlignment(javafx.geometry.Pos.CENTER);
             }
@@ -233,20 +252,130 @@ public abstract class PartyMasterController implements ScreenLifecycle {
             @Override
             protected void updateItem(Void item, boolean empty) {
                 super.updateItem(item, empty);
-                if (empty) {
-                    setGraphic(null);
+                if (empty || getIndex() < 0 || getIndex() >= tableParties.getItems().size()) {
+                    currentRow = null;
+                    if (getGraphic() != null) setGraphic(null);
                 } else {
-                    String module = "CUSTOMER".equalsIgnoreCase(partyType()) ? "CUSTOMERS" : "SUPPLIERS";
-                    boolean canEdit = PermissionService.allowed(module + ".EDIT");
-                    boolean canDelete = PermissionService.allowed(module + ".DELETE");
-                    edit.setVisible(canEdit);
-                    edit.setDisable(!canEdit);
-                    delete.setVisible(canDelete);
-                    delete.setDisable(!canDelete);
-                    setGraphic(actions);
+                    currentRow = tableParties.getItems().get(getIndex());
+                    refreshPartyMenuState(currentRow, createTxn, edit, toggleActiveItem, delete, null);
+                    if (getGraphic() != actions) setGraphic(actions);
                 }
             }
         });
+    }
+
+    protected void openNewTransactionForSelected() {
+        Party selected = tableParties == null ? null : tableParties.getSelectionModel().getSelectedItem();
+        if (selected == null) {
+            boolean isCustomer = "CUSTOMER".equalsIgnoreCase(partyType());
+            AppDialogService.warning(tableParties,
+                    isCustomer ? "New Sale" : "New Purchase",
+                    "Select a " + displayName(),
+                    "Select a " + displayName().toLowerCase(Locale.ROOT) + " before creating a " + (isCustomer ? "sale." : "purchase."));
+            return;
+        }
+        openNewTransactionForParty(selected);
+    }
+
+    protected void openNewTransactionForParty(Party party) {
+        if (party == null) return;
+        boolean isCustomer = "CUSTOMER".equalsIgnoreCase(partyType());
+        String perm = isCustomer ? "SALES.CREATE" : "PURCHASE.CREATE";
+        if (!PermissionService.allowed(perm)) {
+            AppDialogService.warning(tableParties, "Permission Denied", "Action Not Allowed",
+                    "You do not have permission to create a " + (isCustomer ? "sale." : "purchase."));
+            return;
+        }
+        if (!party.isActive()) {
+            AppDialogService.warning(tableParties,
+                    isCustomer ? "Inactive Customer" : "Inactive Supplier",
+                    displayName() + " Is Inactive",
+                    party.getName() + " is currently INACTIVE. Mark it Active from the Actions menu before creating a "
+                            + (isCustomer ? "sale." : "purchase."));
+            return;
+        }
+        if (isCustomer) {
+            CustomerSaleContext.select(party.getId());
+            NavigationManager.navigateOrReport("/fxml/pages/Sale.fxml");
+        } else {
+            SupplierPurchaseContext.select(party);
+            NavigationManager.navigateOrReport("/fxml/pages/Purchase.fxml");
+        }
+    }
+
+    protected void togglePartyActive(Party party) {
+        if (party == null) return;
+        String module = "CUSTOMER".equalsIgnoreCase(partyType()) ? "CUSTOMERS" : "SUPPLIERS";
+        if (!PermissionService.allowed(module + ".EDIT")) {
+            AppDialogService.warning(tableParties, "Permission Denied", "Action Not Allowed",
+                    "You do not have permission to update " + displayName().toLowerCase(Locale.ROOT) + " status.");
+            return;
+        }
+        boolean nextActive = !party.isActive();
+        String verb = nextActive ? "Activate" : "Deactivate";
+        String detail = nextActive
+                ? "Mark " + displayName().toLowerCase(Locale.ROOT) + " '" + party.getName() + "' as ACTIVE for new transactions?"
+                : "Mark " + displayName().toLowerCase(Locale.ROOT) + " '" + party.getName() + "' as INACTIVE? Existing history stays intact, and new transactions will be blocked until reactivated.";
+        if (!AppDialogService.confirm(tableParties, verb + " " + displayName(), verb + " '" + party.getName() + "'?", detail)) {
+            return;
+        }
+        if (tableParties != null) tableParties.setDisable(true);
+        party.setActive(nextActive);
+        UiTaskExecutor.submitAction(
+                "party-toggle-active-" + party.getId(),
+                () -> { service.update(party); return party.getPartyCode(); },
+                savedCode -> {
+                    if (tableParties != null) tableParties.setDisable(false);
+                    NotificationService.createNotification(
+                            displayName() + (nextActive ? " activated" : " deactivated"),
+                            party.getPartyCode() + " - " + party.getName(),
+                            nextActive ? "INFO" : "WARN",
+                            "CUSTOMER".equalsIgnoreCase(partyType()) ? "/fxml/pages/Customer.fxml" : "/fxml/pages/Suppliers.fxml",
+                            party.getPartyCode());
+                    AppDialogService.success(tableParties,
+                            displayName() + (nextActive ? " Activated" : " Deactivated"),
+                            party.getPartyCode() + " - " + party.getName() + " is now " + (nextActive ? "Active." : "Inactive."));
+                    load(savedCode);
+                },
+                failure -> {
+                    party.setActive(!nextActive);
+                    if (tableParties != null) tableParties.setDisable(false);
+                    error("Could not update " + displayName().toLowerCase(Locale.ROOT) + " status: " + message(failure));
+                }
+        );
+    }
+
+    private void refreshPartyMenuState(
+            Party party,
+            MenuItem createTxn,
+            MenuItem edit,
+            MenuItem toggleActiveItem,
+            MenuItem delete,
+            Runnable redecorate) {
+        boolean isCustomer = "CUSTOMER".equalsIgnoreCase(partyType());
+        String module = isCustomer ? "CUSTOMERS" : "SUPPLIERS";
+        String txnPerm = isCustomer ? "SALES.CREATE" : "PURCHASE.CREATE";
+        boolean canTxn = PermissionService.allowed(txnPerm);
+        boolean canEdit = PermissionService.allowed(module + ".EDIT");
+        boolean canDelete = PermissionService.allowed(module + ".DELETE");
+
+        createTxn.setVisible(canTxn);
+        createTxn.setDisable(!canTxn || party == null || !party.isActive());
+        edit.setVisible(canEdit);
+        edit.setDisable(!canEdit || party == null);
+        delete.setVisible(canDelete);
+        delete.setDisable(!canDelete || party == null);
+
+        boolean active = party == null || party.isActive();
+        String toggleLabel = active ? "Mark Inactive" : "Mark Active";
+        String toggleSemantic = active ? "cancel" : "complete";
+        toggleActiveItem.setText(toggleLabel);
+        toggleActiveItem.getProperties().put("erp.icon.semantic", toggleSemantic);
+        toggleActiveItem.setGraphic(IconFactory.compactIcon(toggleSemantic, 16));
+        toggleActiveItem.setVisible(canEdit);
+        toggleActiveItem.setDisable(!canEdit || party == null);
+
+        if (redecorate != null) redecorate.run();
     }
 
     private void viewForRow(TableCell<Party, Void> cell) {
@@ -272,20 +401,26 @@ public abstract class PartyMasterController implements ScreenLifecycle {
         tableParties.setRowFactory(table -> {
             TableRow<Party> row = new TableRow<>();
             MenuItem view = new MenuItem("View " + displayName(), IconFactory.compactIcon("view",15));
+            MenuItem createTxn = new MenuItem("CUSTOMER".equalsIgnoreCase(partyType()) ? "New Sale" : "New Purchase",
+                    IconFactory.compactIcon("CUSTOMER".equalsIgnoreCase(partyType()) ? "sale" : "purchase", 15));
             MenuItem edit = new MenuItem("Edit " + displayName(), IconFactory.compactIcon("edit",15));
+            MenuItem toggleActiveItem = new MenuItem("Mark Inactive", IconFactory.compactIcon("cancel", 15));
             MenuItem delete = new MenuItem("Delete " + displayName(), IconFactory.compactIcon("delete",15));
-            ContextMenu menu = new ContextMenu(view, edit, delete);
+            delete.getStyleClass().add("danger-menu-item");
+            ContextMenu menu = new ContextMenu(view, createTxn, edit, toggleActiveItem, new SeparatorMenuItem(), delete);
             IconFactory.decorateActionMenu(menu);
             view.setOnAction(event -> { selectRow(row); showDetails(row.getItem()); });
+            createTxn.setOnAction(event -> { selectRow(row); openNewTransactionForParty(row.getItem()); });
             edit.setOnAction(event -> { selectRow(row); editParty(); });
+            toggleActiveItem.setOnAction(event -> { selectRow(row); togglePartyActive(row.getItem()); });
             delete.setOnAction(event -> { selectRow(row); deleteParty(); });
 
             row.setOnContextMenuRequested(event -> {
                 if (row.isEmpty()) { menu.hide(); return; }
-                String mod = "CUSTOMER".equalsIgnoreCase(partyType()) ? "CUSTOMERS" : "SUPPLIERS";
-                edit.setDisable(!PermissionService.allowed(mod + ".EDIT"));
-                delete.setDisable(!PermissionService.allowed(mod + ".DELETE"));
+                Party rowParty = row.getItem();
+                refreshPartyMenuState(rowParty, createTxn, edit, toggleActiveItem, delete, () -> IconFactory.decorateActionMenu(menu));
                 selectRow(row);
+                ThemeManager.applyToPopup(menu, row);
                 menu.show(row, event.getScreenX(), event.getScreenY());
                 event.consume();
             });

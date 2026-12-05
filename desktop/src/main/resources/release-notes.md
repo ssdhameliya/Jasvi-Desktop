@@ -1,3 +1,16 @@
+# What's New in DSE ERP v11.0.95
+
+### Dynamic Website Catalog & 4-Tab UserView Studio (`WebsiteCatalogStudioDialog.java`, `AdminApiClient.java`, `ShowcaseService.java`, `ItemMasterController.java`, `SettingsController.java`)
+- **4-Tab Website Showcase & Catalog Publisher (`WebsiteCatalogStudioDialog.java`)**: Added a native JavaFX 25 publisher reachable directly from the `Item Master` toolbar (`Website Catalog`) and `Settings → Company & Profile` (`Launch Website Catalog Studio`), supporting full CRUD + reordering + live/hidden toggles for `Products & Categories`, `Hero 3D Slider`, `Company & Contacts`, and `Logo, Identity & Social Links`.
+- **Direct ERP Item Master & Media Bridge (`ItemService`, `AdminShowcaseController.java`, `BrandingService`)**: Added `Import from Item Master` pre-fill, native PNG/JPG/WEBP product/CAD/logo uploads (`/api/admin/showcase/media`), one-click `Copy from ERP Company Settings` / `Use ERP Invoice Logo`, live UAT/PROD/Local target environment awareness, and automatic schema v2 migration/seeding of all existing live UAT Hydrotest Catalog data in `ShowcaseService.java`.
+
+# What's New in DSE ERP v11.0.95
+
+### Customer/Supplier Direct Transactions, Active/Inactive Row Actions & Universal Profile-Style Menus (`PartyMasterController.java`, `IconFactory.java`, `ThemeManager.java`, `light-theme.css`, `dark-theme.css`, `app-dialog.css`)
+- **New Sale Under Customer & New Purchase Under Supplier (`PartyMasterController.java`, `CustomerController.java`, `SupplierController.java`, `Customer.fxml`, `Suppliers.fxml`)**: Added **New Sale** in Customer Master (toolbar + row **Actions** menu + right-click context menu, pre-selecting the customer via `CustomerSaleContext`) and **New Purchase** in Supplier Master (toolbar + row **Actions** menu + right-click context menu, pre-selecting the supplier via `SupplierPurchaseContext`), with active-party and permission guards.
+- **Direct Active / Inactive Toggle Under Actions (`PartyMasterController.java`, `UserAccessController.java`)**: Added **Mark Active** / **Mark Inactive** actions directly inside row **Actions** dropdowns and right-click context menus for Customers and Suppliers (and **Activate User** / **Deactivate User** in User Access), persisting asynchronously with confirmation, audit/notification tracking, and KPI refresh.
+- **Universal Profile-Style Action Lists & Popup/Dialog Parity (`IconFactory.java`, `ThemeManager.java`, `light-theme.css`, `dark-theme.css`, `app-dialog.css`)**: Fixed standalone `ContextMenu` and dialog `MenuButton` styling inheritance so every screen, table row `Actions` list, right-click menu, and popup dialog renders with the same bold semantic colors, icons, spacing, and crisp contrast as the top-bar Profile dropdown in both **Light** and **Dark** themes.
+
 # What's New in DSE ERP v11.0.94
 
 ### Communication Center Dispatch Grouping & Executive Briefing Audit Clarity (`CommunicationCenterController.java`, `CommunicationInspectionDialog.java`, `ExecutiveBriefingScheduler.java`, `SupportService.java`)

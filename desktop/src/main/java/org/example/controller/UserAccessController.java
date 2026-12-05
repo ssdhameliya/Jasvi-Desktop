@@ -283,6 +283,38 @@ public class UserAccessController implements ScreenLifecycle {
             org.example.util.AppDialogService.success(table,"Authenticator reset",state.message());refresh();
         }, failure -> error("Authenticator could not be reset", failure instanceof Exception e ? e : new RuntimeException(failure)));
     }
+    private void toggleUserActive(UserRow row){
+        if(row==null)return;
+        if(SessionService.current()!=null&&SessionService.current().getId()==row.id){
+            warning("You cannot deactivate your own administrator account.");
+            return;
+        }
+        boolean isTargetAdmin = SessionService.isAdminRole(row.role.get()) || "admin".equalsIgnoreCase(row.user.get()) || "superadmin".equalsIgnoreCase(row.user.get());
+        if (isTargetAdmin && !SessionService.isSuperAdmin()) {
+            warning("Access denied: Only Super Admin can change active status on an Administrator account.");
+            return;
+        }
+        boolean nextActive = !row.active;
+        String verb = nextActive ? "Activate" : "Deactivate";
+        if(!confirm(verb + " user '" + row.user.get() + "'? " + (nextActive
+                ? "The user will be allowed to sign in again."
+                : "The user will be marked Inactive and blocked from signing in."))) return;
+        UiTaskExecutor.submitAction("user-access-toggle-active-" + row.id, () -> {
+            AdminApiClient.UserDto u = adminApi.user(row.id);
+            adminApi.saveUser(new AdminApiClient.UserSaveRequest(
+                    u.id(), u.username(), "", u.fullName(), u.email(), u.phone(),
+                    u.role(), u.department(), u.accessLevel(), u.branch(),
+                    nextActive, u.locked(), u.mfaEnabled(), u.rowVersion()));
+            return nextActive;
+        }, activeNow -> {
+            audit(row.id, Boolean.TRUE.equals(activeNow) ? "USER_ACTIVATED" : "USER_DEACTIVATED", row.user.get());
+            org.example.util.AppDialogService.success(table,
+                    Boolean.TRUE.equals(activeNow) ? "User Activated" : "User Deactivated",
+                    row.user.get() + " is now " + (Boolean.TRUE.equals(activeNow) ? "Active." : "Inactive."));
+            refresh();
+        }, e -> error("Active status could not be changed", e instanceof Exception ex ? ex : new RuntimeException(e)));
+    }
+
     private void toggleLock(UserRow row){
         if(row==null)return;
         if(SessionService.current()!=null&&SessionService.current().getId()==row.id){
@@ -347,12 +379,15 @@ public class UserAccessController implements ScreenLifecycle {
             var miEdit=mi("Edit User","edit",e->edit(row));
             var miResetPwd=mi("Reset Password","lock",e->resetPassword(row));
             var miLock=mi(row.locked?"Unlock Account":"Lock Account",row.locked?"reopen":"lock",e->toggleLock(row));
+            var miActive=mi(row.active?"Deactivate User":"Activate User",row.active?"cancel":"complete",e->toggleUserActive(row));
             var miDelete=mi("Delete User","delete",e->deleteUser(row));
+            miDelete.getStyleClass().add("danger-menu-item");
             var miResetMfa=mi("Reset Authenticator","security",e->resetAuthenticator(row));
-            if(!canEdit) miEdit.setDisable(true);
+            if(!canEdit){ miEdit.setDisable(true); miActive.setDisable(true); }
             if(!canResetPwd) miResetPwd.setDisable(true);
             if(isSelf || !canDeleteUser || !canManageAdmin){
                 miLock.setDisable(isSelf || !canManageAdmin);
+                miActive.setDisable(isSelf || !canManageAdmin || !canEdit);
                 miDelete.setDisable(true);
             }
             if(!row.mfaEnabled){
@@ -361,6 +396,7 @@ public class UserAccessController implements ScreenLifecycle {
             menu.getItems().setAll(
                 mi("View User","view",e->{table.getSelectionModel().select(row);showDetails(row);}),
                 miEdit,
+                miActive,
                 miResetPwd,
                 miResetMfa,
                 miLock,
@@ -368,6 +404,7 @@ public class UserAccessController implements ScreenLifecycle {
                 new SeparatorMenuItem(),
                 miDelete
             );
+            IconFactory.decorateActionMenu(menu);
             setGraphic(menu);
         }
     };}

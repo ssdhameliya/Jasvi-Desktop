@@ -16,7 +16,7 @@
         <HBox fx:id="boxEnquiryFilterPill" alignment="CENTER_LEFT" spacing="8" styleClass="enquiry-switch-pill">
             <CheckBox fx:id="chkEnquiryOnlyFilter" text="Enquiry / Missing GSTIN" styleClass="ios-toggle-switch,enquiry-ios-switch"/>
         </HBox>
-        <Button text="360° View" onAction="#openCustomer360" styleClass="approved-button,approved-primary-button"/><Button text="Edit" onAction="#editParty" styleClass="secondary-button"/><Button text="Delete" onAction="#deleteParty" styleClass="danger-button"/><Button fx:id="btnRefresh" text="Refresh" onAction="#refresh" styleClass="approved-button,approved-secondary-button"/>
+        <Button text="360° View" onAction="#openCustomer360" styleClass="approved-button,approved-primary-button"/><Button text="New Sale" onAction="#newSale" styleClass="approved-button,approved-success-button"/><Button text="Edit" onAction="#editParty" styleClass="secondary-button"/><Button text="Delete" onAction="#deleteParty" styleClass="danger-button"/><Button fx:id="btnRefresh" text="Refresh" onAction="#refresh" styleClass="approved-button,approved-secondary-button"/>
         <Separator orientation="VERTICAL" prefHeight="28"/><Button text="Import Excel" onAction="#importParties" styleClass="secondary-button"/><Button text="Export Excel" onAction="#exportparties" styleClass="secondary-button"/>
     </HBox>
     <VBox spacing="0" VBox.vgrow="ALWAYS" styleClass="entity-table-card">

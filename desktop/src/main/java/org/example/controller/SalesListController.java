@@ -566,6 +566,7 @@ private TableCell<Sales,Double> moneyCell(){return new TableCell<>(){protected v
                     target.set(row);
                     updateAvailability.accept(row);
                     if(sharedMenu.isShowing())sharedMenu.hide();
+                    org.example.theme.ThemeManager.applyToPopup(sharedMenu, button);
                     sharedMenu.show(button, javafx.geometry.Side.BOTTOM, 0, 0);
                 });
             }

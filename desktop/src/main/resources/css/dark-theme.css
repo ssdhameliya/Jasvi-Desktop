@@ -1389,20 +1389,34 @@
     -fx-min-width: 190px;
     -fx-cursor: hand;
     -fx-min-height: 36px;
-    -fx-padding: 6px 14px 7px 14px;
-    -fx-background-radius: 6px;
+    -fx-padding: 7px 14px;
+    -fx-graphic-text-gap: 10px;
+    -fx-background-radius: 8px;
     -fx-background-insets: 1px 4px 1px 4px;
+}
+.context-menu.erp-profile-action-menu .menu-item {
+    -fx-min-width: 220px;
+    -fx-min-height: 38px;
+    -fx-padding: 7px 14px;
+    -fx-graphic-text-gap: 10px;
+}
+.context-menu .menu-item:disabled,
+.context-menu .menu-item:disabled > .label,
+.context-menu .menu-item:disabled .label {
+    -fx-opacity: 0.50;
 }
 .context-menu .menu-item:focused,
 .context-menu .menu-item:hover,
 .menu-item:focused,
 .menu-item:hover {
-    -fx-background-color: rgba(255, 255, 255, 0.08);
-    -fx-background-radius: 6px;
+    -fx-background-color: rgba(56, 189, 248, 0.15);
+    -fx-background-radius: 8px;
     -fx-background-insets: 1px 4px 1px 4px;
 }
 .context-menu .menu-item > .label {
     -fx-padding: 0 4px 0 4px;
+    -fx-font-size: 13px;
+    -fx-font-weight: 700;
 }
 .table-view .table-cell .button.communication-resend-button {
     -fx-min-width: 118px;
@@ -1578,9 +1592,13 @@
     -fx-padding: 8 12;
 }
 .context-menu {
-    -fx-background-radius: 10;
-    -fx-border-radius: 10;
-    -fx-padding: 6px 4px 8px 4px;
+    -fx-background-color: #0f172a;
+    -fx-border-color: #334155;
+    -fx-border-width: 1;
+    -fx-background-radius: 12;
+    -fx-border-radius: 12;
+    -fx-padding: 8px 6px;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.45), 18, 0.16, 0, 8);
 }
 .menu-item {
     -fx-padding: 8 14;
@@ -7001,14 +7019,14 @@
     -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.42), 22, 0.15, 0, 8);
 }
 .reminder-action-menu .menu-item:focused {
-    -fx-background-color: #263c57;
+    -fx-background-color: rgba(56, 189, 248, 0.15);
 }
 .reminder-action-menu .menu-item .label {
-    -fx-font-size: 12px;
-    -fx-text-fill: #dbe5f1;
+    -fx-font-size: 13px;
+    -fx-font-weight: 700;
 }
 .reminder-action-menu .reminder-danger-menu-item .label {
-    -fx-text-fill: #ff818b;
+    -fx-text-fill: #fca5a5;
 }
 .reminder-center-page .reminder-empty-icon {
     -fx-background-radius: 16;
@@ -15886,6 +15904,26 @@
     -fx-text-fill: #a5b4fc !important;
     -fx-font-weight: 700 !important;
 }
+.menu-item.erp-menu-semantic-amber,
+.menu-item.erp-menu-semantic-amber > .label,
+.menu-item.erp-menu-semantic-amber .label,
+.context-menu .menu-item.erp-menu-semantic-amber .label,
+.context-menu .menu-item.erp-menu-semantic-amber:focused .label,
+.erp-menu-semantic-amber .label,
+.erp-menu-semantic-amber {
+    -fx-text-fill: #fbbf24 !important;
+    -fx-font-weight: 700 !important;
+}
+.menu-item.erp-menu-semantic-coral,
+.menu-item.erp-menu-semantic-coral > .label,
+.menu-item.erp-menu-semantic-coral .label,
+.context-menu .menu-item.erp-menu-semantic-coral .label,
+.context-menu .menu-item.erp-menu-semantic-coral:focused .label,
+.erp-menu-semantic-coral .label,
+.erp-menu-semantic-coral {
+    -fx-text-fill: #fda4af !important;
+    -fx-font-weight: 700 !important;
+}
 .context-menu .erp-action-glyph-blue { -fx-icon-color: #60a5fa; }
 .context-menu .erp-action-glyph-green { -fx-icon-color: #4ade80; }
 .context-menu .erp-action-glyph-orange { -fx-icon-color: #fb923c; }
@@ -15897,6 +15935,8 @@
     -fx-icon-color: #2dd4bf;
 }
 .context-menu .erp-action-glyph-indigo { -fx-icon-color: #a5b4fc; }
+.context-menu .erp-action-glyph-amber { -fx-icon-color: #fbbf24; }
+.context-menu .erp-action-glyph-coral { -fx-icon-color: #fda4af; }
 
 /* Canonical fields are one visible surface. No dark/raised inner editor. */
 .erp-ui-standard .erp-control-input,
@@ -16640,11 +16680,18 @@
 .menu-item.danger-menu-item,
 .danger-menu-item .label,
 .danger-menu-item {
-    -fx-text-fill: #f26666;
+    -fx-text-fill: #fca5a5;
+    -fx-font-weight: 700;
 }
 .menu-item.danger-menu-item:focused,
 .menu-item.danger-menu-item:hover {
-    -fx-background-color: #dc2626; -fx-text-fill: #ffffff;
+    -fx-background-color: rgba(248, 113, 113, 0.16);
+    -fx-background-radius: 8px;
+    -fx-background-insets: 1px 4px 1px 4px;
+}
+.menu-item.danger-menu-item:focused .label,
+.menu-item.danger-menu-item:hover .label {
+    -fx-text-fill: #fecaca;
 }
 .erp-primary-label {
     -fx-font-weight: 700;

@@ -27,6 +27,34 @@ public final class AdminApiClient {
      } catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException(e); }
      catch (java.io.IOException e) { throw new IllegalStateException("Cannot reach admin API at " + base, e); }
  }
+ public ShowcaseMediaUploadResult uploadShowcaseMedia(java.nio.file.Path filePath) {
+     if (filePath == null || !java.nio.file.Files.isRegularFile(filePath)) {
+         throw new IllegalArgumentException("Select an existing PNG, JPG, or WEBP image file.");
+     }
+     String fileName = filePath.getFileName().toString();
+     String lower = fileName.toLowerCase(Locale.ROOT);
+     String contentType = lower.endsWith(".png") ? "image/png" : (lower.endsWith(".webp") ? "image/webp" : "image/jpeg");
+     try {
+         URI target = URI.create(base + "/api/admin/showcase/media?filename=" + enc(fileName) + "&contentType=" + enc(contentType));
+         HttpRequest.Builder b = HttpRequest.newBuilder(target)
+                 .timeout(Duration.ofSeconds(30))
+                 .header("Accept", "application/json")
+                 .header("Content-Type", "application/octet-stream")
+                 .POST(HttpRequest.BodyPublishers.ofFile(filePath));
+         org.example.api.ApiSession.authorize(b);
+         var r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+         if (r.statusCode() < 200 || r.statusCode() >= 300) throw new IllegalStateException(apiError(r.statusCode(), r.body()));
+         return json.readValue(r.body(), ShowcaseMediaUploadResult.class);
+     } catch (InterruptedException e) {
+         Thread.currentThread().interrupt();
+         throw new IllegalStateException(e);
+     } catch (IOException e) {
+         throw new IllegalStateException("Cannot reach admin API at " + base, e);
+     }
+ }
+ public Ok deleteShowcaseMedia(String key) {
+     return req("DELETE", "/api/admin/showcase/media/" + enc(key), null, Ok.class, null);
+ }
  private <T>T get(String p,Class<T>c){return req("GET",p,null,c,null);}private <T>T get(String p,TypeReference<T>t){return req("GET",p,null,null,t);}private <T>T post(String p,Object b,Class<T>c){return req("POST",p,b,c,null);}private <T>T put(String p,Object b,Class<T>c){return req("PUT",p,b,c,null);}private void delete(String p){req("DELETE",p,null,Ok.class,null);} private String enc(String v){return URLEncoder.encode(v==null?"":v,StandardCharsets.UTF_8);}
  private <T>T req(String m,String p,Object body,Class<T>c,TypeReference<T>t){try{HttpRequest.Builder b=HttpRequest.newBuilder(URI.create(base+p)).timeout(Duration.ofSeconds(20)).header("Accept","application/json");org.example.api.ApiSession.authorize(b);if(body!=null)b.header("Content-Type","application/json").method(m,HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)));else b.method(m,HttpRequest.BodyPublishers.noBody());var r=http.send(b.build(),HttpResponse.BodyHandlers.ofString());if(r.statusCode()<200||r.statusCode()>=300)throw new IllegalStateException(apiError(r.statusCode(),r.body()));return t!=null?json.readValue(r.body(),t):json.readValue(r.body(),c);}catch(InterruptedException e){Thread.currentThread().interrupt();throw new IllegalStateException(e);}catch(IOException e){throw new IllegalStateException("Cannot reach admin API at "+base,e);}}
  private String apiError(int status,String body){return org.example.api.ApiRuntime.errorMessage("Admin API",status,body);}
@@ -38,5 +66,5 @@ public final class AdminApiClient {
     public RegistrationRequestDto(long id,String username,String fullName,String email,String requestedRole,boolean emailVerified,boolean mfaVerified,String status,String requestedAt,String reviewedBy,String reviewedAt,String rejectionReason,long rowVersion){
         this(id,username,fullName,email,requestedRole,emailVerified,mfaVerified,status,requestedAt,reviewedBy,reviewedAt,rejectionReason,rowVersion,"","","","");
     }
-} public record RegistrationDecisionRequest(String role,String reason,long rowVersion){} public record Ok(boolean success,String message){} public record ServerLogEntry(String time,String level,String thread,String logger,String message,String stackTrace){}
+} public record RegistrationDecisionRequest(String role,String reason,long rowVersion){} public record Ok(boolean success,String message){} public record ServerLogEntry(String time,String level,String thread,String logger,String message,String stackTrace){} public record ShowcaseMediaUploadResult(boolean success,String key,String fileName,String url,String checksum){}
 }

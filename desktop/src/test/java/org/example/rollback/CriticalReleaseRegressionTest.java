@@ -660,4 +660,48 @@ class CriticalReleaseRegressionTest {
                 "Tables, lists, and inspection dialogs must dispose Classy3DLoadingView skeletons immediately after loading completes");
     }
 
+    @Test
+    void customerSupplierTransactionActionsActiveToggleAndProfileMenuParityAreEnforced() throws Exception {
+        java.nio.file.Path root = java.nio.file.Files.exists(java.nio.file.Path.of("desktop/src"))
+                ? java.nio.file.Path.of(".")
+                : java.nio.file.Path.of("..");
+        String partyMaster = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/PartyMasterController.java"));
+        String customerController = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/CustomerController.java"));
+        String supplierController = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/SupplierController.java"));
+        String customerFxml = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/resources/fxml/pages/Customer.fxml"));
+        String suppliersFxml = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/resources/fxml/pages/Suppliers.fxml"));
+        String userAccess = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/controller/UserAccessController.java"));
+        String themeManager = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/theme/ThemeManager.java"));
+        String iconFactory = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/java/org/example/util/IconFactory.java"));
+        String appDialogCss = java.nio.file.Files.readString(
+                root.resolve("desktop/src/main/resources/css/app-dialog.css"));
+
+        assertTrue(partyMaster.contains("New Sale") && partyMaster.contains("New Purchase")
+                        && partyMaster.contains("Mark Inactive") && partyMaster.contains("Mark Active")
+                        && partyMaster.contains("togglePartyActive("),
+                "PartyMasterController must expose New Sale/New Purchase and Mark Active/Mark Inactive actions");
+        assertTrue(customerController.contains("void newSale(") && customerFxml.contains("onAction=\"#newSale\""),
+                "Customer master must expose New Sale toolbar action");
+        assertTrue(supplierController.contains("void newPurchase(") && suppliersFxml.contains("onAction=\"#newPurchase\""),
+                "Supplier master must expose New Purchase toolbar action");
+        assertTrue(userAccess.contains("Activate User") && userAccess.contains("Deactivate User")
+                        && userAccess.contains("toggleUserActive("),
+                "UserAccessController must expose Activate User / Deactivate User in row actions");
+        assertTrue(themeManager.contains("applyToPopup(")
+                        && iconFactory.contains("erp-profile-action-menu")
+                        && iconFactory.contains("decorateDialogMenusOnly("),
+                "ThemeManager and IconFactory must propagate Profile-style action menu parity across screens and dialogs");
+        assertTrue(appDialogCss.contains(".dse-theme-light .context-menu .menu-item.erp-menu-semantic-blue .label")
+                        && appDialogCss.contains(".dse-theme-dark .context-menu .menu-item.erp-menu-semantic-blue .label"),
+                "app-dialog.css must provide Light and Dark semantic menu parity inside owned dialogs");
+    }
+
 }
