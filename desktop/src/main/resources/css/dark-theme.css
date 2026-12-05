@@ -17161,6 +17161,24 @@
     -fx-text-fill: white;
 }
 
+.catalog-studio-list .list-cell:filled:hover {
+    -fx-background-color: rgba(30, 41, 59, 0.72);
+}
+.catalog-studio-list .list-cell:filled:selected,
+.catalog-studio-list .list-cell:filled:selected:hover {
+    -fx-background-color: #1b2f4b;
+    -fx-border-color: #2d4a72 #2d4a72 #2d4a72 #3b82f6;
+    -fx-border-width: 1 1 1 4;
+    -fx-background-radius: 8;
+    -fx-border-radius: 8;
+}
+.catalog-studio-list .list-cell:filled:selected .bold-label {
+    -fx-text-fill: #dbeafe;
+}
+.catalog-studio-list .list-cell:filled:selected .muted-text {
+    -fx-text-fill: #94a3b8;
+}
+
 /* Parity closure: .list-view .viewport */
 .list-view .viewport {
     -fx-background-color: transparent;
@@ -22847,6 +22865,9 @@
 .auth-aurora-orb-accent {
     -fx-background-color: radial-gradient(center 50% 50%, radius 50%, rgba(16, 185, 129, 0.18), rgba(16, 185, 129, 0.0));
 }
+.erp-ui-standard.auth-standard-shell.auth-experience-v2 .auth-card,
+.erp-ui-standard.auth-standard-shell.auth-experience-v2 .auth-unified-card,
+.erp-ui-standard.auth-standard-shell.auth-experience-v2 .auth-card.registration-card,
 .auth-experience-v2 .auth-card,
 .auth-experience-v2 .auth-unified-card,
 .auth-experience-v2 .auth-card.registration-card,

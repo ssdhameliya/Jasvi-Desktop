@@ -130,8 +130,8 @@ public class PaymentIntegrityService {
                 }
             } catch (IllegalStateException locked) {
                 throw locked;
-            } catch (Exception ex) {
-                java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "Auto-post payment GL skipped: " + ex.getMessage());
+            } catch (RuntimeException ex) {
+                throw new IllegalStateException("Payment " + paymentReference + " could not be posted to General Ledger: " + ex.getMessage(), ex);
             }
         }
 

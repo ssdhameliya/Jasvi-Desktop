@@ -17,6 +17,7 @@ import javafx.scene.control.*;
 import javafx.scene.input.MouseButton;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
@@ -59,6 +60,7 @@ public class FinancialStatementsController implements ScreenLifecycle {
     @FXML private Button btnApplyDate, btnExportPdf, btnExportExcel;
 
     @FXML private Label lblCurrentRatio, lblQuickRatio, lblDso, lblDpo, lblWorkingCapital, lblPriorSummary;
+    @FXML private Button btnGlHealthStatus;
 
     @FXML private TabPane tabStatements;
     @FXML private Tab tabPnl, tabBalanceSheet, tabCashFlow, tabRatios;
@@ -119,6 +121,10 @@ public class FinancialStatementsController implements ScreenLifecycle {
         if (btnDrillDownBs != null) btnDrillDownBs.setGraphic(IconFactory.compactIcon("view", 14));
         if (btnExpandAllPnl != null) btnExpandAllPnl.setGraphic(IconFactory.compactIcon("more", 14));
         if (btnCollapseAllPnl != null) btnCollapseAllPnl.setGraphic(IconFactory.compactIcon("hide", 14));
+        if (btnGlHealthStatus != null) {
+            btnGlHealthStatus.setMinWidth(Region.USE_PREF_SIZE);
+            btnGlHealthStatus.setTooltip(new Tooltip("Click to open General Ledger & inspect Health Check"));
+        }
 
         boolean canExport = PermissionService.allowed("FINANCIAL_STATEMENTS.EXPORT");
         if (btnExportPdf != null) { btnExportPdf.setDisable(!canExport); btnExportPdf.setVisible(canExport); btnExportPdf.setManaged(canExport); }
@@ -317,9 +323,42 @@ public class FinancialStatementsController implements ScreenLifecycle {
                 if (data.ratios != null) populateRatios(data.ratios);
                 populateCashFlow(data.cashFlow);
                 populateComparison(data.comparison);
+                refreshGlHealthBadge();
             },
-            err -> AppDialogService.error(tabStatements, "Financials", "Failed to Load Financials", err.getMessage())
+            err -> {
+                refreshGlHealthBadge();
+                AppDialogService.error(tabStatements, "Financials", "Failed to Load Financials", err.getMessage());
+            }
         );
+    }
+
+    private void refreshGlHealthBadge() {
+        if (btnGlHealthStatus == null) return;
+        UiTaskExecutor.submitLatest(
+            "financial-statements-gl-health",
+            () -> new GeneralLedgerApiClient().reconciliationHealth(),
+            health -> {
+                if (health == null || btnGlHealthStatus == null) return;
+                btnGlHealthStatus.getStyleClass().removeAll("pill-success", "pill-warning", "pill-danger", "pill-neutral");
+                if (health.mismatchCount() > 0 || health.unpostedCount() > 0) {
+                    btnGlHealthStatus.setText("GL Health Warning: " + health.mismatchCount() + " mismatch, " + health.unpostedCount() + " unposted");
+                    btnGlHealthStatus.getStyleClass().add("pill-danger");
+                } else if (health.draftJournalCount() > 0 || health.uncostedSaleLinesCount() > 0) {
+                    int pending = health.draftJournalCount() + health.uncostedSaleLinesCount();
+                    btnGlHealthStatus.setText("GL Health Review: " + pending + " pending item(s)");
+                    btnGlHealthStatus.getStyleClass().add("pill-warning");
+                } else {
+                    btnGlHealthStatus.setText("GL Health: Balanced & Posted");
+                    btnGlHealthStatus.getStyleClass().add("pill-success");
+                }
+            },
+            ignored -> {}
+        );
+    }
+
+    @FXML
+    public void openGlHealthCheck() {
+        DashboardController.navigateFromChildPage("General Ledger", "/fxml/pages/GeneralLedger.fxml");
     }
 
     private void populateThreeTierPnl(TradingAccountData trading, ProfitAndLossResponse pnl) {

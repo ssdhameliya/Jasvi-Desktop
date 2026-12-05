@@ -16,6 +16,7 @@ import javafx.scene.control.*;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.MouseButton;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -135,6 +136,7 @@ public class GeneralLedgerController implements ScreenLifecycle {
     private GeneralLedgerApiClient.ProfitAndLossResponse latestPl;
     private GeneralLedgerApiClient.BalanceSheetResponse latestBs;
     private GeneralLedgerApiClient.PeriodLockDto latestPeriodLock;
+    private GeneralLedgerApiClient.ReconciliationHealthCheckDto latestHealth;
     private JournalRow selectedJournal;
 
     @FXML
@@ -858,14 +860,18 @@ public class GeneralLedgerController implements ScreenLifecycle {
     private void openDocument(JournalRow row) {
         if (row == null) return;
         String ref = row.referenceNo() != null && !row.referenceNo().isBlank() ? row.referenceNo() : row.entryNumber();
+        navigateToLinkedDocument(row.entryType(), ref);
+    }
+
+    private void navigateToLinkedDocument(String rawType, String ref) {
         if (ref == null || ref.isBlank()) return;
-        String type = row.entryType() != null ? row.entryType().toUpperCase(Locale.ROOT) : "";
+        String type = rawType != null ? rawType.trim().toUpperCase(Locale.ROOT) : "";
         switch (type) {
-            case "SALES", "SALE", "RECEIPT" -> {
+            case "SALES", "SALE", "RECEIPT", "PAYMENT_RECEIPT" -> {
                 LinkedRecordContext.open("SALE", null, ref, "VIEW", "General Ledger");
                 NavigationManager.getInstance().loadPage("/fxml/pages/SalesList.fxml");
             }
-            case "PURCHASE", "PAYMENT" -> {
+            case "PURCHASE", "PAYMENT", "PURCHASE_PAYMENT" -> {
                 LinkedRecordContext.open("PURCHASE", null, ref, "VIEW", "General Ledger");
                 NavigationManager.getInstance().loadPage("/fxml/pages/PurchaseList.fxml");
             }
@@ -877,10 +883,20 @@ public class GeneralLedgerController implements ScreenLifecycle {
                 LinkedRecordContext.open("DEBIT_NOTE", null, ref, "VIEW", "General Ledger");
                 NavigationManager.getInstance().loadPage("/fxml/pages/DebitNoteRegister.fxml");
             }
+            case "RETURN_REFUND" -> {
+                NavigationManager.getInstance().loadPage(
+                        ref.toUpperCase(Locale.ROOT).startsWith("PRT")
+                                ? "/fxml/pages/PurchaseReturns.fxml"
+                                : "/fxml/pages/SalesReturns.fxml");
+            }
             case "EXPENSE", "FINANCE", "BANK_DEPOSIT", "BANK_WITHDRAWAL", "CONTRA" -> {
                 BankExpenseController.requestMode(type.contains("EXPENSE") ? BankExpenseController.Mode.EXPENSE : BankExpenseController.Mode.BANK);
                 LinkedRecordContext.open("FINANCE", null, ref, "VIEW", "General Ledger");
                 NavigationManager.getInstance().loadPage("/fxml/pages/BankExpense.fxml");
+            }
+            case "JOURNAL_DRAFT" -> {
+                if (glTabPane != null) glTabPane.getSelectionModel().select(0);
+                if (cmbQuickBookFilter != null) cmbQuickBookFilter.setValue("Drafts Only");
             }
             default -> PostingFlowDialog.show(tblJournals, type.isBlank() ? "JOURNAL" : type, ref);
         }
@@ -946,6 +962,7 @@ public class GeneralLedgerController implements ScreenLifecycle {
                     GeneralLedgerApiClient.ProfitAndLossResponse plResp = null;
                     GeneralLedgerApiClient.BalanceSheetResponse bsResp = null;
                     GeneralLedgerApiClient.PeriodLockDto lockDto = null;
+                    GeneralLedgerApiClient.ReconciliationHealthCheckDto healthDto = null;
                     String assetsStr = "₹ 0.00";
                     String liabStr = "₹ 0.00";
                     String revStr = "₹ 0.00";
@@ -1016,11 +1033,16 @@ public class GeneralLedgerController implements ScreenLifecycle {
                         plResp = glClient.profitAndLoss(fromDate, toDate);
                         bsResp = glClient.balanceSheet(toDate);
                         lockDto = glClient.periodLock();
+                        try {
+                            healthDto = glClient.reconciliationHealth();
+                        } catch (Exception ignored) {
+                            healthDto = null;
+                        }
                     }
 
                     return new LedgerResult(
                             assetsStr, liabStr, revStr, expStr, profitStr,
-                            jRows, aRows, tRows, rawAccounts, plResp, bsResp, lockDto,
+                            jRows, aRows, tRows, rawAccounts, plResp, bsResp, lockDto, healthDto,
                             totalElements, totalPages
                     );
                 },
@@ -1035,10 +1057,12 @@ public class GeneralLedgerController implements ScreenLifecycle {
                     latestPl = result.plResp();
                     latestBs = result.bsResp();
                     latestPeriodLock = result.lockDto();
+                    latestHealth = result.healthDto();
                     journalTotalElements = result.journalTotalElements();
                     journalTotalPages = Math.max(1, result.journalTotalPages());
 
                     updatePeriodLockBadge(latestPeriodLock);
+                    updateHealthCheckBadge(latestHealth);
 
                     allJournalRows.setAll(result.journalRows());
                     filteredJournalRows.setAll(result.journalRows());
@@ -1259,6 +1283,34 @@ public class GeneralLedgerController implements ScreenLifecycle {
         }
     }
 
+    private void updateHealthCheckBadge(GeneralLedgerApiClient.ReconciliationHealthCheckDto health) {
+        if (btnHealthCheck == null) return;
+        btnHealthCheck.getStyleClass().removeAll("approved-secondary-button", "approved-danger-ghost-button");
+        if (health == null) {
+            btnHealthCheck.setText("GL Health Check");
+            btnHealthCheck.getStyleClass().add("approved-secondary-button");
+            btnHealthCheck.setTooltip(IconFactory.createTooltip("Inspect GL vs Sub-Ledger Integrity & Unposted Exceptions"));
+            return;
+        }
+        int critical = health.mismatchCount() + health.unpostedCount();
+        int advisory = health.pendingApprovalsCount() + health.unmatchedBankCount() + health.draftJournalCount() + health.uncostedSaleLinesCount();
+        if (critical > 0) {
+            btnHealthCheck.setText("GL Health: " + critical + (critical == 1 ? " Issue" : " Issues"));
+            btnHealthCheck.getStyleClass().add("approved-danger-ghost-button");
+            btnHealthCheck.setTooltip(IconFactory.createTooltip(
+                    health.mismatchCount() + " variance(s), " + health.unpostedCount() + " unposted/drifted doc(s). Click to inspect & fix."));
+        } else if (advisory > 0) {
+            btnHealthCheck.setText("GL Health: " + advisory + " Pending");
+            btnHealthCheck.getStyleClass().add("approved-secondary-button");
+            btnHealthCheck.setTooltip(IconFactory.createTooltip(
+                    "GL books are tallied, with " + advisory + " pending workflow/costing advisory item(s). Click to review."));
+        } else {
+            btnHealthCheck.setText("GL Health: Balanced");
+            btnHealthCheck.getStyleClass().add("approved-secondary-button");
+            btnHealthCheck.setTooltip(IconFactory.createTooltip("All GL control accounts and operational sub-ledgers are synchronized."));
+        }
+    }
+
     private void populateProfitAndLoss(GeneralLedgerApiClient.ProfitAndLossResponse pl) {
         allPlRows.clear();
         if (pl == null) {
@@ -1356,28 +1408,53 @@ public class GeneralLedgerController implements ScreenLifecycle {
     }
 
     private void updateTrialBalanceTotals() {
-        BigDecimal totOpen = BigDecimal.ZERO;
+        BigDecimal openDr = BigDecimal.ZERO;
+        BigDecimal openCr = BigDecimal.ZERO;
         BigDecimal totDr = BigDecimal.ZERO;
         BigDecimal totCr = BigDecimal.ZERO;
-        BigDecimal totClose = BigDecimal.ZERO;
+        BigDecimal closeDr = BigDecimal.ZERO;
+        BigDecimal closeCr = BigDecimal.ZERO;
         for (TbRow row : filteredTbRows) {
-            totOpen = totOpen.add(parseMoney(row.opening()));
+            boolean drNormal = "ASSET".equalsIgnoreCase(row.type()) || "EXPENSE".equalsIgnoreCase(row.type());
+            BigDecimal op = parseMoney(row.opening());
+            BigDecimal cl = parseMoney(row.closing());
+            if (drNormal) {
+                if (op.compareTo(BigDecimal.ZERO) >= 0) openDr = openDr.add(op); else openCr = openCr.add(op.abs());
+                if (cl.compareTo(BigDecimal.ZERO) >= 0) closeDr = closeDr.add(cl); else closeCr = closeCr.add(cl.abs());
+            } else {
+                if (op.compareTo(BigDecimal.ZERO) >= 0) openCr = openCr.add(op); else openDr = openDr.add(op.abs());
+                if (cl.compareTo(BigDecimal.ZERO) >= 0) closeCr = closeCr.add(cl); else closeDr = closeDr.add(cl.abs());
+            }
             totDr = totDr.add(parseMoney(row.debit()));
             totCr = totCr.add(parseMoney(row.credit()));
-            totClose = totClose.add(parseMoney(row.closing()));
         }
-        if (lblTbTotalOpening != null) lblTbTotalOpening.setText("Total Opening: " + currency.format(totOpen));
-        if (lblTbTotalDebit != null) lblTbTotalDebit.setText("Total Debit: " + currency.format(totDr));
-        if (lblTbTotalCredit != null) lblTbTotalCredit.setText("Total Credit: " + currency.format(totCr));
-        if (lblTbTotalClosing != null) lblTbTotalClosing.setText("Net Closing: " + currency.format(totClose));
+        BigDecimal openNet = openDr.subtract(openCr);
+        BigDecimal closeNet = closeDr.subtract(closeCr);
+        if (lblTbTotalOpening != null) {
+            lblTbTotalOpening.setText(openNet.abs().compareTo(new BigDecimal("0.05")) <= 0
+                    ? "Opening Dr/Cr: Balanced"
+                    : "Opening Δ (Dr-Cr): " + currency.format(openNet));
+        }
+        if (lblTbTotalDebit != null) lblTbTotalDebit.setText("Period Debit: " + currency.format(totDr));
+        if (lblTbTotalCredit != null) lblTbTotalCredit.setText("Period Credit: " + currency.format(totCr));
+        if (lblTbTotalClosing != null) {
+            lblTbTotalClosing.setText(closeNet.abs().compareTo(new BigDecimal("0.05")) <= 0
+                    ? "Closing Dr/Cr: " + currency.format(closeDr)
+                    : "Closing Δ (Dr-Cr): " + currency.format(closeNet));
+        }
         if (lblTbBalancePill != null) {
-            BigDecimal diff = totDr.subtract(totCr).abs();
+            BigDecimal periodDiff = totDr.subtract(totCr).abs();
+            BigDecimal closeDiff = closeNet.abs();
+            boolean isFiltered = txtTbSearch != null && txtTbSearch.getText() != null && !txtTbSearch.getText().isBlank();
             lblTbBalancePill.getStyleClass().removeAll("comm-status-sent", "comm-status-failed");
-            if (diff.compareTo(new BigDecimal("0.05")) <= 0) {
-                lblTbBalancePill.setText("BALANCED (Dr = Cr)");
+            if (isFiltered) {
+                lblTbBalancePill.setText("FILTERED SUBSET (" + filteredTbRows.size() + " ACCTS)");
+                lblTbBalancePill.getStyleClass().add("comm-status-sent");
+            } else if (periodDiff.compareTo(new BigDecimal("0.05")) <= 0 && closeDiff.compareTo(new BigDecimal("0.05")) <= 0) {
+                lblTbBalancePill.setText("BALANCED (Period & Closing Dr=Cr)");
                 lblTbBalancePill.getStyleClass().add("comm-status-sent");
             } else {
-                lblTbBalancePill.setText("DIFF: " + currency.format(diff));
+                lblTbBalancePill.setText("UNBALANCED: P " + currency.format(periodDiff) + " | C " + currency.format(closeDiff));
                 lblTbBalancePill.getStyleClass().add("comm-status-failed");
             }
         }
@@ -1768,9 +1845,30 @@ public class GeneralLedgerController implements ScreenLifecycle {
             hero.getStyleClass().addAll("comm-hero-banner", "comm-hero-email");
             DocumentInspectionScaffold.installDragPhysics(hero, dlg);
 
+            Label cStPill = new Label(health.healthy() ? "HEALTHY" : (health.mismatchCount() + " VARIANCES • " + health.unpostedCount() + " EXCEPTIONS"));
+            cStPill.setMinWidth(Region.USE_PREF_SIZE);
+            cStPill.getStyleClass().addAll("status-pill", health.healthy() ? "pill-success" : "pill-danger");
+            hero.getChildren().set(hero.getChildren().size() - 1, cStPill);
+
+            // Advisory & Period Readiness Pills
+            Label pillPendingApp = new Label("Pending Approvals: " + health.pendingApprovalsCount());
+            pillPendingApp.setMinWidth(Region.USE_PREF_SIZE);
+            pillPendingApp.getStyleClass().addAll("status-pill", health.pendingApprovalsCount() > 0 ? "pill-warning" : "pill-neutral");
+            Label pillUnmatchedBank = new Label("Unmatched Bank Lines: " + health.unmatchedBankCount());
+            pillUnmatchedBank.setMinWidth(Region.USE_PREF_SIZE);
+            pillUnmatchedBank.getStyleClass().addAll("status-pill", health.unmatchedBankCount() > 0 ? "pill-warning" : "pill-neutral");
+            Label pillDrafts = new Label("Draft Journals: " + health.draftJournalCount());
+            pillDrafts.setMinWidth(Region.USE_PREF_SIZE);
+            pillDrafts.getStyleClass().addAll("status-pill", health.draftJournalCount() > 0 ? "pill-warning" : "pill-neutral");
+            Label pillUncosted = new Label("₹0-Cost Margin Invoices: " + health.uncostedSaleLinesCount());
+            pillUncosted.setMinWidth(Region.USE_PREF_SIZE);
+            pillUncosted.getStyleClass().addAll("status-pill", health.uncostedSaleLinesCount() > 0 ? "pill-warning" : "pill-success");
+            FlowPane advisoryStrip = new FlowPane(8, 8, pillPendingApp, pillUnmatchedBank, pillDrafts, pillUncosted);
+            advisoryStrip.setAlignment(Pos.CENTER_LEFT);
+
             TableView<GeneralLedgerApiClient.ReconciliationControlRow> tblCtrl = new TableView<>();
-            tblCtrl.setPrefHeight(260);
-            tblCtrl.setMinHeight(180);
+            tblCtrl.setPrefHeight(240);
+            tblCtrl.setMinHeight(170);
             VBox.setVgrow(tblCtrl, Priority.ALWAYS);
             TableColumn<GeneralLedgerApiClient.ReconciliationControlRow, String> cArea = new TableColumn<>("Control Area");
             cArea.setCellValueFactory(v -> new SimpleStringProperty(safeStr(v.getValue().area())));
@@ -1784,13 +1882,33 @@ public class GeneralLedgerController implements ScreenLifecycle {
             cVar.setCellValueFactory(v -> new SimpleStringProperty(currency.format(nz(v.getValue().variance()))));
             TableColumn<GeneralLedgerApiClient.ReconciliationControlRow, String> cSt = new TableColumn<>("Status");
             cSt.setCellValueFactory(v -> new SimpleStringProperty(safeStr(v.getValue().status())));
+            cSt.setCellFactory(col -> new TableCell<>() {
+                @Override
+                protected void updateItem(String item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null || item.isBlank()) {
+                        setGraphic(null);
+                        setText(null);
+                        return;
+                    }
+                    String upper = item.trim().toUpperCase(Locale.ROOT);
+                    Label badge = new Label(upper);
+                    badge.setMinWidth(Region.USE_PREF_SIZE);
+                    String pillCls = "MATCHED".equals(upper) ? "pill-success"
+                            : ("INFO".equals(upper) ? "pill-info" : "pill-danger");
+                    badge.getStyleClass().addAll("status-pill", pillCls);
+                    setGraphic(badge);
+                    setText(null);
+                    setAlignment(Pos.CENTER);
+                }
+            });
             tblCtrl.getColumns().addAll(List.of(cArea, cAcc, cGl, cSub, cVar, cSt));
             tblCtrl.setItems(FXCollections.observableArrayList(health.controls() != null ? health.controls() : List.of()));
             DynamicTableLayoutManager.install(tblCtrl);
 
             TableView<GeneralLedgerApiClient.UnpostedDocRow> tblUnposted = new TableView<>();
-            tblUnposted.setPrefHeight(360);
-            tblUnposted.setMinHeight(220);
+            tblUnposted.setPrefHeight(290);
+            tblUnposted.setMinHeight(190);
             VBox.setVgrow(tblUnposted, Priority.ALWAYS);
             TableColumn<GeneralLedgerApiClient.UnpostedDocRow, String> uType = new TableColumn<>("Type");
             uType.setCellValueFactory(v -> new SimpleStringProperty(safeStr(v.getValue().docType())));
@@ -1800,27 +1918,80 @@ public class GeneralLedgerController implements ScreenLifecycle {
             uDt.setCellValueFactory(v -> new SimpleStringProperty(BusinessClock.formatDate(v.getValue().date())));
             TableColumn<GeneralLedgerApiClient.UnpostedDocRow, String> uAmt = new TableColumn<>("Amount (₹)");
             uAmt.setCellValueFactory(v -> new SimpleStringProperty(currency.format(nz(v.getValue().amount()))));
-            TableColumn<GeneralLedgerApiClient.UnpostedDocRow, String> uSt = new TableColumn<>("Status");
+            TableColumn<GeneralLedgerApiClient.UnpostedDocRow, String> uSt = new TableColumn<>("Status / Issue");
             uSt.setCellValueFactory(v -> new SimpleStringProperty(safeStr(v.getValue().status())));
             tblUnposted.getColumns().addAll(List.of(uType, uNo, uDt, uAmt, uSt));
             tblUnposted.setItems(FXCollections.observableArrayList(health.unpostedDocuments() != null ? health.unpostedDocuments() : List.of()));
-            tblUnposted.setPlaceholder(new Label("All posted operational documents have valid GL entries."));
+            tblUnposted.setPlaceholder(new Label("All operational documents, payments, returns & drafts have synchronized GL entries."));
+            tblUnposted.setRowFactory(tv -> {
+                TableRow<GeneralLedgerApiClient.UnpostedDocRow> row = new TableRow<>();
+                row.setOnMouseClicked(ev -> {
+                    if (ev.getButton() == MouseButton.PRIMARY && ev.getClickCount() == 1 && !row.isEmpty()) {
+                        var item = row.getItem();
+                        dlg.close();
+                        navigateToLinkedDocument(item.docType(), item.docNo());
+                    }
+                });
+                return row;
+            });
             DynamicTableLayoutManager.install(tblUnposted);
 
-            Label lbl1 = new Label("1. Control Account vs Operational Sub-Ledger Reconciliation");
+            Label lbl1 = new Label("1. Control Accounts, Trial Balance Closing & COA Integrity");
             lbl1.getStyleClass().add("section-title");
-            Label lbl2 = new Label("2. Operational Documents Missing GL Journal Entry");
+            Label lbl2 = new Label("2. Unposted, Amount-Drifted or Draft Exceptions (Click row or use Open Selected)");
             lbl2.getStyleClass().add("section-title");
 
+            Button btnOpenException = new Button("Open Selected");
+            btnOpenException.setMinWidth(Region.USE_PREF_SIZE);
+            btnOpenException.setGraphic(IconFactory.compactIcon("open", 14));
+            btnOpenException.getStyleClass().addAll("approved-button", "approved-secondary-button");
+            btnOpenException.setDisable(tblUnposted.getItems().isEmpty());
+            btnOpenException.setOnAction(e -> {
+                var sel = tblUnposted.getSelectionModel().getSelectedItem();
+                if (sel == null && !tblUnposted.getItems().isEmpty()) {
+                    sel = tblUnposted.getItems().getFirst();
+                }
+                if (sel != null) {
+                    dlg.close();
+                    navigateToLinkedDocument(sel.docType(), sel.docNo());
+                }
+            });
+
+            Button btnAutoFix = new Button("Auto-Post Missing GL & Sync");
+            btnAutoFix.setMinWidth(Region.USE_PREF_SIZE);
+            btnAutoFix.setGraphic(IconFactory.compactIcon("complete", 14));
+            btnAutoFix.getStyleClass().addAll("approved-button", "approved-primary-button");
+            boolean canPost = PermissionService.allowed("GENERAL_LEDGER.POST_JOURNAL");
+            boolean hasFixable = health.unpostedCount() > 0 || health.mismatchCount() > 0;
+            btnAutoFix.setVisible(canPost && hasFixable);
+            btnAutoFix.setManaged(canPost && hasFixable);
+            btnAutoFix.setOnAction(e -> {
+                btnAutoFix.setDisable(true);
+                UiTaskExecutor.submitLatest("gl-reconcile-repair", glClient::reconcileMissingGl, res -> {
+                    dlg.close();
+                    String summary = "Repaired/posted " + res.repairedCount() + " GL item(s)"
+                            + (res.failedCount() > 0 ? " (" + res.failedCount() + " skipped due to period lock)." : ".");
+                    if (res.details() != null && !res.details().isEmpty()) {
+                        summary += "\n\n" + String.join("\n", res.details().stream().limit(10).toList());
+                    }
+                    AppDialogService.info(tblJournals, "GL Reconciliation Repair", summary);
+                    loadLedgerDataAsync();
+                }, err -> {
+                    btnAutoFix.setDisable(false);
+                    AppDialogService.error(pane, "Auto-Post Failed", err.getMessage());
+                });
+            });
+
             Button btnClose = new Button("Close");
+            btnClose.setMinWidth(Region.USE_PREF_SIZE);
             btnClose.setGraphic(IconFactory.compactIcon("cancel", 14));
             btnClose.getStyleClass().addAll("approved-button", "approved-secondary-button");
             btnClose.setOnAction(e -> dlg.close());
-            HBox dock = new HBox(10, new Region(), btnClose);
-            HBox.setHgrow(dock.getChildren().getFirst(), Priority.ALWAYS);
+            HBox dock = new HBox(10, btnOpenException, btnAutoFix, new Region(), btnClose);
+            HBox.setHgrow(dock.getChildren().get(2), Priority.ALWAYS);
             dock.getStyleClass().add("erp-inspection-action-dock");
 
-            VBox body = new VBox(12, lbl1, tblCtrl, lbl2, tblUnposted, dock);
+            VBox body = new VBox(12, advisoryStrip, lbl1, tblCtrl, lbl2, tblUnposted, dock);
             body.setPadding(new Insets(14, 20, 14, 20));
             body.setFillWidth(true);
             VBox.setVgrow(body, Priority.ALWAYS);
@@ -2504,6 +2675,7 @@ public class GeneralLedgerController implements ScreenLifecycle {
             GeneralLedgerApiClient.ProfitAndLossResponse plResp,
             GeneralLedgerApiClient.BalanceSheetResponse bsResp,
             GeneralLedgerApiClient.PeriodLockDto lockDto,
+            GeneralLedgerApiClient.ReconciliationHealthCheckDto healthDto,
             long journalTotalElements,
             int journalTotalPages
     ) {}

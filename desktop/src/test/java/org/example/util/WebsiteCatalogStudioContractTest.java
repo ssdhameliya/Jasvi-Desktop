@@ -42,8 +42,20 @@ class WebsiteCatalogStudioContractTest {
         assertTrue(studioSrc.contains("Save & Apply Categories"));
         assertTrue(studioSrc.contains("lblProdLiveCount"));
         assertTrue(studioSrc.contains("cmbSlideTheme.getItems().setAll"));
+        assertTrue(studioSrc.contains("installAllStudioFocusChains"));
+        assertTrue(studioSrc.contains("Save Product & Publish Live"));
+        assertTrue(studioSrc.contains("Update Selected"));
+        assertTrue(studioSrc.contains("Save & Apply Gallery"));
+        assertTrue(studioSrc.contains("Save Tech Specs"));
+        assertTrue(studioSrc.contains("validateCatalogForPublish"));
         assertFalse(studioSrc.matches("(?s).*\\.setStyle\\s*\\([^)]*(?:#[0-9A-Fa-f]{6}|-fx-[a-z-]+-color).*"),
                 "WebsiteCatalogStudioDialog must rely on CSS classes instead of inline hex/color styles");
+
+        String focusSrc = Files.readString(Path.of("src/main/java/org/example/util/WorkflowFocusManager.java"));
+        assertTrue(focusSrc.contains("isEffectivelyFocusable(") && focusSrc.contains("Tab active = tabs.getSelectionModel().getSelectedItem()"));
+
+        String adminApiSrc = Files.readString(Path.of("src/main/java/org/example/api/admin/AdminApiClient.java"));
+        assertTrue(adminApiSrc.contains("Cannot reach admin API"));
 
         String settingsFxml = Files.readString(Path.of("src/main/resources/fxml/pages/Settings.fxml"));
         assertTrue(settingsFxml.contains("fx:id=\"btnTabWebsiteCatalog\""));

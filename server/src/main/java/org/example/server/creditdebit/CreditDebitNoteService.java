@@ -565,9 +565,8 @@ public class CreditDebitNoteService {
             return created != null ? created.id() : null;
         } catch (IllegalStateException locked) {
             throw locked;
-        } catch (Exception e) {
-            java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "Failed to post credit note journal for " + noteNo + ": " + e.getMessage(), e);
-            return null;
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Credit Note " + noteNo + " could not be posted to General Ledger: " + e.getMessage(), e);
         }
     }
 
@@ -623,9 +622,8 @@ public class CreditDebitNoteService {
             return created != null ? created.id() : null;
         } catch (IllegalStateException locked) {
             throw locked;
-        } catch (Exception e) {
-            java.lang.System.getLogger("org.example").log(java.lang.System.Logger.Level.WARNING, "Failed to post debit note journal for " + noteNo + ": " + e.getMessage(), e);
-            return null;
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Debit Note " + noteNo + " could not be posted to General Ledger: " + e.getMessage(), e);
         }
     }
 

@@ -48,6 +48,9 @@ public final class WorkflowFocusManager {
 
             javafx.event.EventHandler<KeyEvent> keyFilter = event -> {
                 if (event.getCode() == KeyCode.TAB) {
+                    if (node instanceof ComboBox<?> cb && cb.isShowing()) {
+                        cb.hide();
+                    }
                     focus(nodes, index, event.isShiftDown() ? -1 : 1);
                     event.consume();
                     return;
@@ -315,28 +318,40 @@ public final class WorkflowFocusManager {
 
     private static void collectInteractiveControls(Parent parent, List<Node> result) {
         if (parent == null) return;
-        if (parent instanceof ScrollPane scroll && scroll.getContent() instanceof Parent scrollParent) {
-            collectInteractiveControls(scrollParent, result);
-        } else if (parent instanceof TabPane tabs) {
-            for (Tab tab : tabs.getTabs()) {
-                if (tab.getContent() instanceof Parent tabParent) {
-                    collectInteractiveControls(tabParent, result);
-                }
+        if (parent instanceof ScrollPane scroll) {
+            if (scroll.getContent() instanceof Parent scrollParent) {
+                collectInteractiveControls(scrollParent, result);
             }
-        } else if (parent instanceof TitledPane titled && titled.getContent() instanceof Parent titledParent) {
-            collectInteractiveControls(titledParent, result);
-        } else if (parent instanceof Accordion accordion) {
+            return;
+        }
+        if (parent instanceof TabPane tabs) {
+            Tab active = tabs.getSelectionModel().getSelectedItem();
+            if (active != null && active.getContent() instanceof Parent tabParent) {
+                collectInteractiveControls(tabParent, result);
+            }
+            return;
+        }
+        if (parent instanceof TitledPane titled) {
+            if ((!titled.isCollapsible() || titled.isExpanded()) && titled.getContent() instanceof Parent titledParent) {
+                collectInteractiveControls(titledParent, result);
+            }
+            return;
+        }
+        if (parent instanceof Accordion accordion) {
             for (TitledPane pane : accordion.getPanes()) {
-                if (pane.getContent() instanceof Parent paneParent) {
+                if (pane.isExpanded() && pane.getContent() instanceof Parent paneParent) {
                     collectInteractiveControls(paneParent, result);
                 }
             }
-        } else if (parent instanceof SplitPane split) {
+            return;
+        }
+        if (parent instanceof SplitPane split) {
             for (Node item : split.getItems()) {
                 if (item instanceof Parent splitParent) {
                     collectInteractiveControls(splitParent, result);
                 }
             }
+            return;
         }
         for (Node child : parent.getChildrenUnmodifiable()) {
             if (!child.isVisible() || !child.isManaged() || child.isDisabled()) continue;
@@ -492,10 +507,41 @@ public final class WorkflowFocusManager {
         for (int step = 1; step <= size; step++) {
             int next = Math.floorMod(current + direction * step, size);
             Node candidate = nodes.get(next);
-            if (candidate.isVisible() && candidate.isManaged() && !candidate.isDisabled() && candidate.isFocusTraversable()) {
+            if (isEffectivelyFocusable(candidate)) {
                 focusDirectly(candidate);
                 return;
             }
         }
+    }
+
+    private static boolean isEffectivelyFocusable(Node node) {
+        if (node == null || !node.isVisible() || !node.isManaged() || node.isDisabled() || !node.isFocusTraversable()) {
+            return false;
+        }
+        if (node.getScene() == null) return false;
+        Node cur = node;
+        while (cur != null) {
+            if (!cur.isVisible()) return false;
+            Parent p = cur.getParent();
+            if (p instanceof TabPane tp) {
+                Tab selected = tp.getSelectionModel().getSelectedItem();
+                if (selected == null || !isDescendantOrSelf(selected.getContent(), node)) {
+                    return false;
+                }
+            }
+            cur = p;
+        }
+        return true;
+    }
+
+    private static boolean isDescendantOrSelf(Node root, Node target) {
+        if (root == null || target == null) return false;
+        if (root == target) return true;
+        Node cur = target;
+        while (cur != null) {
+            if (cur == root) return true;
+            cur = cur.getParent();
+        }
+        return false;
     }
 }

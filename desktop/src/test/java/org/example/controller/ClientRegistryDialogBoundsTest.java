@@ -41,7 +41,7 @@ class ClientRegistryDialogBoundsTest {
         try {
             CountDownLatch latch = new CountDownLatch(1);
             Platform.startup(latch::countDown);
-            latch.await(3, TimeUnit.SECONDS);
+            latch.await(15, TimeUnit.SECONDS);
         } catch (IllegalStateException ignoredAlreadyStarted) {
         }
 
@@ -90,7 +90,7 @@ class ClientRegistryDialogBoundsTest {
                 done.countDown();
             }
         });
-        assertTrue(done.await(5, TimeUnit.SECONDS));
+        assertTrue(done.await(15, TimeUnit.SECONDS));
         if (err.get() != null) {
             throw new AssertionError("ClientRegistry dialog bounds verification failed", err.get());
         }

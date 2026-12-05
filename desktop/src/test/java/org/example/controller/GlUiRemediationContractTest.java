@@ -74,6 +74,13 @@ class GlUiRemediationContractTest {
         assertTrue(src.contains("Reverse Voucher") && src.contains("btnRevModal"));
         assertTrue(src.contains("PdfPackWriter"), "PDF export must support multi-page pagination with full Balance Sheet");
         assertFalse(src.contains("ActivityTimelineDialog.show(tblJournals, entityType, 1,"), "Must pass real entry id");
+        assertTrue(src.contains("updateHealthCheckBadge("), "GeneralLedger must auto-load and display live GL health status");
+        assertTrue(src.contains("glClient::reconcileMissingGl"), "Health dialog must support 1-click Auto-Post Missing GL repair");
+        assertTrue(src.contains("Closing Dr/Cr") && src.contains("BALANCED (Period & Closing Dr=Cr)"),
+                "Trial Balance must verify both Period and Closing Dr/Cr equilibrium");
+
+        String reportsSrc = Files.readString(Path.of("src/main/java/org/example/controller/ReportsController.java"));
+        assertTrue(reportsSrc.contains("d.netTaxableSales()"), "Reports Dashboard margin must divide ex-GST profit by netTaxableSales");
     }
 
     @Test
@@ -85,5 +92,10 @@ class GlUiRemediationContractTest {
         assertTrue(src.contains("PermissionService.allowed(\"GST_COMPLIANCE.POST_GL\")"));
         assertTrue(src.contains("/api/gst/gstr3b/"));
         assertTrue(src.contains("/post-utilization"));
+
+        String fsFxml = Files.readString(Path.of("src/main/resources/fxml/pages/FinancialStatements.fxml"));
+        assertTrue(fsFxml.contains("fx:id=\"btnGlHealthStatus\"") && fsFxml.contains("#openGlHealthCheck"));
+        String fsCtrl = Files.readString(Path.of("src/main/java/org/example/controller/FinancialStatementsController.java"));
+        assertTrue(fsCtrl.contains("refreshGlHealthBadge()") && fsCtrl.contains("openGlHealthCheck()"));
     }
 }

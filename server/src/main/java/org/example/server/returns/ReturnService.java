@@ -367,7 +367,7 @@ public class ReturnService {
             try { partyId = sourcePartyId(isSales, origin.invoice()); } catch (Exception ignored) {}
             glProvider.getIfAvailable().postReturnRefundVoucher(
                     id, no, isSales, date, BigDecimal.valueOf(d.amount()), BigDecimal.ZERO,
-                    mode, partyId, clean(d.refundedParty()), CurrentUser.require().username());
+                    mode, partyId, clean(d.refundedParty()), CurrentUser.require().username(), clean(d.bankAccount()));
         }
         audit.log(returnEntityType(no), returnAuditId(no), "REFUND_RECORDED", no + " • " + String.format(Locale.ROOT, "%.2f", d.amount()));
         return id;

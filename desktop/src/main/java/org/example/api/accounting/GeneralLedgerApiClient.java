@@ -82,6 +82,10 @@ public final class GeneralLedgerApiClient {
         return get("/api/accounting/reconciliation-health", ReconciliationHealthCheckDto.class);
     }
 
+    public ReconcileRepairResponse reconcileMissingGl() {
+        return post("/api/accounting/reconcile-missing-gl", null, ReconcileRepairResponse.class);
+    }
+
     public FiscalYearCloseResponse closeFiscalYear(FiscalYearCloseRequest req) {
         return post("/api/accounting/fiscal-year-close", req, FiscalYearCloseResponse.class);
     }
@@ -564,7 +568,29 @@ public final class GeneralLedgerApiClient {
             List<UnpostedDocRow> unpostedDocuments,
             int mismatchCount,
             int unpostedCount,
-            boolean healthy
+            boolean healthy,
+            int pendingApprovalsCount,
+            int unmatchedBankCount,
+            int draftJournalCount,
+            int uncostedSaleLinesCount
+    ) {
+        public ReconciliationHealthCheckDto(
+                List<ReconciliationControlRow> controls,
+                List<UnpostedDocRow> unpostedDocuments,
+                int mismatchCount,
+                int unpostedCount,
+                boolean healthy
+        ) {
+            this(controls, unpostedDocuments, mismatchCount, unpostedCount, healthy, 0, 0, 0, 0);
+        }
+    }
+
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
+    public record ReconcileRepairResponse(
+            int repairedCount,
+            int failedCount,
+            List<String> details,
+            ReconciliationHealthCheckDto health
     ) {}
 
     public record FiscalYearCloseRequest(

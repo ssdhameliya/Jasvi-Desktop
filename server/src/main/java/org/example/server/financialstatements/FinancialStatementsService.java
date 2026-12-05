@@ -245,10 +245,7 @@ public class FinancialStatementsService {
                 .filter(l -> "1060".equals(l.accountCode()) || "1030".equals(l.accountCode()))
                 .map(FinancialStatementsDtos.StatementLineDto::amount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (closingStock.compareTo(BigDecimal.ZERO) == 0) {
-            closingStock = loadClosingStockValuation();
-        }
-        BigDecimal openingStock = loadOpeningStockValuation();
+        BigDecimal openingStock = queryCoaBalanceSum(start.minusDays(1), List.of("1060", "1030"));
 
         BigDecimal grossProfit = glPnl.grossProfit();
         BigDecimal grossMarginPct = netSales.compareTo(BigDecimal.ZERO) > 0
@@ -314,7 +311,7 @@ public class FinancialStatementsService {
                 .filter(l -> "2010".equals(l.accountCode()) || "2100".equals(l.accountCode()))
                 .map(FinancialStatementsDtos.StatementLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal cashEnd = glBs.currentAssetLines().stream()
-                .filter(l -> "1010".equals(l.accountCode()) || "1020".equals(l.accountCode()))
+                .filter(l -> isCashOrBankAccount(l.accountCode()))
                 .map(FinancialStatementsDtos.StatementLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         FinancialStatementsDtos.FinancialRatiosDto ratiosDto = buildRatios(
@@ -466,27 +463,49 @@ public class FinancialStatementsService {
         );
 
         // Authentic Balance Sheet — ZERO fake hardcoded figures
-        BigDecimal debtors = queryScalar("""
-                SELECT COALESCE(SUM(total_amount - COALESCE(paid_amount, 0)), 0)
-                FROM sales_header
-                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID', 'DRAFT')
-                  AND UPPER(COALESCE(approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
-                  AND (total_amount - COALESCE(paid_amount, 0)) > 0.01
+        BigDecimal saleOutstanding = queryScalar("""
+                SELECT COALESCE(SUM(GREATEST(COALESCE(s.total_amount, 0) - LEAST(GREATEST(COALESCE(s.total_amount, 0), 0),
+                       GREATEST(COALESCE(s.paid_amount, 0), COALESCE(pr.recorded_paid, 0),
+                       CASE WHEN UPPER(COALESCE(s.payment_status, '')) IN ('PAID', 'SETTLED') THEN COALESCE(s.total_amount, 0) ELSE 0 END)), 0)), 0)
+                FROM sales_header s
+                LEFT JOIN (SELECT document_id, COALESCE(SUM(amount), 0) AS recorded_paid FROM payment_record WHERE UPPER(document_type) = 'SALE' GROUP BY document_id) pr ON pr.document_id = s.id
+                WHERE UPPER(COALESCE(s.document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID', 'DRAFT', 'PENDING APPROVAL')
+                  AND UPPER(COALESCE(s.approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
                 """);
-        BigDecimal creditors = queryScalar("""
-                SELECT COALESCE(SUM(total_amount - COALESCE(paid_amount, 0)), 0)
-                FROM purchase_header
-                WHERE UPPER(COALESCE(document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID', 'DRAFT')
-                  AND UPPER(COALESCE(approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
-                  AND (total_amount - COALESCE(paid_amount, 0)) > 0.01
+        BigDecimal openSalesCredits = queryScalar("""
+                SELECT COALESCE((SELECT SUM(COALESCE(total_amount, 0)) FROM credit_note_header WHERE UPPER(COALESCE(status, '')) = 'POSTED'), 0)
+                     - COALESCE((SELECT SUM(COALESCE(rr.amount, 0) + COALESCE(rr.rounding_adjustment, 0))
+                                 FROM return_refund rr JOIN return_register r ON r.return_no = rr.return_no
+                                 WHERE UPPER(COALESCE(r.return_type, '')) IN ('SALE RETURN', 'SALES RETURN')
+                                   AND UPPER(COALESCE(r.status, '')) NOT IN ('CANCELLED', 'DELETED')), 0)
                 """);
+        BigDecimal debtors = saleOutstanding.subtract(openSalesCredits).setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal purchaseOutstanding = queryScalar("""
+                SELECT COALESCE(SUM(GREATEST(COALESCE(p.total_amount, 0) - LEAST(GREATEST(COALESCE(p.total_amount, 0), 0),
+                       GREATEST(COALESCE(p.paid_amount, 0), COALESCE(pr.recorded_paid, 0),
+                       CASE WHEN UPPER(COALESCE(p.payment_status, '')) IN ('PAID', 'SETTLED') THEN COALESCE(p.total_amount, 0) ELSE 0 END)), 0)), 0)
+                FROM purchase_header p
+                LEFT JOIN (SELECT document_id, COALESCE(SUM(amount), 0) AS recorded_paid FROM payment_record WHERE UPPER(document_type) = 'PURCHASE' GROUP BY document_id) pr ON pr.document_id = p.id
+                WHERE UPPER(COALESCE(p.document_status, '')) NOT IN ('CANCELLED', 'DELETED', 'REJECTED', 'VOID', 'DRAFT', 'PENDING APPROVAL')
+                  AND UPPER(COALESCE(p.approval_status, 'APPROVED')) NOT IN ('PENDING', 'REJECTED')
+                """);
+        BigDecimal openPurchaseDebits = queryScalar("""
+                SELECT COALESCE((SELECT SUM(COALESCE(total_amount, 0)) FROM debit_note_header WHERE UPPER(COALESCE(status, '')) = 'POSTED'), 0)
+                     - COALESCE((SELECT SUM(COALESCE(rr.amount, 0) + COALESCE(rr.rounding_adjustment, 0))
+                                 FROM return_refund rr JOIN return_register r ON r.return_no = rr.return_no
+                                 WHERE UPPER(COALESCE(r.return_type, '')) = 'PURCHASE RETURN'
+                                   AND UPPER(COALESCE(r.status, '')) NOT IN ('CANCELLED', 'DELETED')), 0)
+                """);
+        BigDecimal creditors = purchaseOutstanding.subtract(openPurchaseDebits).setScale(2, RoundingMode.HALF_UP);
 
         CashPositionService cashSvc = cashPositionProvider != null ? cashPositionProvider.getIfAvailable() : null;
         BigDecimal cashAndBank = cashSvc != null
                 ? BigDecimal.valueOf(cashSvc.cashPosition()).setScale(2, RoundingMode.HALF_UP)
-                : queryCoaBalanceSum(end, List.of("1010", "1020"));
+                : queryCoaCashBankSum(end);
 
         BigDecimal netGstPayable = computeNetGstPosition();
+        FinancialStatementsDtos.BalanceSheetDto glBs = getBalanceSheet(end);
 
         List<FinancialStatementsDtos.FinancialAccountRow> currentAssets = new ArrayList<>();
         currentAssets.add(new FinancialStatementsDtos.FinancialAccountRow("1020", "Cash & Bank Balances", "CURRENT_ASSET", cashAndBank));
@@ -495,10 +514,13 @@ public class FinancialStatementsService {
         if (netGstPayable.compareTo(BigDecimal.ZERO) < 0) {
             currentAssets.add(new FinancialStatementsDtos.FinancialAccountRow("1081", "Input GST Tax Credit (Net ITC)", "CURRENT_ASSET", netGstPayable.abs()));
         }
+        for (var l : glBs.currentAssetLines()) {
+            if (isCoreOperationalCurrentAsset(l.accountCode())) continue;
+            currentAssets.add(new FinancialStatementsDtos.FinancialAccountRow(l.accountCode(), l.accountName(), "CURRENT_ASSET", l.amount()));
+        }
         BigDecimal totalCurrentAssets = currentAssets.stream()
                 .map(FinancialStatementsDtos.FinancialAccountRow::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        FinancialStatementsDtos.BalanceSheetDto glBs = getBalanceSheet(end);
         List<FinancialStatementsDtos.FinancialAccountRow> nonCurrentAssets = glBs.nonCurrentAssetLines().stream()
                 .map(l -> new FinancialStatementsDtos.FinancialAccountRow(l.accountCode(), l.accountName(), "NON_CURRENT_ASSET", l.amount()))
                 .toList();
@@ -510,6 +532,10 @@ public class FinancialStatementsService {
         currentLiabilities.add(new FinancialStatementsDtos.FinancialAccountRow("2010", "Sundry Creditors (Trade Payables)", "CURRENT_LIABILITY", creditors));
         if (netGstPayable.compareTo(BigDecimal.ZERO) >= 0) {
             currentLiabilities.add(new FinancialStatementsDtos.FinancialAccountRow("2081", "Duties & Taxes (Net GST Payable)", "CURRENT_LIABILITY", netGstPayable));
+        }
+        for (var l : glBs.currentLiabilityLines()) {
+            if (isCoreOperationalCurrentLiability(l.accountCode())) continue;
+            currentLiabilities.add(new FinancialStatementsDtos.FinancialAccountRow(l.accountCode(), l.accountName(), "CURRENT_LIABILITY", l.amount()));
         }
         BigDecimal totalCurrentLiabilities = currentLiabilities.stream()
                 .map(FinancialStatementsDtos.FinancialAccountRow::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -585,7 +611,7 @@ public class FinancialStatementsService {
             FinancialStatementsDtos.BalanceSheetDto endBs) {
         FinancialStatementsDtos.BalanceSheetDto startBs = getBalanceSheet(start.minusDays(1));
         BigDecimal cashStart = startBs.currentAssetLines().stream()
-                .filter(l -> "1010".equals(l.accountCode()) || "1020".equals(l.accountCode()))
+                .filter(l -> isCashOrBankAccount(l.accountCode()))
                 .map(FinancialStatementsDtos.StatementLineDto::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal endAr = sumLinesByCode(endBs.currentAssetLines(), Set.of("1040", "1100"));
@@ -971,6 +997,37 @@ public class FinancialStatementsService {
                 GROUP BY l.account_id
             ) sub ON sub.account_id = c.id
             WHERE c.account_code IN (""" + placeholders + ")", args.toArray());
+    }
+
+    private BigDecimal queryCoaCashBankSum(LocalDate asOf) {
+        LocalDate eff = asOf != null ? asOf : LocalDate.now();
+        return queryScalar("""
+            SELECT COALESCE(SUM(COALESCE(c.opening_balance, 0) + COALESCE(sub.mv, 0)), 0)
+            FROM chart_of_accounts c
+            LEFT JOIN (
+                SELECT l.account_id, SUM(CASE WHEN ca.account_type IN ('ASSET','EXPENSE') THEN l.debit_amount - l.credit_amount ELSE l.credit_amount - l.debit_amount END) as mv
+                FROM journal_line l
+                JOIN journal_entry e ON e.id = l.journal_entry_id
+                JOIN chart_of_accounts ca ON ca.id = l.account_id
+                WHERE e.entry_date <= ? AND UPPER(COALESCE(e.status,'')) IN ('POSTED','REVERSED')
+                GROUP BY l.account_id
+            ) sub ON sub.account_id = c.id
+            WHERE (c.account_code = '1010' OR c.account_code LIKE '102%')
+            """, eff);
+    }
+
+    private static boolean isCashOrBankAccount(String code) {
+        return code != null && ("1010".equals(code) || code.startsWith("102"));
+    }
+
+    private static boolean isCoreOperationalCurrentAsset(String code) {
+        if (code == null) return false;
+        return isCashOrBankAccount(code) || Set.of("1040", "1100", "1060", "1030", "1080", "1081", "1082", "1083").contains(code);
+    }
+
+    private static boolean isCoreOperationalCurrentLiability(String code) {
+        if (code == null) return false;
+        return Set.of("2010", "2100", "2080", "2081", "2082", "2083").contains(code);
     }
 
     private BigDecimal queryScalar(String sql, Object... args) {
